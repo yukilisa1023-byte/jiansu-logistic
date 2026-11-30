@@ -1,0 +1,68 @@
+from pathlib import Path
+
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.forwarders import form_builder
+from jiansu_logistics.forwarders.sites import DEFAULT_SITE
+from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops, track_ops
+
+
+class Command(BaseCommand):
+    help = "第④步:按已确认分仓+领星箱+商品库报关行,生成货代单票导入单(不调用任何写接口)"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--fba", required=True, help="FBA 货件号")
+        parser.add_argument("--provider", default=DEFAULT_SITE,
+                            choices=list(form_builder.LAYOUTS), help="货代(决定模板坐标)")
+        parser.add_argument("--country", default="", help="报关国家码(DE/GB/FR…),不给我用分仓地址国家")
+        parser.add_argument("--channel", default="", help="服务渠道(模板默认空时必填)")
+        parser.add_argument("--warehouse", default="", help="地址库编码(默认用分仓目标仓码)")
+        parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
+        parser.add_argument("--out", default="", help="输出路径")
+
+    def handle(self, *args, plan: str, fba: str, provider: str, country: str,
+               channel: str, warehouse: str, template: str, out: str, **opts):
+        link, err = packing_ops.sta_link(plan)
+        if err:
+            raise CommandError(err)
+        boxes, err = track_ops.fetch_boxes(link["sid"], fba)
+        if err:
+            raise CommandError(f"查箱失败: {err}")
+        if not boxes:
+            raise CommandError("该 FBA 没有箱子(分仓/装箱未完成?)")
+
+        # 收件人地址:已确认分仓方案里对应这个 FBA 的货件
+        view, err = placement_ops.placement_options(plan)
+        if err:
+            raise CommandError(err)
+        accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+        if not accepted:
+            raise CommandError("分仓还没确认,不能生成表单")
+        detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+        if err:
+            raise CommandError(f"读 STA 详情失败: {err}")
+        fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+                       for s in (detail or {}).get("shipmentList") or []}
+        ship = next((s for s in accepted[0]["shipments"]
+                     if fba_by_shid.get(s["shipment_id"]) == fba), None)
+        if not ship:
+            raise CommandError(f"已确认分仓方案里没有 {fba}")
+        address = ship.get("address") or {}
+        wh = warehouse or ship.get("wh") or ""
+        ctry = country or (address.get("countryCode") or "")
+        if not ctry:
+            raise CommandError("地址里没有国家码,给 --country")
+
+        try:
+            path = form_builder.build_form(
+                provider, fba, boxes, address, warehouse_code=wh, channel=channel,
+                country=ctry, template=template, out=Path(out) if out else None)
+        except ValueError as e:
+            raise CommandError(str(e))
+
+        self.stdout.write(self.style.SUCCESS(f"表单已生成: {path}"))
+        self.stdout.write(f"  货代 {provider} / FBA {fba} / 仓码 {wh} / 国家 {ctry} / "
+                          f"{len(boxes)} 箱")
+        self.stdout.write("人工核对货单和发票无误后再下单: "
+                          f"fw_import --site {provider} --file {path} --confirm {fba}")

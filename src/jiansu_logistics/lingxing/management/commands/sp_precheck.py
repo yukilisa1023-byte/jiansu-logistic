@@ -1,0 +1,28 @@
+import json
+
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.lingxing import sp_ops
+
+
+class Command(BaseCommand):
+    help = "按 spec JSON 做本地库存预检。缺货必须停机报人"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--spec", required=True, help="JSON 文件路径(读 list[].sku/num)")
+
+    def handle(self, *args, spec: str, **opts):
+        try:
+            payload = json.loads(open(spec, encoding="utf-8").read())
+        except (OSError, json.JSONDecodeError) as e:
+            raise CommandError(f"读 spec 失败: {e}")
+        items = [{"sku": r["sku"], "num": r.get("num") or 0} for r in payload.get("list") or []]
+        if not items:
+            raise CommandError("spec 里 list 为空")
+        gaps = sp_ops.stock_precheck(items, wid=payload.get("wid"))
+        if gaps:
+            lines = "\n".join(
+                f"  {g['sku']}: 需 {g['need']}, 可用 {g['available']}, 缺 {g['gap']}" for g in gaps
+            )
+            raise CommandError(f"库存不足,停止:\n{lines}\n先补货,别绕道")
+        self.stdout.write(self.style.SUCCESS(f"本地库存充足(SKU {len(items)} 行);权威判定以 lockStock 返回为准"))

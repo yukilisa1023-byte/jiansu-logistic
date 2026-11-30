@@ -1,0 +1,54 @@
+import tempfile
+from pathlib import Path
+
+from django.test import SimpleTestCase
+
+from . import portal
+from .sites import site_for_provider
+
+
+class PortalParseTest(SimpleTestCase):
+    def test_fba_in_text_12_chars(self) -> None:
+        self.assertEqual(portal.fba_in_text("客户单号 FBA15MZNTW5N 其他"),
+                         "FBA15MZNTW5N")
+        # 箱号 FBA…U000001:12 位写死保证只取货件号部分,不吞整串箱号
+        self.assertEqual(portal.fba_in_text("FBA15M6F5GPXU000001"),
+                         "FBA15M6F5GPX")
+        self.assertEqual(portal.fba_in_text("无单号"), "")
+
+    def test_parse_shipments(self) -> None:
+        data = {"components": {"gridView": {"table": {
+            "dataSource": [{
+                "shipment_id": "YDT0917<br>FBA15MZS10T7<br>FBA15MZS0XQ3",
+                "shipment_number": "YDT0917112176",
+                "to_address_country": "德国<br>10115",
+                "parcel_count": "2/2",
+                "outer_carrier": "DPDUK<br>15503215896691",
+                "last_tracking": "已下单",
+                "id": 42,
+            }],
+            "pagination": {"total": 1},
+        }}}}
+        rows = portal.parse_shipments(data)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(r["运单号"], "YDT0917112176")
+        self.assertEqual(r["FBA货件号列表"], ["FBA15MZS10T7", "FBA15MZS0XQ3"])
+        self.assertEqual(r["箱数"], 2)
+        self.assertEqual(r["追踪码"], "15503215896691")
+        self.assertEqual(r["_id"], 42)
+
+    def test_order_no_in_xlsx(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws["B4"] = "FBA15MZNTW5N"
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "form.xlsx"
+            wb.save(p)
+            self.assertEqual(portal.order_no_in_file(str(p)), "FBA15MZNTW5N")
+
+    def test_provider_mapping(self) -> None:
+        self.assertEqual(site_for_provider("百易卡航"), "百易")
+        self.assertEqual(site_for_provider("运达通卡航"), "运达通")
+        self.assertIsNone(site_for_provider("不存在的货代"))

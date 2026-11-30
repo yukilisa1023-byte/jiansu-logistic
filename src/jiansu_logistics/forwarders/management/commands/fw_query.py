@@ -1,0 +1,41 @@
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.forwarders import portal
+from jiansu_logistics.forwarders.sites import DEFAULT_SITE, FORWARDERS
+
+
+class Command(BaseCommand):
+    help = "查货代平台运单(按 FBA 货件号或运单号),含逐箱追踪码"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--site", default=DEFAULT_SITE, choices=list(FORWARDERS))
+        parser.add_argument("--fba", default="", help="FBA 货件号")
+        parser.add_argument("--sn", default="", help="货代运单号")
+
+    def handle(self, *args, site: str, fba: str, sn: str, **opts):
+        if not fba and not sn:
+            raise CommandError("给 --fba 或 --sn")
+        try:
+            if fba:
+                rows = portal.find_by_fba(site, fba)
+                if not rows:
+                    self.stdout.write(f"{site} 查不到 {fba}(模糊搜后精确比对)")
+                    return
+                for r in rows:
+                    self.stdout.write(
+                        f"{r['运单号']} | FBA {', '.join(r['FBA货件号列表'])} | "
+                        f"{r['服务']} | {r['国家']} {r['邮编']} | {r['箱数']} 箱 | "
+                        f"{r['最新轨迹']}")
+                    boxes = portal.box_tracking_map(site, r["运单号"])
+                    for box, code in (boxes or {}).items():
+                        self.stdout.write(f"   {box} <- {code or '(未出单号)'}")
+            else:
+                hit = portal.find_by_sn(site, sn)
+                if not hit:
+                    raise CommandError(f"{site} 查不到运单 {sn}")
+                boxes = portal.box_tracking_map(site, sn)
+                self.stdout.write(f"{hit['运单号']} | FBA {', '.join(hit['FBA货件号列表'])} | {hit['最新轨迹']}")
+                for box, code in (boxes or {}).items():
+                    self.stdout.write(f"   {box} <- {code or '(未出单号)'}")
+        except portal.SessionExpired as e:
+            raise CommandError(f"{e}\n先跑: fw_login --site {site}")

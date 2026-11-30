@@ -1,0 +1,175 @@
+# 见素物流板块
+
+物流全流程 + 物流商报价分析系统,团队工具(≥20 人)。
+
+## 技术栈
+
+- Django 6 + Python 3.13 + uv(包名 `jiansu_logistics`;apps:`carriers` 物流商、`quotes` 报价,后续加 `shipments` 货件)
+- 库:SQLite 单文件(`data/db.sqlite3`,WAL + busy_timeout),与应用同机部署;20 人经 Web 访问,不直接碰库文件。扛不住再 `.env` 填 `DATABASE_URL` 切 PostgreSQL,ORM 同一套
+- 报价管理用 Django admin 后台(登录/权限/审计全部自带),复杂页面再做独立前端
+
+## 规划模块
+
+- **领星对接** — STA/货件/库存数据(注意:开放接口仅云服务器 IP 白名单,本机调用走 `ssh -D 1080` SOCKS 代理;若开放接口鉴权失效,退用网页 cookie)
+- **微信对接** — 企业 bot 收发(复用 AstrBot 链路,服务器地址见私密配置)
+- **物流商报价** — 企业 bot 收集报价 → QuoteSource/Quote 入库存档 → 报价分析
+- **Excel 读取** — 报价/对账表格必须准确且全面:openpyxl 原始读取(多 sheet、合并单元格、公式、隐藏行列全保留),原始行整行进 `Quote.raw_json`,pandas 只做分析层
+- **亚马逊对接** — 预留
+
+## 领星同步
+
+开放接口只认云服务器 IP 白名单,本机必须先开 SOCKS 隧道:
+
+```bash
+ssh -i ~/.ssh/<你的密钥> -o ServerAliveInterval=30 -N -D 127.0.0.1:1080 <用户>@<云服务器IP>
+# ServerAliveInterval 别省:服务器会掐长连接,不配几分钟断
+```
+
+另开窗口:
+
+```bash
+HTTPS_PROXY=socks5h://127.0.0.1:1080 HTTP_PROXY=socks5h://127.0.0.1:1080 \
+NO_PROXY=127.0.0.1,localhost uv run python manage.py sync_shipments
+```
+
+全量分页 upsert 发货单到 `Shipment` 表(已实测 1494 单,二跑 0 新增 = 幂等)。
+
+主数据同步(实测 382 渠道 / 507 产品 / 918 库存行 / 128 发货计划):
+
+```bash
+uv run python manage.py sync_master                 # 全部: sellers,channels,products,inventory,plans
+uv run python manage.py sync_master --only sellers,channels,plans
+```
+
+**领星 API 自检页**:登录后开 `http://127.0.0.1:8010/lingxing/`,点「跑接口自检」逐项打真实接口
+(token / 发货计划 / 渠道 / 产品 / 库存),显示当前出口 IP。runserver 也要挂代理:
+
+```bash
+HTTPS_PROXY=socks5h://127.0.0.1:1080 HTTP_PROXY=socks5h://127.0.0.1:1080 \
+NO_PROXY=127.0.0.1,localhost uv run python manage.py runserver 8010
+```
+
+保留策略:发货单是领星派生的**工作缓存**,同步后自动删 7 天前的(`--prune-days 7`,删了 VACUUM 回收)。领星是源数据,删了重拉即可。**例外:报价是本项目唯一副本(bot/Excel 来,领星没有),不做时间清理;备份 = 复制 `data/db.sqlite3` 文件。**
+
+## 目标管线(用户 2026-11-30 定)
+
+```
+领星建计划(线外) → ①建STA 自动 → ②装箱 人工 → ③分仓确认 人工
+→ ④箱唛+货代表单 自动 → ⑦货代下单 人工看货单/发票一眼
+→ ⑤追踪回填 自动 → ⑨发货单生成 自动 → 采购配货(外部) → ⑩发货 自动
+```
+
+人工只碰 装箱、分仓 两页 + 货代下单前的货单/发票确认。分配库存(lockStock)归采购管理,不在本工具。
+
+## 计划规则(用户 2026-11-30 定,已告知运营)
+
+**一张发货计划 = 一个国家 + 一个目标仓**,不许一张计划混多批。
+工具护栏:`plan_batches` 发现混国家计划警告;`packing_*` 发现计划挂多个 STA 直接拒绝并列出批次,要求拆计划。
+`sta_create` 成功后把返回的 inboundPlanId 回写到本地计划行(不再靠 planName 猜)。
+
+## 第②步 装箱
+
+页面 `http://127.0.0.1:8010/lingxing/packing/?plan=RP…`:选计划 → 看包装组计划量 → 编辑箱子(尺寸/重量/箱内 SKU 数量)→ 总量校验 → 输入计划号确认 → 写入领星。
+(本项目固定跑 **8010**;8000 被同机 kolhub 项目占用,别抢)
+
+```bash
+uv run python manage.py packing_show --plan RP261130001                 # 只读:计划量+当前箱
+uv run python manage.py packing_save --plan RP261130001 --file boxes.json --confirm RP261130001
+```
+
+boxes JSON: `[{items:[{msku,quantity}], dimensions:{length,width,height}(cm), weight:{value}(kg)}]`。
+校验:总量必须==计划量、拒计划外 SKU、尺寸重量必须正数;写入走 `setLocalPackingInformation`,归档 `data/packing/<计划号>.json`。
+
+## 第③步 分仓 + 配送预约
+
+页面:`/lingxing/placement/?plan=RP…`(生成/重新生成方案、核对目标仓、确认)、`/lingxing/delivery/?plan=RP…`(送达档位自动选中并写原因、承运=其他承运人+SPD、运输方式按渠道推断可改、逐货件提交)。
+
+```bash
+uv run python manage.py placement_show --plan RP…        # 只读
+uv run python manage.py placement_generate --plan RP…    # 异步生成
+uv run python manage.py placement_confirm --plan RP… --option <id> --ships sh1,sh2 --confirm RP…
+uv run python manage.py placement_rebuild --plan RP… --target-wh BER8 --confirm RP…   # 刷仓库:作废STA→重建→装箱照搬→重分仓→核对目标仓
+uv run python manage.py delivery_show --plan RP…         # 只读(transport_list 每货件 ~14s)
+uv run python manage.py delivery_commit --plan RP… --confirm RP…   # 自动选档+首个SPD+推断方式
+```
+
+确认分仓报错会回查真实状态:已 ACCEPTED 即视为成功,只捎带原因。
+**刷仓库**(换目标仓):作废当前 STA → 按计划重建(沿用旧发货地址)→ 装箱自动照搬(轮询新包装组最多 55s)→ 自动重新分仓 → 按输入的目标仓代码核对新方案,没分到就报实际仓库。亚马逊目的仓由平台分,接口不能直接指定,刷仓库=重建后再看分到哪。页面:目标仓输入框 + 双确认;已 VOIDED 容错跳过。
+
+## 第④步 箱唛 / 第⑤步 追踪
+
+```bash
+uv run python manage.py labels_fetch --plan RP… [--ships id1,id2]   # 热敏100×100 → data/labels/
+uv run python manage.py track_boxes --plan RP… --ship sh…           # 列箱子拿 boxId
+uv run python manage.py track_upload --plan RP… --ship sh… --fba FBA… --pairs pairs.json --confirm RP…
+# LTL 用 --freight-bill 主运单号;pairs JSON=[{box_id,tracking_id}]
+```
+
+开放接口读不回追踪码,回填后人工去页面核。
+
+## 第⑨步 发货单(自动生成 spec)
+
+```bash
+uv run python manage.py sp_prepare --plan RP…   # 用已确认分仓+STA详情+FBA号+buyer店铺主数据生成 spec(先 sync_master --only sellers)
+uv run python manage.py sp_precheck --spec data/sp_specs/RP….json
+uv run python manage.py sp_create --spec data/sp_specs/RP….json --confirm <FBA号>
+uv run python manage.py sp_send --sn SP… --confirm SP…           # 采购配货完成后
+```
+
+spec JSON 形状(由 `sp_prepare` 自动生成):
+
+```json
+{"wid": 9120, "logistics_channel_id": 10011639, "expected_arrival_date": "2026-12-15",
+ "list": [{"seller_id": "A2XXXX", "marketplace_id": "ATVPDKIKX0DER",
+           "shipment_id": "FBA15...", "fulfillment_network_sku": "X00...",
+           "sku": "AIO-BRE-03CL1P", "num": 100}]}
+```
+
+app 发货单写权限已用不存在单号探针验证(code 1000 业务失败 = 有权限)。
+分配库存(lockStock)不归本工具 —— 采购管理负责;工具等 status -1→0 后继续发货。
+
+## 商品库
+
+产品本体复用 `lingxing.Product`(采购价 + 净重/毛重/箱规/描述,batchGetProductInfo 补);映射/报关/辅料/待认领/判定在 `products` app。
+
+```bash
+uv run python manage.py sync_master --only products   # 产品基础列表
+uv run python manage.py products_detail --all         # 领星详情:净重/箱规/描述/辅料
+uv run python manage.py products_link                 # 计划明细 → MSKU 映射
+uv run python manage.py customs_scan                  # 扫 Desktop\货件信息\<货代>\*.xls 首行 → 报关行
+uv run python manage.py products_show --sku X         # 单 SKU 全貌
+uv run python manage.py products_gaps                 # 缺口
+uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject
+```
+
+规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
+实测 2026-11-30:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 60(挂上 2,其余待认领)。
+
+## 货代平台
+
+```bash
+uv run python manage.py form_build --plan RP… --fba FBA… --provider 欧克   # 生成货代单票导入单(不写任何外部)
+uv run python manage.py fw_login --site 欧克        # Playwright 无头自动登(其余家失败转可见窗口)
+uv run python manage.py fw_query --site 欧克 --fba FBA…   # 运单 + 逐箱追踪码
+uv run python manage.py fw_import --site 欧克 --file 表单.xlsx --confirm <文件里抓到的FBA号>  # 下单(先查重)
+uv run python manage.py fw_label --site 欧克 --sn <运单号>
+uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运单号>
+```
+
+会话/账密沿用 `D:\Claude\meayll-kol`(`YDT_HOME` 可改);登录用装了 playwright 的全局 Python。货代域名强制直连,不走 SOCKS。
+
+**表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
+⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
+
+## 常用命令
+
+```bash
+uv run python manage.py runserver        # 本地起服务
+uv run python manage.py createsuperuser  # 建管理员,之后 /admin/ 登录
+uv run python manage.py test jiansu_logistics
+uv add <pkg>
+```
+
+## 密钥
+
+复制 `.env.example` 为 `.env` 填值,不入库。

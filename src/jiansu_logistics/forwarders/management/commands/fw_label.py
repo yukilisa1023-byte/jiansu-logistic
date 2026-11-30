@@ -1,0 +1,32 @@
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.forwarders import portal
+from jiansu_logistics.forwarders.sites import DEFAULT_SITE, FORWARDERS
+
+
+class Command(BaseCommand):
+    help = "下载货代系统标签(按运单号;下单后立刻可下,不用等收货)"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--site", default=DEFAULT_SITE, choices=list(FORWARDERS))
+        parser.add_argument("--sn", required=True, help="货代运单号,逗号分隔")
+
+    def handle(self, *args, site: str, sn: str, **opts):
+        sns = [s.strip() for s in sn.split(",") if s.strip()]
+        try:
+            ids = []
+            for s in sns:
+                hit = portal.find_by_sn(site, s)
+                if not hit:
+                    raise CommandError(f"{site} 查不到运单 {s}")
+                ids.append(hit["_id"])
+            path, err = portal.download_labels(
+                site, ids, Path(settings.BASE_DIR) / "data" / "fw_labels" / site)
+        except portal.SessionExpired as e:
+            raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+        if err:
+            raise CommandError(err)
+        self.stdout.write(self.style.SUCCESS(f"标签已存: {path}"))

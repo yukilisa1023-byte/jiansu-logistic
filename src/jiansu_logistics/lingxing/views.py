@@ -1,0 +1,249 @@
+import json
+import os
+import time
+
+from django.contrib.admin.views.decorators import staff_member_required
+from django.http import JsonResponse
+from django.shortcuts import render
+from django.views.decorators.http import require_POST
+
+from . import client, delivery_ops, packing_ops, placement_ops, sp_ops
+from .models import (
+    Channel, InventoryStock, PlanItem, Product, Shipment, ShipmentPlan,
+)
+
+PROBES = [
+    ("发货计划 plan_list", "/erp/sc/data/fba_report/shipmentPlanLists",
+     {"offset": 0, "length": 1, "search_field_time": "gmt_create"}),
+    ("渠道 channels", "/erp/sc/data/local_inventory/channelList", {"offset": 0, "length": 1}),
+    ("本地产品 productList", "/erp/sc/routing/data/local_inventory/productList",
+     {"offset": 0, "length": 1}),
+    ("本地库存 inventoryDetails", "/erp/sc/routing/data/local_inventory/inventoryDetails",
+     {"offset": 0, "length": 1}),
+]
+
+
+def _json_body(request):
+    """解析 JSON 请求体;坏请求返回 (None, 400 响应)。"""
+    try:
+        return json.loads(request.body or b"{}"), None
+    except json.JSONDecodeError:
+        return None, JsonResponse({"ok": False, "error": "请求体不是 JSON"}, status=400)
+
+
+def _masked_app_id() -> str:
+    ai = os.environ.get("LINGXING_APP_ID", "")
+    return ai[:6] + "…" + ai[-4:] if len(ai) > 12 else (ai or "(没配)")
+
+
+@staff_member_required
+def progress(request):
+    """物流进度看板:待生成(计划行未建货件) / 待配货(-1) / 待发货(0)。已发货不出现。"""
+    to_generate = PlanItem.objects.filter(
+        sta_inbound_plan_id="", is_relate_mws=False, is_relate_list=False,
+    ).select_related("plan").order_by("shipment_date", "plan__seq")
+    to_pick = Shipment.objects.filter(status=-1, is_delete=False).order_by("lingxing_created_at")
+    to_ship = Shipment.objects.filter(status=0, is_delete=False).order_by("lingxing_created_at")
+    last_sync = Shipment.objects.order_by("-synced_at").values_list("synced_at", flat=True).first()
+    return render(request, "lingxing/progress.html", {
+        "to_generate": to_generate[:500],
+        "to_pick": to_pick[:500],
+        "to_ship": to_ship[:500],
+        "n_generate": to_generate.count(),
+        "n_pick": to_pick.count(),
+        "n_ship": to_ship.count(),
+        "last_sync": last_sync,
+    })
+
+
+@staff_member_required
+def packing_page(request):
+    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
+             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plan = (request.GET.get("plan") or "").strip()
+    ctx = {"plans": plans, "plan": plan, "error": "", "skus": [],
+           "boxes": [], "defaults": {}, "archive": None}
+    if plan:
+        items = list(PlanItem.objects.filter(plan__seq=plan))
+        raw = items[0].raw_json if items else {}
+        ctx["defaults"] = {
+            "length": raw.get("cg_box_length") or "",
+            "width": raw.get("cg_box_width") or "",
+            "height": raw.get("cg_box_height") or "",
+            "weight": raw.get("cg_box_weight") or "",
+        }
+        link, err = packing_ops.sta_link(plan)
+        if err:
+            ctx["error"] = err
+        else:
+            cur, err = packing_ops.capture(link["sid"], link["inbound_plan_id"])
+            if err:
+                ctx["error"] = err
+            else:
+                groups = cur["packageGroupings"]
+                if len(groups) != 1:
+                    ctx["error"] = f"该任务有 {len(groups)} 个包装组,只支持 1 个 —— 人工看"
+                else:
+                    ctx["skus"] = cur["skus"]
+                    ctx["boxes"] = groups[0]["boxes"]
+        ctx["archive"] = packing_ops.load_archive(plan)
+    return render(request, "lingxing/packing.html", ctx)
+
+
+@staff_member_required
+@require_POST
+def packing_save_view(request):
+    try:
+        body = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"ok": False, "error": "请求体不是 JSON"}, status=400)
+    plan = str(body.get("plan") or "")
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    result, err = packing_ops.save_packing(plan, body.get("boxes") or [])
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    return JsonResponse({"ok": True, "archive": result["archive"]})
+
+
+@staff_member_required
+def placement_page(request):
+    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
+             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plan = (request.GET.get("plan") or "").strip()
+    ctx = {"plans": plans, "plan": plan, "error": "", "options": []}
+    if plan:
+        view, err = placement_ops.placement_options(plan)
+        if err:
+            ctx["error"] = err
+        else:
+            ctx["options"] = view["options"]
+    return render(request, "lingxing/placement.html", ctx)
+
+
+@staff_member_required
+@require_POST
+def placement_generate_view(request):
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "")
+    if not plan:
+        return JsonResponse({"ok": False, "error": "缺计划号"})
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    _, err = placement_ops.generate_placement(plan)
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    return JsonResponse({"ok": True})
+
+
+@staff_member_required
+@require_POST
+def placement_confirm_view(request):
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "")
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    result, err = placement_ops.confirm_placement(
+        plan, str(body.get("option_id") or ""), body.get("shipment_ids") or [])
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    return JsonResponse({"ok": True, "note": result.get("note") or ""})
+
+
+@staff_member_required
+@require_POST
+def placement_rebuild_view(request):
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "")
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    result, err = placement_ops.rebuild_placement(
+        plan, target_wh=str(body.get("target_wh") or ""))
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    return JsonResponse({"ok": True, "note": result.get("note") or "",
+                         "inbound_plan_id": result.get("inbound_plan_id"),
+                         "matched_options": result.get("matched_options") or []})
+
+
+@staff_member_required
+def delivery_page(request):
+    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
+             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plan = (request.GET.get("plan") or "").strip()
+    ctx = {"plans": plans, "plan": plan, "error": "", "view": None}
+    if plan:
+        view, err = delivery_ops.delivery_view(plan)
+        if err:
+            ctx["error"] = err
+        else:
+            ctx["view"] = view
+    return render(request, "lingxing/delivery.html", ctx)
+
+
+@staff_member_required
+@require_POST
+def delivery_commit_view(request):
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "")
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    results = delivery_ops.delivery_commit(plan, body.get("selections") or [])
+    ok = all(r.get("ok") for r in results) and bool(results)
+    return JsonResponse({"ok": ok, "results": results})
+
+
+@staff_member_required
+def index(request):
+    ctx = {
+        "app_id": _masked_app_id(),
+        "host": os.environ.get("LINGXING_HOST", "openapi.lingxingerp.com"),
+        "counts": {
+            "渠道": Channel.objects.count(),
+            "产品": Product.objects.count(),
+            "库存行": InventoryStock.objects.count(),
+            "发货计划": ShipmentPlan.objects.count(),
+            "计划明细": PlanItem.objects.count(),
+        },
+        "proxy_note": "本机需先开 SOCKS 隧道(命令见 README),"
+                      "并以 HTTPS_PROXY=socks5h://127.0.0.1:1080 启动 runserver",
+    }
+    return render(request, "lingxing/index.html", ctx)
+
+
+@staff_member_required
+def api_check(request):
+    """逐项打真实接口: token + 4 个读取接口。"""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST only"}, status=405)
+    checks = []
+    ip = None
+
+    t0 = time.time()
+    token, err = client.get_token(force=True)
+    checks.append({"name": "取 token", "ok": not err,
+                   "seconds": round(time.time() - t0, 1),
+                   "message": err or f"OK(长度 {len(token)})"})
+    if err is None:
+        ip = client.current_ip()
+    for name, path, body in PROBES:
+        t0 = time.time()
+        data, err = client.call(path, body)
+        n = len(data) if isinstance(data, list) else (len(data.get("list") or []) if isinstance(data, dict) else 0)
+        checks.append({"name": name, "ok": not err,
+                       "seconds": round(time.time() - t0, 1),
+                       "message": err or f"OK(样本 {n} 行)"})
+    return JsonResponse({"ip": ip or client.current_ip(), "checks": checks})

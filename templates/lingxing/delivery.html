@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-hans">
+<head>
+<meta charset="utf-8">
+<title>配送预约 · 见素物流板块</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1100px; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: .4rem 0; }
+  th, td { border: 1px solid #ddd; padding: .3rem .45rem; font-size: 13px; text-align: left; }
+  th { background: #f5f5f5; }
+  .card { border: 1px solid #bbb; border-radius: 6px; padding: .8rem 1.1rem; margin: .9rem 0; }
+  .muted { color: #666; font-size: 13px; }
+  .err { background: #fff0f0; border: 1px solid #cf222e; padding: .6rem 1rem; border-radius: 6px; white-space: pre-wrap; }
+  .ok { color: #1a7f37; font-weight: 600; }
+  .bad { color: #cf222e; }
+  button { padding: .35rem .9rem; cursor: pointer; }
+  select { padding: .25rem; }
+</style>
+</head>
+<body>
+<h2>配送预约 <span class="muted">(<a href="{% url 'lingxing:placement' %}">分仓</a> · <a href="{% url 'lingxing:packing' %}">装箱</a>)</span></h2>
+
+<form method="get">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}<option value="{{ p }}" {% if p == plan %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+</form>
+
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+{% if view and not view.ready %}
+  <p class="muted">{{ view.reason }}</p>
+{% endif %}
+
+{% if view and view.ready %}
+<p class="muted">发货日 {{ view.ship_date }} · 渠道「{{ view.channel }}」时效 {{ view.aging_days }} 天 · 预估送达 {{ view.est_arrival }}</p>
+<div id="cards"></div>
+<div style="margin:.8rem 0">
+  <button type="button" style="background:#cf222e;color:#fff;border:none" onclick="submitAll()">提交配送预约</button>
+  <span id="status" class="muted"></span>
+</div>
+{% endif %}
+
+{% if view and view.ready %}
+{{ view.shipments|json_script:"ships-data" }}
+{{ plan|json_script:"plan-data" }}
+{% endif %}
+<script>
+const SHIPS = document.getElementById('ships-data') ? JSON.parse(document.getElementById('ships-data').textContent) : [];
+const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getElementById('plan-data').textContent) : '';
+const SHIP_DATE = '{{ view.ship_date|default:""|escapejs }}';
+const MODES = ['陆运', '海运', '空运'];
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function render() {
+  const root = document.getElementById('cards');
+  root.innerHTML = '';
+  SHIPS.forEach((s, i) => {
+    const div = document.createElement('div');
+    div.className = 'card';
+    const winOpts = (s.windows || []).map(w =>
+      `<option value="${esc(w.window_id)}" ${w.window_id === s.auto_window ? 'selected' : ''}>
+         ${esc(w.start)} ~ ${esc(w.end)}</option>`).join('');
+    const spdOpts = (s.spd || []).map(o =>
+      `<option value="${esc(o.option_id)}">${esc(o.name)}</option>`).join('');
+    const modeOpts = MODES.map(m =>
+      `<option value="${m}" ${m === s.transport_mode ? 'selected' : ''}>${m}</option>`).join('');
+    div.innerHTML = `
+      <strong>货件 ${esc(s.shipment_id).slice(0, 10)}… · 仓 ${esc(s.wh)}</strong>
+      ${s.error ? `<p class="bad">${esc(s.error)}</p>` : ''}
+      <table>
+        <tr><th>送达时段</th><td><select data-i="${i}" data-k="window">${winOpts || '<option value="">无档位</option>'}</select>
+          <div class="muted">${esc(s.auto_reason)}</div></td></tr>
+        <tr><th>承运(SDP·其他承运人)</th><td><select data-i="${i}" data-k="spd">${spdOpts || '<option value="">无承运选项</option>'}</select></td></tr>
+        <tr><th>运输方式</th><td><select data-i="${i}" data-k="mode">${modeOpts}</select>
+          <span class="muted">${esc(s.transport_mode_how)}</span></td></tr>
+      </table>`;
+    root.appendChild(div);
+  });
+}
+
+async function submitAll() {
+  const selections = SHIPS.map((s, i) => {
+    const pick = k => document.querySelector(`select[data-i="${i}"][data-k="${k}"]`);
+    const wid = pick('window').value;
+    const w = (s.windows || []).find(x => x.window_id === wid) || {};
+    const spd = pick('spd').value;
+    return {shipment_id: s.shipment_id, window_id: wid, start: w.start || '', end: w.end || '',
+            option_id: spd, transport_mode: pick('mode').value, ship_date: SHIP_DATE};
+  });
+  const confirm = prompt(`提交配送预约:请把计划号原样再输一遍\n\n${PLAN}`);
+  if (confirm === null) return;
+  const status = document.getElementById('status');
+  status.textContent = '提交中(逐货件 锁时段→定服务)…';
+  try {
+    const resp = await fetch('{% url "lingxing:delivery-commit" %}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+      body: JSON.stringify({plan: PLAN, confirm: confirm, selections: selections})
+    });
+    const d = await resp.json();
+    if (d.error) { status.textContent = '失败: ' + d.error; return; }
+    status.textContent = d.results.map(r =>
+      r.ok ? `${(r.shipment_id || '').slice(0,10)}… OK`
+           : (r.shipment_id
+               ? `${r.shipment_id.slice(0,10)}… ${r.step}失败: ${r.error}`
+               : (r.error || '未知错误'))).join(' | ');
+  } catch (e) { status.textContent = '请求失败: ' + e; }
+}
+
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-hans">
+<head>
+<meta charset="utf-8">
+<title>分仓 · 见素物流板块</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1100px; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: .4rem 0 .8rem; }
+  th, td { border: 1px solid #ddd; padding: .3rem .45rem; font-size: 13px; text-align: left; }
+  th { background: #f5f5f5; }
+  .opt { border: 1px solid #bbb; border-radius: 6px; padding: .8rem 1.1rem; margin: .9rem 0; }
+  .opt.accepted { border-color: #1a7f37; background: #f2fbf4; }
+  .muted { color: #666; font-size: 13px; }
+  .err { background: #fff0f0; border: 1px solid #cf222e; padding: .6rem 1rem; border-radius: 6px; white-space: pre-wrap; }
+  .ok { color: #1a7f37; font-weight: 600; }
+  button { padding: .35rem .9rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<h2>分仓 <span class="muted">(<a href="{% url 'lingxing:packing' %}">装箱</a> · <a href="{% url 'lingxing:delivery' %}">配送预约</a> · <a href="{% url 'lingxing:progress' %}">进度看板</a>)</span></h2>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}<option value="{{ p }}" {% if p == plan %}selected{% endif %}>{{ p }}</option>{% endfor %}
+  </select>
+</form>
+
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+{% if plan and not error %}
+<div style="margin:.8rem 0">
+  <button type="button" onclick="generate()">生成 / 重新生成分仓方案</button>
+  <span style="margin-left:1.5rem">
+    目标仓
+    <input id="targetWh" type="text" placeholder="BER8" style="width:70px;text-transform:uppercase">
+    <button type="button" style="background:#8b0000;color:#fff;border:none" onclick="rebuild()">刷仓库(作废 STA 重建)</button>
+  </span>
+  <div id="status" class="muted" style="margin-top:.4rem;white-space:pre-wrap"></div>
+</div>
+
+{% if not options %}<p class="muted">没有分仓方案 —— 先点「生成」。装箱没保存时亚马逊不会出方案。</p>{% endif %}
+{% for o in options %}
+<div class="opt {% if o.status == 'ACCEPTED' %}accepted{% endif %}">
+  <div>
+    <strong>方案 {{ o.id|slice:":8" }}…</strong>
+    状态 <b class="{{ o.status|lower }}">{{ o.status }}</b>
+    · 费用 {{ o.fee }} · 过期 {{ o.expire }}
+  </div>
+  <table>
+    <thead><tr><th>货件</th><th>目标仓</th><th>城市/邮编</th><th>SKU</th></tr></thead>
+    <tbody>
+    {% for s in o.shipments %}
+      <tr>
+        <td>{{ s.name }} <span class="muted">{{ s.shipment_id|slice:":10" }}…</span></td>
+        <td><b>{{ s.wh }}</b></td><td>{{ s.city }} {{ s.postal }}</td>
+        <td>{{ s.items|join:"，" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if o.status != "ACCEPTED" %}
+    <button type="button" class="confirm-opt" style="background:#cf222e;color:#fff;border:none"
+            data-opt-id="{{ o.id }}" data-ships="{{ o.shipment_ids|join:',' }}">
+      确认这个方案(核对好目标仓!)</button>
+  {% else %}<span class="ok">已确认,其余方案已失效</span>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+
+{% if plan %}{{ plan|json_script:"plan-data" }}{% endif %}
+<script>
+const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getElementById('plan-data').textContent) : '';
+
+async function post(url, payload) {
+  const resp = await fetch(url, {method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+    body: JSON.stringify(payload)});
+  return resp.json();
+}
+
+async function generate() {
+  const typed = prompt(`重新生成会作废未确认的旧方案。请把计划号原样再输一遍\n\n${PLAN}`);
+  if (typed === null) return;
+  const status = document.getElementById('status');
+  status.textContent = '生成中(异步,最多几分钟)…';
+  const d = await post('{% url "lingxing:placement-generate" %}', {plan: PLAN, confirm: typed});
+  status.textContent = d.ok ? '已生成,刷新查看' : ('失败: ' + d.error);
+  if (d.ok) setTimeout(() => location.reload(), 1500);
+}
+
+async function rebuild() {
+  if (!confirm('刷仓库 = 作废当前 STA 货件并按计划重建,装箱自动照搬;分仓要重新生成。\n继续?')) return;
+  const typed = prompt(`这是不可逆操作:请把计划号原样再输一遍\n\n${PLAN}`);
+  if (typed === null) return;
+  const targetWh = (document.getElementById('targetWh').value || '').trim().toUpperCase();
+  const status = document.getElementById('status');
+  status.textContent = '作废+重建+回填装箱+重新分仓中(可能 1-3 分钟)…';
+  const d = await post('{% url "lingxing:placement-rebuild" %}',
+                       {plan: PLAN, confirm: typed, target_wh: targetWh});
+  status.textContent = d.ok ? ('完成: ' + (d.note || '') + ' — 刷新后请重新生成分仓方案')
+                            : ('失败: ' + d.error);
+}
+
+async function confirmOption(optionId, shipmentIds) {
+  const typed = prompt(`确认分仓是不可逆步骤:请把计划号原样再输一遍\n\n${PLAN}`);
+  if (typed === null) return;
+  const status = document.getElementById('status');
+  status.textContent = '确认中(异步)…';
+  const d = await post('{% url "lingxing:placement-confirm" %}',
+                       {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: typed});
+  if (d.ok) { status.textContent = d.note || '已确认,刷新查看'; setTimeout(() => location.reload(), 1200); }
+  else { status.textContent = '失败: ' + d.error; }
+}
+
+document.querySelectorAll('.confirm-opt').forEach(btn => {
+  btn.addEventListener('click', () => confirmOption(
+    btn.dataset.optId,
+    (btn.dataset.ships || '').split(',').filter(Boolean)));
+});
+</script>
+</body>
+</html>

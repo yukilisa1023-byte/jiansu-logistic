@@ -1,0 +1,310 @@
+"""货代平台(nextsls 系)客户端:会话 cookie + /rest 接口 + 下单导入 + 标签 + 取消。
+
+移植自 meayll-kol/influencers/ydt_portal.py(2026-09/10 生产验证)。要点:
+- 登录不在这里:react SPA 表单直登不通,登录桥接 meayll-kol 的 Playwright 命令(fw_login)
+- 查询走 stdlib urllib 直连;强制不走系统代理(货代域名配 SOCKS 会挂)
+- 平台形态:服务端驱动 UI,数据在 components.gridView.table.dataSource,字段是 HTML 片段
+- **上传表单 = 下单**(没有二次提交),调用方必须带确认闸
+- 下载系统标签是 GET;POST 会 500
+"""
+import base64
+import json
+import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+from .sites import FORWARDERS, HOME_PATH, state_path
+
+ENDPOINTS = {
+    "shipments": "/rest/tms/wos/shipment/lists",
+    "detail": "/rest/tms/wos/shipment/view",
+    "labels": "/rest/tms/wos/shipment/download_label",
+}
+IMPORT_UPLOAD = "/rest/tms/wos/shipment/excel_new_import_save"
+IMPORT_MIME = {
+    ".xls": "application/vnd.ms-excel",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+TABS = ("ready", "picked", "in_transit", "delivered", "returned", "cancelled", "all")
+TAB_CN = {"ready": "已下单", "picked": "已收货", "in_transit": "转运中",
+          "delivered": "已签收", "returned": "退件", "cancelled": "已取消", "all": "全部"}
+
+# 强制直连:进程里可能挂着 SOCKS 代理(领星隧道),货代域名不能走它
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class SessionExpired(Exception):
+    pass
+
+
+def cookies(site: str) -> str:
+    st = state_path(site)
+    if not st.exists():
+        raise SessionExpired(f"无会话文件 {st.name},先跑 fw_login --site {site}")
+    try:
+        blob = json.loads(st.read_text(encoding="utf-8"))
+    except ValueError:
+        raise SessionExpired(f"会话文件损坏,重跑 fw_login --site {site}")
+    return "; ".join(f"{c['name']}={c['value']}" for c in blob.get("cookies", []))
+
+
+def _request(site: str, path: str, body=None, method=None, timeout=30):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(
+        FORWARDERS[site] + path, data=data,
+        headers={"Content-Type": "application/json", "Cookie": cookies(site),
+                 "X-Requested-With": "XMLHttpRequest",
+                 "Referer": FORWARDERS[site] + HOME_PATH},
+        method=method or ("POST" if data is not None else "GET"))
+    try:
+        return _OPENER.open(req, timeout=timeout).read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise SessionExpired(f"HTTP {e.code}(会话多半失效,重跑 fw_login --site {site})")
+        raise RuntimeError(f"{site} 接口 HTTP {e.code}")
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise RuntimeError(f"连不上 {site}: {getattr(e, 'reason', e)}")
+
+
+def get(site: str, path: str, body=None, method=None):
+    raw = _request(site, path, body, method)
+    try:
+        env = json.loads(raw)
+    except ValueError:
+        raise SessionExpired(f"返回非 JSON(多半被踢回登录页),重跑 fw_login: {raw[:80]}")
+    if not isinstance(env, dict):
+        raise RuntimeError(f"返回结构异常: {raw[:120]}")
+    if str(env.get("success")) not in ("1", "True"):
+        info = env.get("info", "")
+        if "unauthorized" in info or env.get("errorCode") == 10001:
+            raise SessionExpired(f"会话失效,重跑 fw_login --site {site}")
+        raise RuntimeError(f"接口报错: {info}")
+    return env.get("data")
+
+
+def _lines(html) -> list[str]:
+    return [x for x in (re.sub(r"<[^>]*>", "", p).strip()
+                        for p in re.split(r"<br\s*/?>", html or "")) if x]
+
+
+def _qty(v):
+    if isinstance(v, (int, float)):
+        return int(v)
+    m = re.match(r"(\d+)", re.sub(r"<[^>]*>", "", str(v or "")).strip())
+    return int(m.group(1)) if m else ""
+
+
+def _tracking(carrier_html) -> str:
+    ln = _lines(carrier_html)
+    for x in ln[1:]:
+        if re.fullmatch(r"[A-Z0-9]{10,}", x):
+            return x
+    m = re.search(r"\b([A-Z0-9]{12,})\b", re.sub(r"<[^>]*>", " ", carrier_html or ""))
+    return m.group(1) if m else ""
+
+
+def fba_in_text(text) -> str:
+    """FBA 货件号 = FBA + 9 位,共 12 位。长度必须写死,否则贪婪匹配会吞掉箱号。"""
+    m = re.search(r"FBA[0-9A-Z]{9}", str(text or ""))
+    return m.group(0) if m else ""
+
+
+def parse_shipments(data: dict) -> list[dict]:
+    try:
+        table = data["components"]["gridView"]["table"]
+    except (KeyError, TypeError):
+        return []
+    out = []
+    for r in table.get("dataSource") or []:
+        sid = _lines(r.get("shipment_id"))
+        loc = _lines(r.get("to_address_country"))
+        last = _lines(r.get("last_tracking"))
+        fbas = [x for x in sid[1:] if re.fullmatch(r"FBA[0-9A-Z]{9}", x)]
+        if not fbas and len(sid) > 1:
+            fbas = sid[1:2]
+        out.append({
+            "运单号": r.get("shipment_number") or (sid[0] if sid else ""),
+            "FBA货件号": fbas[0] if fbas else "",
+            "FBA货件号列表": fbas,
+            "服务": r.get("service", ""),
+            "仓码": r.get("to_warehouse_code", ""),
+            "收件人": r.get("to_address_name", ""),
+            "国家": loc[0] if loc else "",
+            "邮编": loc[1] if len(loc) > 1 else "",
+            "箱数": _qty(r.get("parcel_count")),
+            "承运商": (_lines(r.get("outer_carrier")) or [""])[0],
+            "追踪码": _tracking(r.get("outer_carrier")),
+            "最新轨迹": last[-1] if last else "",
+            "_id": r.get("id", ""),
+        })
+    return out
+
+
+def shipments(site: str, tab="all", page=1, size=100, keyword=""):
+    body = {"timeLimit": 0, "page": page, "pageSize": size, "activeTab": tab,
+            "scenes": 0, "keywords": keyword}
+    data = get(site, ENDPOINTS["shipments"], body)
+    total = (((data or {}).get("components") or {}).get("gridView") or {}).get(
+        "table", {}).get("pagination", {}).get("total")
+    return parse_shipments(data), total
+
+
+def all_shipments(site: str, keyword="", size=100) -> list[dict]:
+    """keywords 是模糊匹配 —— 翻全量后自己精确比对。"""
+    seen, out, page, prev = set(), [], 1, 0
+    while True:
+        rows, total = shipments(site, tab="all", page=page, size=size, keyword=keyword)
+        for r in rows:
+            if r["运单号"] not in seen:
+                seen.add(r["运单号"])
+                out.append(r)
+        if not rows or (total is not None and len(out) >= total):
+            break
+        if len(out) == prev:
+            break
+        prev = len(out)
+        page += 1
+    return out
+
+
+def find_by_fba(site: str, fba: str) -> list[dict]:
+    """按 FBA 号精确找运单(先模糊搜再精确过滤)。"""
+    rows, _ = shipments(site, tab="all", size=100, keyword=fba)
+    return [r for r in rows if fba in r["FBA货件号列表"]]
+
+
+def find_by_sn(site: str, sn: str) -> dict | None:
+    rows, _ = shipments(site, tab="all", size=100, keyword=sn)
+    return next((r for r in rows if r["运单号"] == sn), None)
+
+
+def _walk_objs(node, key):
+    out = []
+    if isinstance(node, dict):
+        if key in node:
+            out.append(node)
+        for v in node.values():
+            out += _walk_objs(v, key)
+    elif isinstance(node, list):
+        for v in node:
+            out += _walk_objs(v, key)
+    return out
+
+
+def box_tracking_map(site: str, sn: str):
+    """{领星箱号: 承运商单号} —— 每箱一个单号,不是共用主单号。"""
+    hit = find_by_sn(site, sn)
+    if not hit:
+        return None
+    d = get(site, ENDPOINTS["detail"], {"id": hit["_id"]})
+    out = {}
+    for obj in _walk_objs(d, "outer_carrier_code"):
+        box = next((x for x in _lines(obj.get("number"))
+                    if re.fullmatch(r"FBA[0-9A-Z]{6,}U\d+", x)), "")
+        if box:
+            out[box] = _tracking(obj.get("outer_carrier_code"))
+    return out or None
+
+
+def _multipart(fields, bnd: str) -> bytes:
+    out = b""
+    for f in fields:
+        if len(f) == 2:
+            out += (f'--{bnd}\r\nContent-Disposition: form-data; name="{f[0]}"'
+                    f'\r\n\r\n{f[1]}\r\n').encode()
+        else:
+            out += (f'--{bnd}\r\nContent-Disposition: form-data; name="{f[0]}"; '
+                    f'filename="{f[1]}"\r\nContent-Type: {f[2]}\r\n\r\n').encode()
+            out += f[3] + b"\r\n"
+    return out + f"--{bnd}--\r\n".encode()
+
+
+def _raw_post(site: str, path: str, body: bytes, ctype: str) -> dict:
+    req = urllib.request.Request(
+        FORWARDERS[site] + path, data=body,
+        headers={"Cookie": cookies(site), "Content-Type": ctype,
+                 "X-Requested-With": "XMLHttpRequest",
+                 "Referer": FORWARDERS[site] + "/tms/wos/shipment"})
+    try:
+        raw = _OPENER.open(req, timeout=180).read().decode("utf-8")
+    except urllib.error.HTTPError as e:
+        return {"success": 0, "info": f"HTTP {e.code}"}
+    try:
+        env = json.loads(raw)
+    except ValueError:
+        return {"success": 0, "info": raw[:200]}
+    return env if isinstance(env, dict) else {"success": 0, "info": str(env)[:200]}
+
+
+def upload_form(site: str, path: str) -> dict:
+    """上传填好的货代表单。⚠️ 上传成功 = 下单成功,没有二次提交。调用方带确认闸。"""
+    p = Path(path)
+    mime = IMPORT_MIME.get(p.suffix.lower(), "application/octet-stream")
+    data_uri = "data:%s;base64,%s" % (mime, base64.b64encode(p.read_bytes()).decode())
+    bnd = "----WebKitFormBoundary" + os.urandom(8).hex()
+    return _raw_post(site, IMPORT_UPLOAD, _multipart([("name", p.name), ("file", data_uri)], bnd),
+                     "multipart/form-data; boundary=" + bnd)
+
+
+def cancel_shipment(site: str, row_id) -> tuple[bool, str]:
+    env = get(site, "/rest/tms/wos/shipment/cancel?id=%s" % row_id, None)
+    if isinstance(env, dict) and str(env.get("success")) in ("0", "False"):
+        return False, env.get("info") or env.get("msg") or "平台没接受"
+    return True, (env or {}).get("info", "") if isinstance(env, dict) else ""
+
+
+def order_no_in_file(path: str) -> str:
+    """从货代表单抓客户单号(FBA 形态)当确认闸凭据。"""
+    p = Path(path)
+    text = ""
+    if p.suffix.lower() == ".xls":
+        import warnings
+
+        import xlrd
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            sh = xlrd.open_workbook(str(p)).sheet_by_index(0)
+            text = " ".join(str(sh.cell_value(r, c)) for r in range(min(sh.nrows, 30))
+                            for c in range(min(sh.ncols, 25)))
+    else:
+        import openpyxl
+        wb = openpyxl.load_workbook(p, data_only=True)
+        ws = wb[wb.sheetnames[0]]
+        text = " ".join(str(c.value) for row in ws.iter_rows(max_row=30) for c in row)
+    return fba_in_text(text)
+
+
+def download_labels(site: str, ids: list[str], out_dir: Path,
+                    label_type="system_parcel", data_type="one",
+                    tab="picked") -> tuple[Path | None, str | None]:
+    """下载系统标签(GET!POST 会 500)。ids = 列表行的 _id。"""
+    q = {
+        "data_type": data_type, "type": label_type, "form_id": "more-shipment-export",
+        "change_fields[type]": "", "ids": ",".join(str(i) for i in ids),
+        "search": json.dumps({"page": 1, "pageSize": 30, "activeTab": tab},
+                             separators=(",", ":")),
+    }
+    url = FORWARDERS[site] + ENDPOINTS["labels"] + "?" + urllib.parse.urlencode(q)
+    req = urllib.request.Request(url, headers={
+        "Cookie": cookies(site), "X-Requested-With": "XMLHttpRequest",
+        "Referer": FORWARDERS[site] + HOME_PATH})
+    try:
+        resp = _OPENER.open(req, timeout=120)
+        raw = resp.read()
+        disp = resp.headers.get("content-disposition", "")
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}: {e.read()[:120].decode('utf-8', 'ignore')}"
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return None, f"连不上 {site}: {getattr(e, 'reason', e)}"
+    if raw.lstrip()[:1] == b"<":
+        return None, f"返回 HTML(多半会话失效或参数不对): {raw[:120].decode('utf-8', 'ignore')}"
+    m = re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?', disp)
+    name = m.group(1) if m else f"{ids[0]}.pdf"
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / re.sub(r'[\\/:*?"<>|]', "_", name)
+    path.write_bytes(raw)
+    return path, None

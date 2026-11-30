@@ -1,0 +1,146 @@
+"""发货单(SP)操作层:生成 → 发货。
+
+写操作走官方开放接口(网页 cookie 方案已弃,见 README 决策)。
+分配库存(lockStock)不在本工具职责内 —— 那是采购管理的事;
+本工具只依赖其结果(status -1 待配货 → 0 待发货)。
+全部为显式单步函数,不做自动串联 —— 确认闸在 CLI/视图层,这里只干活。
+创建是异步的:createReadySendOrder 拿 request_flag → searchProcessResult 轮询。
+"""
+import time
+import uuid
+
+from . import client
+from .models import InventoryStock
+
+CREATE_READY = "/erp/sc/routing/storage/shipment/createReadySendOrder"
+CREATE_SENDED = "/erp/sc/routing/storage/shipment/createSendedOrder"
+SEARCH_RESULT = "/erp/sc/routing/storage/shipment/searchProcessResult"
+SEND_GOODS = "/erp/sc/storage/shipment/sendGoods"
+
+
+def create_ready_send_order(payload: dict) -> tuple[str | None, str | None]:
+    """生成待发货的发货单(异步)。返回 (request_flag, 错误串)。
+
+    payload 见 docs/FBA/createReadySendOrder:wid|sys_wid + list[{seller_id,
+    marketplace_id, shipment_id, fulfillment_network_sku, sku, num, ...}]。"""
+    flag = uuid.uuid4().hex
+    data, err = client.call(CREATE_READY, dict(payload, request_flag=flag))
+    if err:
+        return None, err
+    if isinstance(data, dict) and data.get("request_flag"):
+        flag = data["request_flag"]
+    return flag, None
+
+
+def wait_process_result(request_flag: str, timeout: float = 90, interval: float = 2.0):
+    """轮询创建结果。返回 (行 dict | None, 是否失败, 错误串)。
+    process_status: 0 处理中 / 1 成功 / 2 失败。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        data, err = client.call(SEARCH_RESULT, {"request_flag": request_flag})
+        if err:
+            return None, None, err
+        rows = data if isinstance(data, list) else (data or {}).get("list") or []
+        for row in rows:
+            status = row.get("process_status")
+            if status == 1:
+                return row, False, None
+            if status == 2:
+                return row, True, row.get("process_msg") or "创建失败"
+        time.sleep(interval)
+    return None, None, f"{timeout:.0f}s 内未拿到结果(可能仍在处理,稍后用 request_flag 复查)"
+
+
+def send_goods(shipment_nos: list[str]):
+    """发货并扣减发货仓库存。"""
+    if not shipment_nos:
+        return None, "没有发货单号"
+    return client.call(SEND_GOODS, {"shipment_nos": shipment_nos})
+
+
+def prepare_spec(plan_seq: str):
+    """按 已确认分仓方案 + STA 详情 自动生成 createReadySendOrder 的 spec。
+    返回 (payload, 错误串)。payload 是可直接交给 sp_create 的 JSON。"""
+    from . import packing_ops, placement_ops, sta_ops
+    from .models import PlanItem, Seller
+
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return None, err
+    view, err = placement_ops.placement_options(plan_seq)
+    if err:
+        return None, err
+    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    if not accepted:
+        return None, "分仓还没确认,不能生成发货单"
+    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+    if err:
+        return None, f"读 STA 详情失败: {err}"
+    fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+                   for s in (detail or {}).get("shipmentList") or []}
+
+    seller = Seller.objects.filter(sid=link["sid"]).first()
+    if not seller or not seller.seller_id or not seller.marketplace_id:
+        return None, (f"店铺 sid={link['sid']} 在本地 Seller 表缺 seller_id/marketplace_id —— "
+                      "先 sync_master --only sellers")
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    by_msku = {it.msku: it for it in items}
+    rows = []
+    for s in accepted[0]["shipments"]:
+        fba = fba_by_shid.get(s["shipment_id"])
+        if not fba:
+            return None, f"货件 {s['shipment_id'][:10]}… 在 STA 详情里没有 FBA 号"
+        for it in s.get("items_raw") or []:
+            plan_item = by_msku.get(it["msku"])
+            if not plan_item:
+                return None, f"货件明细 MSKU {it['msku']} 在计划行里找不到"
+            if not plan_item.fnsku:
+                return None, f"计划行 {it['msku']} 缺 FNSKU,不能生成发货单"
+            rows.append({
+                "seller_id": seller.seller_id,
+                "marketplace_id": seller.marketplace_id,
+                "shipment_id": fba,
+                "fulfillment_network_sku": plan_item.fnsku,
+                "sku": plan_item.sku,
+                "num": int(it["quantity"]),
+            })
+    if not rows:
+        return None, "已确认方案里没有任何货件明细"
+    first = items[0]
+    return {
+        "wid": first.wid,
+        "logistics_channel_id": int(first.logistics_channel_id)
+        if str(first.logistics_channel_id).isdigit() else None,
+        "expected_arrival_date": str(first.shipment_date) if first.shipment_date else None,
+        "list": rows,
+    }, None
+
+
+def require_confirm(confirm: str, expected: set[str]) -> str | None:
+    """确认闸:--confirm 必须原样打出待操作单号之一。返回错误串,None=通过。"""
+    if not confirm:
+        return "确认闸: 必须传 --confirm <单号,原样输一遍>"
+    if confirm not in expected:
+        return f"确认闸不匹配: --confirm {confirm} 不在 {sorted(expected)} 里"
+    return None
+
+
+def stock_precheck(items: list[dict], wid=None) -> list[dict]:
+    """本地库存预检(读本地同步的 InventoryStock)。items=[{sku, num}, ...],wid=发货仓。
+
+    返回缺口列表 [{sku, need, available, gap}];空列表 = 不缺。
+    按发货仓过滤(别仓库存不能顶账);wid 不传才汇总全仓。
+    注意:这是本地快照,权威判定以领星分配库存返回为准。"""
+    wanted: dict[str, int] = {}
+    for it in items:
+        wanted[it["sku"]] = wanted.get(it["sku"], 0) + int(it["num"])
+    gaps = []
+    for sku, need in wanted.items():
+        qs = InventoryStock.objects.filter(sku=sku)
+        if wid:
+            qs = qs.filter(wid=wid)
+        available = sum(row.valid for row in qs)
+        if available < need:
+            gaps.append({"sku": sku, "need": need, "available": available,
+                         "gap": need - available})
+    return gaps

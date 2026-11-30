@@ -1,0 +1,240 @@
+"""第③步 分仓:生成方案 → 人工核对目标仓 → 确认。
+
+移植自 meayll-kol(console.placement_view/confirm + sta_flow.placement*,已验证)。
+规则:
+- 确认前必须人工核对目标亚马逊仓库 —— 此步就是本工具的两个人工点之一
+- 确认报错 ≠ 没确认:报错多半在等异步结果那段,必须回查真实状态,ACCEPTED 就照常走
+- 承运固定「其他承运人 + SPD」:GROUND_SMALL_PARCEL + USE_YOUR_OWN_CARRIER(预约配送时用)
+"""
+import time
+
+from . import client, packing_ops, sta_ops
+
+PREVIEW = "/amzStaServer/openapi/inbound-shipment/shipmentPreView"
+GENERATE = "/amzStaServer/openapi/inbound-shipment/generatePlacementOptions"
+CONFIRM = "/amzStaServer/openapi/inbound-shipment/confirmPlacementOption"
+CANCEL = "/amzStaServer/openapi/inbound-plan/cancelInboundPlan"
+
+SPD_MODE = "GROUND_SMALL_PARCEL"
+OWN_CARRIER = "USE_YOUR_OWN_CARRIER"
+
+
+def map_options(data: dict) -> list[dict]:
+    """shipmentPreView 返回 → 页面用方案列表。纯函数。"""
+    out = []
+    for o in (data or {}).get("placementOptionList") or []:
+        exp = o.get("expiration") or {}
+        fee = (o.get("fees") or [{}])[0]
+        shipments = o.get("shipmentInformationList") or []
+        out.append({
+            "id": o.get("placementOptionId"),
+            "status": o.get("placementStatus") or "",
+            "fee": f"{fee.get('amount', 0)} {fee.get('code', '')}".strip(),
+            "expire": "%s-%02d-%02d %02d:%02d UTC" % (
+                exp.get("year") or 0, exp.get("monthValue") or 0, exp.get("dayOfMonth") or 0,
+                exp.get("hour") or 0, exp.get("minute") or 0),
+            "shipment_ids": [s.get("shipmentId") for s in shipments if s.get("shipmentId")],
+            "shipments": [{
+                "shipment_id": s.get("shipmentId"),
+                "wh": s.get("wareHouseId") or "",
+                "city": (s.get("address") or {}).get("city") or "",
+                "postal": (s.get("address") or {}).get("postalCode") or "",
+                "name": s.get("shipmentName") or "",
+                "address": s.get("address") or {},
+                "items": [f"{i.get('msku')}×{i.get('quantity')}"
+                          for i in s.get("itemList") or []],
+                "items_raw": [{"msku": i.get("msku"), "quantity": i.get("quantity")}
+                              for i in s.get("itemList") or []],
+            } for s in shipments],
+        })
+    return out
+
+
+def placement_options(plan_seq: str):
+    """查分仓方案(只读)。返回 {"sid","inbound_plan_id","options"}, err。
+    「货件预览异常」= 方案还没生成(装箱刚提交),不是故障,回空列表。"""
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return None, err
+    data, err = client.call(PREVIEW, {"sid": link["sid"], "inboundPlanId": link["inbound_plan_id"]})
+    if err:
+        if "货件预览异常" in err:
+            return {"seq": plan_seq, "sid": link["sid"],
+                    "inbound_plan_id": link["inbound_plan_id"], "options": []}, None
+        return None, err
+    return {"seq": plan_seq, "sid": link["sid"],
+            "inbound_plan_id": link["inbound_plan_id"], "options": map_options(data)}, None
+
+
+def generate_placement(plan_seq: str):
+    """生成/重生成分仓方案(异步)。已确认的方案不受影响,未确认的旧方案废弃。"""
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return None, err
+    data, err = client.call(GENERATE, {"sid": link["sid"],
+                                       "inboundPlanId": link["inbound_plan_id"]})
+    if err:
+        return None, err
+    task_id = (data or {}).get("taskId") or (data or {}).get("operationId") or ""
+    if not task_id:
+        return None, "生成方案未返回 taskId,去页面看是否已出方案"
+    _, err = sta_ops.wait_sta_task(task_id, interval=3, timeout=300)
+    return link["inbound_plan_id"], err
+
+
+def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
+    """确认分仓方案(写操作,调用方带人工闸)。
+    报错后回查:已有 ACCEPTED 方案 = 其实确认成功,只捎带原因。"""
+    view, err = placement_options(plan_seq)
+    if err:
+        return None, err
+    option = next((o for o in view["options"] if o["id"] == option_id), None)
+    if not option:
+        return None, f"方案 {str(option_id)[:8]}… 不存在(列表可能已刷新,重新进入页面)"
+    if option["status"] == "ACCEPTED":
+        return {"already": True,
+                "note": "该方案已是 ACCEPTED,无需重复确认"}, None
+    if not shipment_ids:
+        return None, "方案里没有货件,没法确认"
+
+    data, err = client.call(CONFIRM, {
+        "sid": view["sid"], "inboundPlanId": view["inbound_plan_id"],
+        "placementOptionId": option_id, "shipmentIds": shipment_ids,
+    })
+    if not err:
+        task_id = (data or {}).get("taskId") or (data or {}).get("operationId") or ""
+        if task_id:
+            _, err = sta_ops.wait_sta_task(task_id, interval=3, timeout=300)
+    if err:
+        # 报错 ≠ 没确认 —— 回查真实状态;只认本方案 ACCEPTED(别的旧方案已确认过不算)
+        view2, _ = placement_options(plan_seq)
+        accepted = [o for o in (view2 or {}).get("options") or []
+                    if o["status"] == "ACCEPTED" and o["id"] == option_id]
+        if accepted:
+            return {"already": False,
+                    "note": f"其实已确认生效(提交后等结果时报错: {err})"}, None
+        return None, err
+    return {"inbound_plan_id": view["inbound_plan_id"], "note": ""}, None
+
+
+def options_with_warehouse(options: list[dict], wh: str) -> list[dict]:
+    """筛出目标亚马逊仓(如 BER8)出现在货件里的方案。纯函数。"""
+    wh = (wh or "").strip().upper()
+    if not wh:
+        return []
+    return [o for o in options
+            if wh in {str(s.get("wh") or "").upper() for s in o.get("shipments") or []}]
+
+
+def rebuild_placement(plan_seq: str, target_wh: str = ""):
+    """刷仓库(用户定)= 作废当前 STA 货件 → 按发货计划原样重建,装箱照搬 → 重新分仓
+    → 检查新方案是否分到目标亚马逊仓(如 BER8)。
+
+    亚马逊目的仓由平台分,接口不能直接指定 —— 刷仓库是"重建后再看分到哪"。
+    沿用旧任务的发货地址;装箱先抓旧任务,读不到退回本地归档。
+    返回 ({"inbound_plan_id","note","matched_options"}, err)。写操作,调用方带人工闸。"""
+    from .models import PlanItem
+
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return None, err
+    sid, old_pid = link["sid"], link["inbound_plan_id"]
+
+    # ⓪ 先抓旧箱子(作废后读不到);线上失败退回本地归档
+    old_boxes = []
+    cap, _ = packing_ops.capture(sid, old_pid)
+    if cap:
+        old_boxes = (cap["packageGroupings"] or [{}])[0].get("boxes") or []
+    if not old_boxes:
+        arch = packing_ops.load_archive(plan_seq) or {}
+        old_boxes = arch.get("boxes") or []
+
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    if not items:
+        return None, f"本地没有计划 {plan_seq} 的行,先 sync_master --only plans"
+    nation = items[0].nation or ""
+    channel = items[0].logistics_name or items[0].method_name or ""
+
+    # ⓪.5 旧任务的发货地址,重建沿用
+    old_addr = None
+    det, derr = sta_ops.fetch_detail(sid, old_pid)
+    if not derr:
+        old_addr = (det or {}).get("addressVO") or None
+
+    # ① 作废旧任务(已 VOIDED 容错跳过)
+    data, err = client.call(CANCEL, {"sid": sid, "inboundPlanId": old_pid})
+    if err:
+        det2, derr2 = sta_ops.fetch_detail(sid, old_pid)
+        if derr2 or (det2 or {}).get("status") != "VOIDED":
+            return None, f"作废旧任务失败: {err}"
+    else:
+        task_id = (data or {}).get("taskId") or (data or {}).get("operationId") or ""
+        if task_id:
+            _, err = sta_ops.wait_sta_task(task_id)
+            if err:
+                return None, f"作废未确认: {err}(人工去领星看旧任务状态)"
+
+    # ② 原样重建
+    payload = {
+        "sid": sid,
+        "plan_name": f"{plan_seq}-{nation}-{channel}",
+        "items": [{"msku": it.msku, "quantity": it.quantity,
+                   "labelOwner": "SELLER", "prepOwner": "SELLER",
+                   "order_sn": it.order_sn or ""} for it in items if it.msku],
+    }
+    new_pid, err = sta_ops.create_sta(payload, address=old_addr)
+    if err:
+        # 轮询超时时任务可能已建好 —— 按 planName 回查,避免人工再建出双 STA
+        if "轮询超时" in err:
+            found = sta_ops.find_task_by_plan_name(sid, payload["plan_name"])
+            if found:
+                new_pid, err = found, None
+        if err:
+            return None, f"旧任务已作废,但重建失败(人工去领星建): {err}"
+
+    # 回写本地行
+    PlanItem.objects.filter(plan__seq=plan_seq).update(sta_inbound_plan_id=str(new_pid))
+
+    # ③ 装箱照搬 —— 新任务包装组要等亚马逊建好,轮询最多 55s
+    if not old_boxes:
+        return {"inbound_plan_id": new_pid, "note": "旧任务没有箱子,装箱要重新填"}, None
+    last_err = ""
+    for _ in range(11):
+        _, err = packing_ops.capture(sid, new_pid)
+        if not err:
+            break
+        last_err = err
+        time.sleep(5)
+    else:
+        return {"inbound_plan_id": new_pid,
+                "note": f"新任务建好,但包装组 55s 没就绪({last_err}),装箱没自动回填 "
+                        "— 等会儿在装箱页重新保存"}, None
+    _, err = packing_ops.save_packing(plan_seq, old_boxes)
+    if err:
+        return {"inbound_plan_id": new_pid,
+                "note": f"新任务建好,装箱回填失败: {err} — 装箱页手动保存"}, None
+
+    # ④ 自动重新分仓,并按目标仓核对
+    note = f"装箱 {len(old_boxes)} 箱已照搬"
+    _, gerr = generate_placement(plan_seq)
+    if gerr:
+        return {"inbound_plan_id": new_pid, "matched_options": [],
+                "note": f"{note};但重新分仓失败: {gerr} — 手动点生成"}, None
+    view, verr = placement_options(plan_seq)
+    options = (view or {}).get("options") or []
+    if verr:
+        return {"inbound_plan_id": new_pid, "matched_options": [],
+                "note": f"{note};分仓已重生成,但读方案失败: {verr}"}, None
+    whs = sorted({str(s.get("wh") or "") for o in options for s in o.get("shipments") or []})
+    if not target_wh:
+        return {"inbound_plan_id": new_pid, "matched_options": [],
+                "note": f"{note};新方案 {len(options)} 个,仓库 {whs}"}, None
+    matched = options_with_warehouse(options, target_wh)
+    if matched:
+        return {"inbound_plan_id": new_pid,
+                "matched_options": [{"id": o["id"], "status": o["status"]} for o in matched],
+                "note": f"{note};新方案分到了目标仓 {target_wh.upper()}"
+                        f"(匹配 {len(matched)} 个方案,待你核对后确认)"}, None
+    return {"inbound_plan_id": new_pid, "matched_options": [],
+            "note": f"{note};新方案没分到目标仓 {target_wh.upper()},实际仓库 {whs} —— "
+                    "可再刷一次,或人工处理"}, None

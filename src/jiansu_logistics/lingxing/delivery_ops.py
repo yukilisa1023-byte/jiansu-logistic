@@ -1,0 +1,202 @@
+"""第③步后半 配送预约:承运选项(其他承运人+SPD) → 送达时段 → 提交。
+
+移植自 meayll-kol console.delivery_view/delivery_commit(2026-09-17 官方文档核实)。
+规则(用户定):
+- 承运固定「其他承运人 + SPD」;运输方式(陆运/海运/空运)按渠道名推断,人工可改
+- 送达时段 = 发货日(明天) + 渠道时效 + 缓冲 3 天 → 取覆盖预估送达日的那一档,
+  选的档必须把原因写出来
+- 提交两步:commitStaDeliverTime 锁时段 → setDeliveryService 定服务,逐货件报成败
+- 时段读取:领星对「档位没生成」回 -1 而不是空表 —— 当没档位处理,先触发生成
+"""
+import datetime
+
+from . import client, placement_ops, sta_ops
+
+TRANSPORT_MODES = ("陆运", "海运", "空运")
+MODE_CODE = {"陆运": "陆运", "海运": "海运", "空运": "空运"}
+MODE_TOKENS = (("空派", "空运"), ("空运", "空运"), ("空卡", "空运"),
+               ("海派", "海运"), ("海运", "海运"), ("海卡", "海运"),
+               ("卡航", "陆运"), ("铁运", "陆运"), ("陆运", "陆运"))
+
+TRANSPORT_LIST = "/amzStaServer/openapi/inbound-shipment/getTransportList"
+DELIVERY_GENERATE = "/amzStaServer/openapi/inbound-shipment/generateDeliveryDateList"
+DELIVERY_LIST = "/amzStaServer/openapi/inbound-shipment/getDeliveryDateList"
+DELIVERY_COMMIT = "/amzStaServer/openapi/inbound-shipment/commitStaDeliverTime"
+DELIVERY_SERVICE = "/amzStaServer/openapi/inbound-shipment/setDeliveryService"
+
+BUFFER_DAYS = 3
+
+
+def mode_from_channel(channel_name: str) -> tuple[str, str]:
+    """渠道名 → (运输方式, 来源说明)。匹配不到默认陆运并明说,不强猜。"""
+    n = channel_name or ""
+    for tok, mode in MODE_TOKENS:
+        if tok in n:
+            return mode, f"按渠道「{n}」推断"
+    return "陆运", f"渠道「{n or '空'}」没匹配到,默认陆运 — 人工确认"
+
+
+def channel_aging(plan_seq: str) -> tuple[int, str, str]:
+    """(时效天数, 来源说明, 渠道名)。渠道 ID 精确匹配优先,名称关键词众数兜底,再退 30。"""
+    from .models import Channel, PlanItem
+
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    if not items:
+        return 30, "本地没有计划行,默认值", ""
+    ch_id = items[0].logistics_channel_id
+    ch_name = items[0].logistics_name or ""
+    ch = Channel.objects.filter(lingxing_id=str(ch_id)).first() if ch_id else None
+    if ch and ch.valid_period:
+        return int(ch.valid_period), "按渠道ID精确匹配", ch_name
+    tokens = [k for k in ("卡航", "海卡", "海派", "铁运", "空派", "普货", "带电", "带磁",
+                          "包税", "递延", "自税", "快递派", "卡派") if k in ch_name]
+    if tokens:
+        found = [c.valid_period for c in Channel.objects.exclude(valid_period__isnull=True)
+                 if all(k in c.channel_name for k in tokens)]
+        if found:
+            top = max(set(found), key=found.count)
+            return top, f"按渠道名关键词匹配({len(found)} 个同款取众数)", ch_name
+    return 30, "未匹配到渠道,用默认值", ch_name
+
+
+def pick_window(windows: list[dict], est: str):
+    """按预估送达日选时段:覆盖 est 的档优先;否则取 est 之后最近一档。纯函数。"""
+    wins = sorted(windows, key=lambda w: str(w.get("startDate")))
+    for w in wins:
+        if str(w.get("startDate")) <= est <= str(w.get("endDate")):
+            return w, "该档覆盖预估送达日"
+    for w in wins:
+        if str(w.get("endDate")) >= est:
+            return w, "预估送达日之前没有档位,取其后最近一档"
+    return None, None
+
+
+def transport_spd(sid: int, pid: str, shid: str):
+    """该货件的「其他承运人+SPD」选项。openapi 实测 14 秒,别高频调。"""
+    data, err = client.call(TRANSPORT_LIST, {"sid": sid, "inboundPlanId": pid,
+                                             "shipmentId": shid})
+    if err:
+        return [], err
+    items = (data or {}).get("transportVOList") or []
+    out = [t for t in items if t.get("shippingMode") == placement_ops.SPD_MODE
+           and t.get("shippingSolution") == placement_ops.OWN_CARRIER]
+    other = [t for t in out if t.get("alphaCode") == "Other"]
+    return other or out, None
+
+
+def read_windows(sid: int, pid: str, shid: str):
+    data, err = client.call(DELIVERY_LIST, {"sid": sid, "inboundPlanId": pid,
+                                            "shipmentId": shid})
+    if err:
+        if "convertDeliveryDateVOList" in err:   # 档位没生成时领星回 -1
+            return [], None
+        return [], err
+    return (data or {}).get("shipmentList") or [], None
+
+
+def ensure_windows(sid: int, pid: str, shid: str):
+    """读时段;没有就触发生成(异步,30-60s)再读。"""
+    wins, err = read_windows(sid, pid, shid)
+    if wins or err:
+        return wins, err
+    data, err = client.call(DELIVERY_GENERATE, {"sid": sid, "inboundPlanId": pid,
+                                                "shipmentId": shid})
+    if err:
+        return [], err
+    task_id = (data or {}).get("operationId") or (data or {}).get("taskId") or ""
+    if task_id:
+        _, err = sta_ops.wait_sta_task(task_id, interval=2, timeout=60)
+        if err:
+            return [], err
+    return read_windows(sid, pid, shid)
+
+
+def delivery_view(plan_seq: str):
+    """已确认分仓的每个货件:SPD 选项 + 送达档位 + 自动选中及原因 + 运输方式。只读。
+    ponytail: 串行查,transport_list 每个货件 ~14s;量大了再并发。"""
+    view, err = placement_ops.placement_options(plan_seq)
+    if err:
+        return None, err
+    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    if not accepted:
+        return {"ready": False, "reason": "分仓还没确认 —— 先在分仓页确认一个方案"}, None
+
+    aging, aging_how, ch_name = channel_aging(plan_seq)
+    mode, mode_how = mode_from_channel(ch_name)
+    tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    est = (datetime.date.today()
+           + datetime.timedelta(days=1 + aging + BUFFER_DAYS)).isoformat()
+
+    ships = []
+    for s in accepted[0]["shipments"]:
+        shid = s["shipment_id"]
+        wins, werr = ensure_windows(view["sid"], view["inbound_plan_id"], shid)
+        spd, terr = transport_spd(view["sid"], view["inbound_plan_id"], shid)
+        hit, why = pick_window(wins, est)
+        ships.append({
+            "shipment_id": shid, "wh": s["wh"],
+            "spd": [{"option_id": x.get("transportationOptionId"),
+                     "code": x.get("alphaCode"), "alias": x.get("alphaAliasName"),
+                     "name": f"{x.get('alphaName') or x.get('alphaCode')}({x.get('shippingMode')})"}
+                    for x in spd],
+            "windows": [{"window_id": w.get("deliveryWindowOptionId"),
+                         "start": w.get("startDate"), "end": w.get("endDate")}
+                        for w in wins],
+            "auto_window": hit.get("deliveryWindowOptionId") if hit else None,
+            "auto_reason": (f"发货日 {tomorrow} + 渠道「{ch_name or '-'}」时效 {aging} 天"
+                            f"({aging_how}) + 缓冲 {BUFFER_DAYS} 天 ≈ 预估送达 {est},{why}"
+                            if hit else "没有可选时段"),
+            "transport_mode": mode, "transport_mode_how": mode_how,
+            "error": werr or terr or None,
+        })
+    return {"ready": True, "seq": plan_seq, "ship_date": tomorrow,
+            "aging_days": aging, "est_arrival": est, "channel": ch_name,
+            "shipments": ships}, None
+
+
+def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
+    """提交配送预约(写操作,调用方带人工闸)。selections:
+    [{shipment_id, window_id, start, end, option_id, transport_mode, ship_date}]
+    两步逐货件:锁时段 → 定服务;逐货件报成败。"""
+    view, err = placement_ops.placement_options(plan_seq)
+    if err:
+        return [{"error": err}]
+    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    if not accepted:
+        return [{"error": "分仓还没确认"}]
+    pid = view["inbound_plan_id"]
+    results = []
+    for s in selections:
+        shid, wid = s.get("shipment_id"), s.get("window_id")
+        start, end = s.get("start") or "", s.get("end") or ""
+        data, err = client.call(DELIVERY_COMMIT, {
+            "sid": view["sid"], "inboundPlanId": pid, "shipmentId": shid,
+            "deliveryWindowOptionId": wid, "startDate": start, "endDate": end})
+        if err:
+            results.append({"shipment_id": shid, "step": "锁送达时段", "error": err})
+            continue
+        task_id = (data or {}).get("operationId") or (data or {}).get("taskId") or ""
+        if task_id:
+            _, err = sta_ops.wait_sta_task(task_id, interval=2, timeout=60)
+            if err:
+                results.append({"shipment_id": shid, "step": "锁送达时段(异步)", "error": err})
+                continue
+        mode = s.get("transport_mode") or "陆运"
+        _, err = client.call(DELIVERY_SERVICE, {
+            "sid": view["sid"], "inboundPlanId": pid,
+            "shipmentDistributionInfo": [{
+                "shipmentId": shid,
+                "alphaCode": MODE_CODE.get(mode, mode),
+                "alphaName": mode,
+                "transportationOptionId": s.get("option_id"),
+                "deliveryWindowOptionId": wid,
+                "startDate": start, "endDate": end,
+                "shipingTime": s.get("ship_date") or "",
+                "shippingMode": placement_ops.SPD_MODE,
+                "shippingSolution": placement_ops.OWN_CARRIER}]})
+        if err:
+            results.append({"shipment_id": shid, "step": "定配送服务(时段已锁)",
+                            "error": err})
+            continue
+        results.append({"shipment_id": shid, "ok": True, "window_id": wid})
+    return results

@@ -1,0 +1,40 @@
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.lingxing import client
+from jiansu_logistics.lingxing.sync import prune_shipments, upsert_shipment
+
+LIST_PATH = "/erp/sc/routing/storage/shipment/getInboundShipmentList"
+
+
+class Command(BaseCommand):
+    help = "同步领星发货单(全量分页 upsert)"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--page-size", type=int, default=100)
+        parser.add_argument("--max-pages", type=int, default=200, help="安全上限,防死循环")
+        parser.add_argument("--prune-days", type=int, default=7,
+                            help="同步后删除早于 N 天的发货单,0=不清")
+
+    def handle(self, *args, page_size: int, max_pages: int, prune_days: int, **opts):
+        created = updated = offset = 0
+        for _ in range(max_pages):
+            data, err = client.call(LIST_PATH, {"offset": offset, "length": page_size, "time_type": 2})
+            if err:
+                raise CommandError(err)
+            rows = (data or {}).get("list") or []
+            total = int((data or {}).get("total") or 0)
+            for row in rows:
+                _, is_new = upsert_shipment(row)
+                created += is_new
+                updated += not is_new
+            offset += len(rows)
+            self.stdout.write(f"已拉取 {offset}/{total}")
+            if not rows or offset >= total:
+                break
+        else:
+            raise CommandError(f"超过 {max_pages} 页仍未拉完,检查是否分页失效")
+
+        self.stdout.write(self.style.SUCCESS(f"完成: 新增 {created} 条,更新 {updated} 条"))
+        if prune_days > 0:
+            n = prune_shipments(prune_days)
+            self.stdout.write(f"清理 {prune_days} 天前发货单: 删除 {n} 条")

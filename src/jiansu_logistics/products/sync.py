@@ -1,0 +1,193 @@
+"""商品库同步:领星产品详情 → Product/Aux;计划明细 → Listing/Unclaimed;模板 → Customs。"""
+import re
+from pathlib import Path
+
+from jiansu_logistics.lingxing import client
+from jiansu_logistics.lingxing.models import PlanItem, Product
+from jiansu_logistics.lingxing.sync import _dec, _int
+
+from .extraction import scan_file
+from .models import Aux, Customs, Listing, Unclaimed, Verdict
+
+DETAIL_PATH = "/erp/sc/routing/data/local_inventory/batchGetProductInfo"
+
+
+def _stable_id(sku: str) -> int:
+    """详情缺 id 时的稳定兜底键(md5 截断);不能用 hash() —— 每进程加盐,重跑会插重复行。"""
+    import hashlib
+    return int(hashlib.md5(sku.encode("utf-8")).hexdigest()[:12], 16)
+
+
+def enrich_products(skus: list[str]) -> tuple[int, str | None]:
+    """批量拉领星产品详情(100/次),补 Product 细节 + Aux。返回 (更新数, err)。
+    只更新接口实际返回的字段 —— 不拿空串覆盖已有值。"""
+    n = 0
+    for i in range(0, len(skus), 100):
+        chunk = skus[i:i + 100]
+        data, err = client.call(DETAIL_PATH, {"skus": chunk})
+        if err:
+            return n, err
+        rows = data if isinstance(data, list) else (data or {}).get("list") or []
+        for r in rows:
+            sku = r.get("sku")
+            if not sku:
+                continue
+            field_map = {
+                "product_name": ("product_name", lambda v: v or ""),
+                "cg_price": ("cg_price", _dec),
+                "brand_name": ("brand_name", lambda v: v or ""),
+                "category_name": ("category_name", lambda v: v or ""),
+                "unit": ("unit", lambda v: v or ""),
+                "net_g": ("cg_product_net_weight", _dec),
+                "gross_g": ("cg_product_gross_weight", _dec),
+                "box_l": ("cg_box_length", _dec), "box_w": ("cg_box_width", _dec),
+                "box_h": ("cg_box_height", _dec),
+                "box_weight": ("cg_box_weight", _dec),
+                "box_pcs": ("cg_box_pcs", _int),
+                "description": ("description", lambda v: v or ""),
+            }
+            defaults = {"raw_json": r}
+            for field, (src, conv) in field_map.items():
+                if src in r:
+                    defaults[field] = conv(r[src])
+            existing = Product.objects.filter(sku=sku).first()
+            if existing:
+                Product.objects.filter(pk=existing.pk).update(**defaults)
+            else:
+                Product.objects.create(
+                    lingxing_id=_int(r.get("id")) or _stable_id(sku), sku=sku, **defaults)
+            n += 1
+            for a in r.get("aux_relation_list") or []:
+                if a.get("aux_sku"):
+                    Aux.objects.update_or_create(
+                        sku=sku, aux_sku=a["aux_sku"],
+                        defaults={"aux_name": a.get("aux_name") or "",
+                                  "qty": _dec(a.get("aux_qty")) or 0})
+    return n, None
+
+
+def link_listings() -> dict:
+    """计划明细 → Listing;msku 换不出 SKU 的进 Unclaimed(绝不猜)。"""
+    stats = {"listing": 0, "unclaimed": 0}
+    for it in PlanItem.objects.exclude(msku="").values(
+            "msku", "fnsku", "sku", "sid", "shop_name").distinct():
+        Listing.objects.update_or_create(
+            msku=it["msku"], sid=it["sid"],
+            defaults={"fnsku": it["fnsku"] or "", "sku": it["sku"] or "",
+                      "shop_name": it["shop_name"] or ""})
+        stats["listing"] += 1
+        if not it["sku"]:
+            _, created = Unclaimed.objects.update_or_create(
+                key=f"msku:{it['msku']}",
+                defaults={"msku": it["msku"], "reason": "计划明细没给 sku",
+                          "detail": f"fnsku={it['fnsku'] or ''}", "seen_in": "计划明细"})
+            stats["unclaimed"] += bool(created)
+    return stats
+
+
+def _same_parent(a: str, b: str) -> bool:
+    """同父体兄弟款:最长公共前缀 ≥ 最短 SKU 的 60%。"""
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n >= 0.6 * min(len(a), len(b))
+
+
+def _skus_for_fba(fba: str) -> list[str]:
+    skus = set()
+    for it in PlanItem.objects.values("raw_json", "sku"):
+        if fba in str(it.get("raw_json") or ""):
+            if it.get("sku"):
+                skus.add(it["sku"])
+    return sorted(skus)
+
+
+def attach_sku(fba: str) -> tuple[str, list[str], str]:
+    """FBA → (单 SKU / 同父体多款 / 无法判定, SKU 列表, 原因)。"""
+    skus = _skus_for_fba(fba)
+    if not skus:
+        return "", [], "计划行里查不到这个货件的 SKU"
+    if len(skus) == 1:
+        return skus[0], skus, ""
+    parent = all(_same_parent(skus[0], s) for s in skus[1:])
+    if parent:
+        return "parent", skus, "同父体兄弟款,每款各挂一条"
+    return "", [], f"一票多 SKU 且不同款: {skus}"
+
+
+def scan_customs(base_dir: Path) -> dict:
+    """扫 货件信息\\<货代>\\*.xls(x) 明细首行 → Customs。判定为 reject 的跳过。"""
+    stats = {"files": 0, "rows": 0, "skipped": 0, "unclaimed": 0}
+    base_dir = Path(base_dir)
+    if not base_dir.exists():
+        return {**stats, "error": f"目录不存在: {base_dir}"}
+    rejected = {(v.src_file, v.sku) for v in Verdict.objects.filter(verdict="reject")}
+    for provider_dir in sorted(p for p in base_dir.iterdir() if p.is_dir()):
+        provider = provider_dir.name
+        for f in sorted(provider_dir.glob("*")):
+            if f.suffix.lower() not in (".xls", ".xlsx") or f.name.startswith("~$"):
+                continue
+            stats["files"] += 1
+            row = scan_file(f, provider)
+            if not row:
+                stats["skipped"] += 1
+                continue
+            sku = ""
+            note = ""
+            fba = re.search(r"FBA[0-9A-Z]{9}", f.name)
+            if fba:
+                kind, skus, why = attach_sku(fba.group(0))
+                if kind == "parent":
+                    for s in skus:
+                        if (str(f), s) in rejected:
+                            continue
+                        Customs.objects.update_or_create(
+                            src_file=str(f), sku=s, provider=provider,
+                            country=row["country"], defaults={**row, "sku": s})
+                        stats["rows"] += 1
+                    continue
+                sku = kind
+                note = why
+            if (str(f), sku) in rejected:
+                continue
+            obj, _ = Customs.objects.update_or_create(
+                src_file=str(f), sku=sku, provider=provider, country=row["country"],
+                defaults={**{k: v for k, v in row.items()
+                             if k in ("name_cn", "hs_code", "material", "usage", "brand",
+                                      "model", "price", "currency", "link", "src", "raw_json")}})
+            stats["rows"] += 1
+            if not sku:
+                _, created = Unclaimed.objects.update_or_create(
+                    key=f"customs:{f.name}:{row['country']}",
+                    defaults={"msku": "", "reason": note or "模板行没挂到 SKU",
+                              "detail": f"{provider} {row.get('name_cn') or ''}",
+                              "seen_in": str(f)})
+                stats["unclaimed"] += bool(created)
+    return stats
+
+
+VERDICT_FILE = Path(__file__).resolve().parents[3] / "data" / "customs_verdicts.json"
+
+
+def record_verdict(src_file: str, sku: str, verdict: str, reason: str = "") -> Verdict:
+    """人工判定入库 + 镜像 JSON(库可重建,判定不能丢)。"""
+    import json
+
+    obj, _ = Verdict.objects.update_or_create(
+        src_file=src_file, sku=sku,
+        defaults={"verdict": verdict, "reason": reason})
+    VERDICT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    blob = []
+    if VERDICT_FILE.exists():
+        try:
+            blob = json.loads(VERDICT_FILE.read_text(encoding="utf-8"))
+        except ValueError:
+            blob = []
+    blob = [b for b in blob if not (b.get("src_file") == src_file and b.get("sku") == sku)]
+    blob.append({"src_file": src_file, "sku": sku, "verdict": verdict, "reason": reason})
+    tmp = VERDICT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(VERDICT_FILE)
+    return obj

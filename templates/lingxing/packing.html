@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-hans">
+<head>
+<meta charset="utf-8">
+<title>装箱 · 见素物流板块</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1100px; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid #ddd; padding: .3rem .45rem; font-size: 13px; text-align: left; }
+  th { background: #f5f5f5; }
+  .box { border: 1px solid #bbb; border-radius: 6px; padding: .7rem 1rem; margin: .8rem 0; }
+  .box h4 { margin: 0 0 .5rem; }
+  input[type=number], input[type=text], select { width: 90px; padding: .2rem; font-size: 13px; }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .3rem 0; }
+  .muted { color: #666; font-size: 13px; }
+  .bad { color: #cf222e; font-weight: 600; }
+  .ok { color: #1a7f37; font-weight: 600; }
+  button { padding: .35rem .9rem; cursor: pointer; }
+  .err { background: #fff0f0; border: 1px solid #cf222e; padding: .6rem 1rem; border-radius: 6px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h2>装箱 <span class="muted">(<a href="{% url 'lingxing:progress' %}">进度看板</a> · <a href="{% url 'lingxing:index' %}">API 自检</a>)</span></h2>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p }}" {% if p == plan %}selected{% endif %}>{{ p }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">只显示已建 STA 的计划;混批计划会直接报错,先让运营拆</span>
+</form>
+
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+
+{% if plan and not error %}
+<div class="row">
+  <strong>计划 {{ plan }}</strong>
+  {% if archive %}<span class="muted">本地归档 {{ archive.saved_at }} · {{ archive.boxes|length }} 箱</span>{% endif %}
+</div>
+
+<h3>包装组计划量</h3>
+<table>
+  <thead><tr><th>MSKU</th><th>计划数量</th><th>labelOwner/prepOwner</th></tr></thead>
+  <tbody>
+  {% for s in skus %}
+    <tr><td>{{ s.msku }}</td><td>{{ s.quantity }}</td><td>{{ s.labelOwner }}/{{ s.prepOwner }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h3>箱子</h3>
+<div id="boxes"></div>
+<div class="row">
+  <button type="button" onclick="addBox()">+ 加一箱</button>
+  <button type="button" onclick="savePacking()" style="background:#cf222e;color:#fff;border:none">保存到领星</button>
+  <span id="status" class="muted"></span>
+</div>
+
+<h3>校验</h3>
+<div id="totals"></div>
+{% endif %}
+
+{{ skus|json_script:"skus-data" }}
+{{ boxes|json_script:"boxes-data" }}
+{{ defaults|json_script:"defaults-data" }}
+{% if plan %}{{ plan|json_script:"plan-data" }}{% endif %}
+
+<script>
+const SKUS = JSON.parse(document.getElementById('skus-data').textContent);
+const DEFAULTS = JSON.parse(document.getElementById('defaults-data').textContent);
+let boxes = JSON.parse((document.getElementById('boxes-data') || {textContent: '[]'}).textContent) || [];
+const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getElementById('plan-data').textContent) : '';
+const SKU_LIST = SKUS.map(s => s.msku);
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function addBox() {
+  boxes.push({boxName: '', dimensions: {length: DEFAULTS.length || '', width: DEFAULTS.width || '', height: DEFAULTS.height || ''},
+              weight: {value: DEFAULTS.weight || ''}, items: [{msku: SKU_LIST[0] || '', quantity: ''}]});
+  render();
+}
+
+function addItem(bi) {
+  boxes[bi].items.push({msku: SKU_LIST[0] || '', quantity: ''});
+  render();
+}
+
+function removeItem(bi, ii) { boxes[bi].items.splice(ii, 1); render(); }
+function removeBox(bi) { boxes.splice(bi, 1); render(); }
+
+function setVal(bi, path, value) {
+  if (path === 'l') boxes[bi].dimensions.length = value;
+  else if (path === 'w') boxes[bi].dimensions.width = value;
+  else if (path === 'h') boxes[bi].dimensions.height = value;
+  else if (path === 'kg') boxes[bi].weight.value = value;
+  else if (path === 'name') boxes[bi].boxName = value;
+  updateTotals();
+}
+
+function setItem(bi, ii, key, value) { boxes[bi].items[ii][key] = value; updateTotals(); }
+
+function render() {
+  const root = document.getElementById('boxes');
+  root.innerHTML = '';
+  boxes.forEach((b, bi) => {
+    const d = b.dimensions || {}, w = b.weight || {};
+    const div = document.createElement('div');
+    div.className = 'box';
+    div.innerHTML = `
+      <h4>箱 ${bi + 1} ${b.boxName ? '<span class="muted">' + esc(b.boxName) + '</span>' : ''}
+        <button type="button" onclick="removeBox(${bi})">删除箱</button></h4>
+      <div class="row">
+        长 <input type="number" step="0.1" value="${esc(d.length)}" onchange="setVal(${bi},'l',this.value)">
+        宽 <input type="number" step="0.1" value="${esc(d.width)}" onchange="setVal(${bi},'w',this.value)">
+        高 <input type="number" step="0.1" value="${esc(d.height)}" onchange="setVal(${bi},'h',this.value)"> cm
+        重量 <input type="number" step="0.01" value="${esc(w.value)}" onchange="setVal(${bi},'kg',this.value)"> kg
+      </div>
+      <table>
+        <thead><tr><th>MSKU</th><th>数量</th><th></th></tr></thead>
+        <tbody>${b.items.map((it, ii) => `
+          <tr>
+            <td><select onchange="setItem(${bi},${ii},'msku',this.value)">
+              ${SKU_LIST.map(m => `<option value="${esc(m)}" ${m === it.msku ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+            </select></td>
+            <td><input type="number" min="1" value="${esc(it.quantity)}" onchange="setItem(${bi},${ii},'quantity',this.value)"></td>
+            <td><button type="button" onclick="removeItem(${bi},${ii})">删</button></td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+      <button type="button" onclick="addItem(${bi})">+ SKU</button>`;
+    root.appendChild(div);
+  });
+  updateTotals();
+}
+
+function updateTotals() {
+  const got = {};
+  boxes.forEach(b => (b.items || []).forEach(it => {
+    const q = parseInt(it.quantity, 10);
+    if (it.msku && q > 0) got[it.msku] = (got[it.msku] || 0) + q;
+  }));
+  let html = '<table><thead><tr><th>MSKU</th><th>计划</th><th>已装箱</th><th>状态</th></tr></thead><tbody>';
+  let allOk = true;
+  SKUS.forEach(s => {
+    const g = got[s.msku] || 0;
+    const ok = g === s.quantity;
+    if (!ok) allOk = false;
+    html += `<tr><td>${esc(s.msku)}</td><td>${s.quantity}</td><td>${g}</td>
+      <td class="${ok ? 'ok' : 'bad'}">${ok ? 'OK' : '不符'}</td></tr>`;
+  });
+  html += '</tbody></table>';
+  html += allOk ? '<p class="ok">总量全部对上</p>' : '<p class="bad">总量没对上,不能保存</p>';
+  document.getElementById('totals').innerHTML = html;
+}
+
+async function savePacking() {
+  const status = document.getElementById('status');
+  const confirm = prompt(`确认写入领星:请把计划号原样再输一遍\n\n${PLAN}`);
+  if (confirm === null) return;
+  status.textContent = '提交中…';
+  try {
+    const resp = await fetch('{% url "lingxing:packing-save" %}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+      body: JSON.stringify({plan: PLAN, confirm: confirm, boxes: boxes})
+    });
+    const data = await resp.json();
+    if (data.ok) { status.textContent = '已写入: ' + (data.archive || ''); }
+    else { status.textContent = '失败: ' + data.error; }
+  } catch (e) { status.textContent = '请求失败: ' + e; }
+}
+
+render();
+</script>
+</body>
+</html>
