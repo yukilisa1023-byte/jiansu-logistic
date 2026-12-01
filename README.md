@@ -145,6 +145,19 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
 只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
 
+## 报价
+
+导入「物流渠道产品经济性排名」工作簿(每产品一个 sheet,每重量档一条 Quote):
+
+```bash
+uv run python manage.py quotes_import --file "…德国物流渠道产品经济性排名-20261113.xlsx"
+uv run python manage.py quotes_compare --country DE --weight 50 --mode air --product 耳塞
+```
+
+- `quotes_import` 同路径重导会整体替换该文件旧行;原始整行进 `Quote.raw_json`
+- `Quote.product` = sheet 名(如 `01犀牛角硅胶耳塞`),比价时可按产品过滤
+- 重量档 20/50/100KG 各一条,区间用下一档 -0.01 作上限
+
 ## 商品库
 
 产品本体复用 `lingxing.Product`(采购价 + 净重/毛重/箱规/描述,batchGetProductInfo 补);映射/报关/辅料/待认领/判定在 `products` app。

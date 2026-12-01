@@ -39,6 +39,8 @@ class Quote(models.Model):
     ]
 
     carrier = models.ForeignKey(Carrier, on_delete=models.PROTECT, verbose_name="物流商")
+    product = models.CharField("产品/品类", max_length=128, blank=True, default="",
+                               help_text="经济性表按产品分 sheet 时有值")
     channel = models.CharField("渠道", max_length=128, blank=True, default="")
     mode = models.CharField("运输方式", max_length=8, choices=MODE_CHOICES, default="air")
     origin = models.CharField("起运地", max_length=64, blank=True, default="")
