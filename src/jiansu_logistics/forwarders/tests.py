@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from . import form_builder, portal, template_scan
+from . import feishu, form_builder, portal, template_scan
 from .sites import site_for_provider
 
 
@@ -91,3 +91,13 @@ class PortalParseTest(SimpleTestCase):
         self.assertEqual(lay["cols"]["price"], "C")
         self.assertEqual(lay["head"]["channel"], "B1")
         self.assertEqual(lay["head"]["order"], "B2")
+
+    def test_feishu_text_lists_fba(self) -> None:
+        body = feishu.build_text("RP1", [
+            {"fba": "FBA15TEST001", "sn": "SO1", "country": "DE",
+             "box_count": 3, "goods": "耳塞"},
+        ])
+        self.assertIn("RP1", body)
+        self.assertIn("FBA15TEST001 | 德国 | 3 箱 | 耳塞", body)
+        self.assertNotIn("SO1", body)
+        self.assertIn("PDF 货唛随后发送", body)

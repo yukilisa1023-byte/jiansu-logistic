@@ -67,7 +67,22 @@ NO_PROXY=127.0.0.1,localhost uv run python manage.py runserver 8010
 uv run python manage.py pipeline_run --plan RP…                 # 自动到下一个闸口
 uv run python manage.py pipeline_run --plan RP… --confirm RP…   # 无 STA 时建 STA
 uv run python manage.py pipeline_run --plan RP… --overwrite     # 重出已存在的箱唛/发票
+uv run python manage.py pipeline_labels --plan RP…              # 下单后从货代平台下货唛
 ```
+
+`pipeline_labels` 按计划里的 FBA 查货代运单，下载系统标签到 `data/fw_labels/<货代>/<计划>/`;会话失效先 `fw_login --site <货代>`。
+
+发飞书给打包：
+
+```bash
+uv run python manage.py feishu_chats                    # 拿群 chat_id
+uv run python manage.py feishu_send_labels --plan RP…  # 发群
+uv run python manage.py feishu_send_labels --plan RP… --to aunt@company.com --to-type email
+```
+
+单聊不需要加好友:填对方 open_id/user_id/email,机器人直接发 1:1;外部租户用户可能发不了,发群最稳。
+
+飞书自建应用需开机器人、权限 `im:message` / `im:resource` / `im:chat:readonly`，拉进打包群，`.env` 填 `FEISHU_APP_ID/SECRET/CHAT_ID`。
 
 状态推进:
 - 无 STA → 建 STA(只支持单批次,必须 `--confirm 计划号`)→ 停在人工装箱
