@@ -15,7 +15,7 @@ from openpyxl.drawing.image import Image as XLImage
 
 from django.conf import settings
 
-from jiansu_logistics.products.extraction import en_name_from_raw
+from jiansu_logistics.products.extraction import cell_from_raw, en_name_from_raw
 from jiansu_logistics.products.invoice_ops import _download_pic
 
 TEMPLATE_DIR = Path(settings.BASE_DIR) / "data" / "templates"
@@ -95,9 +95,27 @@ ADDR_FIELDS = ("name", "company", "addr1", "addr2", "addr3",
                "city", "state", "zip", "country", "phone", "email")
 
 INVOICE_DIR = Path.home() / "Desktop" / "货件信息"
-# 发票模板头部:渠道/税号等以该货代已填过的真发票为准
+# 发票模板头部:渠道/税号等以该货代已填过的真发票为准(税号格各家不同,能按标签读就按标签)
 INVOICE_HEAD = {"channel": "B2", "customs": "F6", "clearance": "F7",
                 "tax": "F8", "vat": "F10", "eori": "F11", "currency": "F14"}
+# 标签各家不同(百易 VAT=F9/EORI=F10,欧克 VAT=F10/EORI=F11),按标签找值格
+INVOICE_LABELS = {"vat": ("VAT号",), "eori": ("EORI", "EORI号")}
+
+
+def label_value(cells: dict, labels: tuple[str, ...]) -> str:
+    """找文字等于 labels 之一的格子,取右侧最近的非空值。"""
+    norm = lambda s: re.sub(r"[\s*＊：:]|（[^）]*）|\([^)]*\)", "", str(s))
+    for coord, v in cells.items():
+        if norm(v) not in labels:
+            continue
+        col = openpyxl.utils.column_index_from_string(
+            re.match(r"[A-Z]+", coord).group(0))
+        row = int(re.sub(r"[A-Z]+", "", coord))
+        for c in range(col + 1, col + 4):
+            hit = cells.get(f"{openpyxl.utils.get_column_letter(c)}{row}")
+            if hit not in (None, ""):
+                return str(hit)
+    return ""
 
 
 def _sheet_cells(path: Path) -> dict:
@@ -135,7 +153,12 @@ def invoice_defaults(provider: str, fba: str) -> dict:
             continue
         if str(cells.get("B1") or "").strip() != fba:
             continue
-        return {k: cells.get(cell) or "" for k, cell in INVOICE_HEAD.items()}
+        out = {k: cells.get(cell) or "" for k, cell in INVOICE_HEAD.items()}
+        for k, labels in INVOICE_LABELS.items():
+            v = label_value(cells, labels)
+            if v:
+                out[k] = v
+        return out
     return {}
 
 
@@ -180,19 +203,23 @@ def inherited_detail(ws, cols: dict, start: int) -> dict:
 
 
 def customs_row_for(sku: str, provider: str, country: str):
-    """(SKU×货代×国家) 报关行;国家不符时退该 SKU 该货代的唯一一条,多条又不唯一定不可猜。"""
+    """SKU 报关行:同货代+国家优先;报关行按国家复用,同国其他货代也可用。"""
     from jiansu_logistics.products.models import Customs
-    qs = Customs.objects.filter(sku=sku, provider=provider)
-    if not qs.exists():
-        return None, f"{sku} 没有 {provider} 的报关行"
-    exact = qs.filter(country=country) if country else qs.none()
+    base = Customs.objects.filter(sku=sku)
+    if not base.exists():
+        return None, f"{sku} 没有任何报关行"
+    exact = base.filter(provider=provider, country=country) if country else base.filter(provider=provider)
     if exact.exists():
         return exact.first(), None
     if country:
-        return None, f"{sku} 在 {provider}/{country} 没有报关行(有此货代其他国家:{list(qs.values_list('country',flat=True))})"
-    if qs.count() == 1:
-        return qs.first(), None
-    return None, f"{sku} 在 {provider} 有多国报关行 {list(qs.values_list('country', flat=True))},指定 --country"
+        same_country = base.filter(country=country)
+        if same_country.exists():
+            return same_country.first(), None
+        return None, (f"{sku} 在 {country} 没有报关行"
+                      f"(现有国家:{list(base.values_list('country', flat=True).distinct())})")
+    if base.count() == 1:
+        return base.first(), None
+    return None, f"{sku} 有多国/多货代报关行,指定 --country"
 
 
 def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
@@ -259,6 +286,11 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             ws[cell] = header_defaults[key] or None
             continue
         v = vals.get(key)
+        if key in ("vat", "eori", "phone"):  # 税号/电话绝不留模板样例值(12345678)
+            if key == "phone" and str(v or "").strip() in ("0", "0.0"):
+                v = ""
+            ws[cell] = v or None
+            continue
         if v in (None, ""):
             continue
         if key in ADDR_FIELDS and ws[cell].value in (None, ""):
@@ -292,6 +324,9 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                     "model": c.model or base.get("model", ""),
                     "price": c.price if c.price is not None else base.get("price"),
                     "url": c.link or base.get("url", ""),
+                    # 源表里的销售链接价/单品重量;报关行没有就留空,别继承模板首行的雨伞值
+                    "url_price": cell_from_raw(c.raw_json or {}, ("链接销售价格", "销售链接价格")),
+                    "unit_kg": cell_from_raw(c.raw_json or {}, ("产品重量",)),
                 })
             row.update({
                 "box": b.get("box_id") or "",

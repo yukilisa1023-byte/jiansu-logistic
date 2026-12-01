@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = "第⑤步前置:按 FBA 号列箱子(boxId/尺寸重量/箱内 SKU/追踪号),用于逐箱配对与表单生成"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--fba", required=True, help="FBA 货件号(shipmentConfirmationId)")
 
     def handle(self, *args, plan: str, fba: str, **opts):

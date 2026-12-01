@@ -15,6 +15,7 @@ class LabelsSummaryTests(SimpleTestCase):
                          "蓝瓶蓝塞1-2箱、银瓶黑塞3箱")
 
     def test_mixed_box(self):
-        boxes = [{"box_id": "FBA1U000001",
-                  "products": [{"sku": "A"}, {"sku": "B"}]}]
-        self.assertEqual(goods_by_box(boxes, {"A": "甲", "B": "乙"}), "甲+乙1箱")
+        boxes = [{"box_id": "FBA1U000001", "products": [
+            {"sku": "A", "quantity": 2}, {"sku": "B", "quantity": 1}]}]
+        self.assertEqual(goods_by_box(boxes, {"A": "甲", "B": "乙"}),
+                         "混装(甲×2+乙×1)1箱")

@@ -6,7 +6,7 @@
 - SKU 装箱总量必须 == 计划量;出现计划外 SKU 直接拒
 - 尺寸/重量必须为正数(长宽高 cm、重量 kg)
 - 写入走 setLocalPackingInformation(领星装箱页同款)
-归档:data/packing/<计划号>.json,原子写,坏档挪 .bad。
+归档:data/packing/<批次号>.json,原子写,坏档挪 .bad。
 """
 import json
 import re
@@ -38,11 +38,11 @@ def sta_link(plan_seq: str):
 
     规则(用户 2026-11-30 定):一张发货计划 = 一个国家 + 一个目标仓,只能有一个 STA。
     计划行自带的 sta_inbound_plan_id 是按行的,直接用它;发现多值 = 计划混批,
-    拒绝并让运营按规则拆计划 —— 不猜哪个才是对的。
+    拒绝并让运营按规则拆批次 —— 不猜哪个才是对的。
     (web 端建的 STA 默认名是 "STA (11/27/2026 …)",planName 前缀匹配不可靠,已弃)"""
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
-        return None, f"本地没有计划 {plan_seq} 的行,先 sync_master --only plans"
+        return None, f"本地没有批次 {plan_seq} 的行,先 sync_master --only plans"
     sid = next((it.sid for it in items if it.sid), None)
     ids = {it.sta_inbound_plan_id for it in items if it.sta_inbound_plan_id}
     if not ids:
@@ -53,7 +53,7 @@ def sta_link(plan_seq: str):
                 if pid:
                     ids.add(str(pid))
     if not ids:
-        return None, (f"计划 {plan_seq} 还没建 STA(本地没有 sta_inbound_plan_id),"
+        return None, (f"批次 {plan_seq} 还没建 STA(本地没有 sta_inbound_plan_id),"
                       "先建 STA 或跑 sync_master --only plans")
     if len(ids) > 1:
         nations = {}
@@ -61,9 +61,30 @@ def sta_link(plan_seq: str):
             if it.sta_inbound_plan_id:
                 nations.setdefault(it.sta_inbound_plan_id, set()).add(it.nation or "?")
         detail = "; ".join(f"{k[:12]}… 国家={sorted(v)}" for k, v in nations.items())
-        return None, (f"计划 {plan_seq} 混了 {len(ids)} 个 STA 批次({detail})。\n"
-                      "规则:一张计划 = 一个国家 + 一个目标仓。让运营按国家/仓拆计划,别硬装箱")
+        return None, (f"批次 {plan_seq} 混了 {len(ids)} 个 STA 批次({detail})。\n"
+                      "规则:一张计划 = 一个国家 + 一个目标仓。让运营按国家/仓拆批次,别硬装箱")
     return {"sid": sid, "inbound_plan_id": ids.pop()}, None
+
+
+def sta_link_for_fba(batch_seq: str, fba: str):
+    """批次内按 FBA 找它自己的 R 计划/STA,不要求整个批次只有一个 STA。"""
+    items = list(PlanItem.objects.filter(plan__seq=batch_seq))
+    if not items:
+        return None, f"本地没有批次 {batch_seq} 的行,先 sync_master --only plans"
+    hit = next((it for it in items if fba in str(it.raw_json or "")), None)
+    if not hit:
+        return None, f"批次 {batch_seq} 里没有 FBA {fba} 的计划行"
+    ids = set()
+    if hit.sta_inbound_plan_id:
+        ids.add(hit.sta_inbound_plan_id)
+    for rel in (hit.raw_json or {}).get("mws_relate") or []:
+        if rel.get("shipment_mws_sn") == fba and rel.get("sta_inbound_plan_id"):
+            ids.add(str(rel["sta_inbound_plan_id"]))
+    if not ids:
+        return None, f"{fba} 没有 STA id,先建 STA 或 sync_master"
+    if len(ids) > 1:
+        return None, f"{fba} 对应多个 STA {sorted(ids)},人工确认"
+    return {"sid": hit.sid, "inbound_plan_id": ids.pop()}, None
 
 
 def capture(sid: int, inbound_plan_id: str):

@@ -3,7 +3,7 @@
 移植自 meayll-kol/influencers/sta_flow.py(已生产验证),改为读本地 PlanItem。
 规则(用户定):
 - 分批键 = 目的地国家 + 物流渠道;一批内店铺必须一致,不一致不出提案
-- 绑定发货计划用行自己的 order_sn(R 号),不是计划号 RP
+- 绑定发货计划用行自己的 order_sn(R 号),不是批次号 RP
 - 发货地址按店铺 sid 取地址簿:0 条报错;1 条自动;多条取第一条并记 note
 - 建 STA 是异步任务:taskId → task-plan/operate 轮询,taskStatus success 拿 inboundPlanId
 - SKU 不支持 SELLER 预处理时,领星报错里带合法选项,逐 SKU 覆写重试一次

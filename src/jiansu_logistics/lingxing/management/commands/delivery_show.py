@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = "第③步后半:查看配送预约预览(只读;transport_list 每货件约 14s)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
 
     def handle(self, *args, plan: str, **opts):
         view, err = delivery_ops.delivery_view(plan)

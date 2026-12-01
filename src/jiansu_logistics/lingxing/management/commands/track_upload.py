@@ -6,16 +6,16 @@ from jiansu_logistics.lingxing import sp_ops, track_ops
 
 
 class Command(BaseCommand):
-    help = "第⑤步:回填追踪码(SPD 逐箱 / LTL 主运单号)。必须 --confirm <计划号>"
+    help = "第⑤步:回填追踪码(SPD 逐箱 / LTL 主运单号)。必须 --confirm <批次号>"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--ship", required=True, help="shipmentId")
         parser.add_argument("--fba", required=True, help="FBA 货件号(shipmentConfirmationId)")
         parser.add_argument("--pairs", default="",
                             help="SPD 配对 JSON 文件:[{box_id,tracking_id}]")
         parser.add_argument("--freight-bill", default="", help="LTL 主运单号")
-        parser.add_argument("--confirm", default="", help="确认闸:原样输计划号")
+        parser.add_argument("--confirm", default="", help="确认闸:原样输批次号")
 
     def handle(self, *args, plan: str, ship: str, fba: str, pairs: str,
                freight_bill: str, confirm: str, **opts):

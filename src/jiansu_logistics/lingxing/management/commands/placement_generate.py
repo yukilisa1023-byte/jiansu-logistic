@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = "第③步:生成/重新生成分仓方案(异步)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
 
     def handle(self, *args, plan: str, **opts):
         self.stdout.write("生成中(异步,最多 300s)…")

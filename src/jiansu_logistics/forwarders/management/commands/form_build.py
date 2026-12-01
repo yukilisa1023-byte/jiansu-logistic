@@ -12,7 +12,7 @@ class Command(BaseCommand):
     help = "第④步:按已确认分仓+领星箱+商品库报关行,生成货代单票导入单(不调用任何写接口)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--fba", required=True, help="FBA 货件号")
         parser.add_argument("--provider", default=DEFAULT_SITE,
                             help="货代(决定模板坐标);用 --layout-file 时可随便填")
@@ -24,11 +24,13 @@ class Command(BaseCommand):
         parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
         parser.add_argument("--out", default="", help="输出路径")
         parser.add_argument("--no-images", action="store_true", help="不嵌产品图")
+        parser.add_argument("--vat", default="", help="VAT号(递延/自税必填,如 FR90910819259)")
+        parser.add_argument("--eori", default="", help="EORI号(递延/自税必填,如 FRCN910819259)")
 
     def handle(self, *args, plan: str, fba: str, provider: str, country: str,
                channel: str, warehouse: str, template: str, out: str,
-               no_images: bool, layout_file: str, **opts):
-        link, err = packing_ops.sta_link(plan)
+               no_images: bool, layout_file: str, vat: str, eori: str, **opts):
+        link, err = packing_ops.sta_link_for_fba(plan, fba)
         if err:
             raise CommandError(err)
         boxes, err = track_ops.fetch_boxes(link["sid"], fba)
@@ -38,7 +40,7 @@ class Command(BaseCommand):
             raise CommandError("该 FBA 没有箱子(分仓/装箱未完成?)")
 
         # 收件人地址:已确认分仓方案里对应这个 FBA 的货件
-        view, err = placement_ops.placement_options(plan)
+        view, err = placement_ops.placement_options(plan, fba)
         if err:
             raise CommandError(err)
         accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
@@ -76,10 +78,15 @@ class Command(BaseCommand):
             raise CommandError(f"不支持的货代 {provider}; 新货代先 template_scan 再用 --layout-file")
 
         try:
+            defaults = form_builder.invoice_defaults(provider, fba)
+            if vat:
+                defaults["vat"] = vat
+            if eori:
+                defaults["eori"] = eori
             path = form_builder.build_form(
                 provider, fba, boxes, address, warehouse_code=wh, channel=channel,
                 country=ctry, template=template, out=Path(out) if out else None,
-                header_defaults=form_builder.invoice_defaults(provider, fba),
+                header_defaults=defaults,
                 images=not no_images, layout_override=layout_override)
         except ValueError as e:
             raise CommandError(str(e))

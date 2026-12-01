@@ -21,16 +21,19 @@ class Command(BaseCommand):
     help = "从货代平台下载货唛/系统标签(按 FBA 查运单)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--fba", action="append", default=[], help="只下一票,可重复")
 
     def handle(self, *args, plan: str, fba: list[str], **opts):
-        link, err = packing_ops.sta_link(plan)
+        if fba:
+            link, err = packing_ops.sta_link_for_fba(plan, fba[0])
+        else:
+            link, err = packing_ops.sta_link(plan)
         if err:
             raise CommandError(err)
         detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
         if err:
-            raise CommandError(f"读 STA 详情失败: {err}")
+            raise CommandError(f"读 STA 详情: {err}")
         fbas = fba or [s.get("shipmentConfirmationId")
                        for s in (detail or {}).get("shipmentList") or []
                        if s.get("shipmentConfirmationId")]

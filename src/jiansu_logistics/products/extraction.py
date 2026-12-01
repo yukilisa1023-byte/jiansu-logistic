@@ -57,6 +57,16 @@ def _cell(row: list, idx: int) -> str:
     return row[idx].strip() if 0 <= idx < len(row) else ""
 
 
+def cell_from_raw(raw: dict, keys: tuple[str, ...]) -> str:
+    """报关源表里按表头关键词取对应数据格。"""
+    header = raw.get("header") or []
+    data = raw.get("data") or []
+    for i, h in enumerate(header):
+        if any(k in str(h) for k in keys):
+            return str(data[i]).strip() if i < len(data) else ""
+    return ""
+
+
 def en_name_from_raw(raw: dict) -> str:
     """报关源表里找「英文品名」列(原始表头 + 数据行)。"""
     header = raw.get("header") or []

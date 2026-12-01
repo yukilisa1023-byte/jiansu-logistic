@@ -101,3 +101,30 @@ class PortalParseTest(SimpleTestCase):
         self.assertIn("FBA15TEST001 | 德国 | 3 箱 | 耳塞", body)
         self.assertNotIn("SO1", body)
         self.assertIn("PDF 货唛随后发送", body)
+
+
+class UploadFormTest(SimpleTestCase):
+    def test_upload_posts_json_data_uri(self) -> None:
+        import base64
+        import json as _json
+        from pathlib import Path as P
+        from unittest.mock import patch
+
+        captured = {}
+
+        def fake(site, path, body, ctype):
+            captured.update(site=site, path=path, body=body, ctype=ctype)
+            return {"success": 1}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            f = P(tmp) / "form.xlsx"
+            f.write_bytes(b"PK\x03\x04fake")
+            with patch.object(portal, "_raw_post", fake):
+                portal.upload_form("运达通", str(f))
+        payload = _json.loads(captured["body"])
+        self.assertEqual(captured["ctype"], "application/json")
+        self.assertEqual(captured["path"], portal.IMPORT_UPLOAD)
+        self.assertEqual(payload["name"], "form.xlsx")
+        self.assertTrue(payload["file"].startswith(
+            "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,"))
+        self.assertEqual(base64.b64decode(payload["file"].split(",", 1)[1]), b"PK\x03\x04fake")

@@ -17,24 +17,24 @@ from jiansu_logistics.lingxing import (
     labels_ops, packing_ops, placement_ops, sp_ops, sta_ops,
 )
 from jiansu_logistics.lingxing.models import PlanItem, Shipment
-from jiansu_logistics.products.invoice_ops import norm_provider, plan_context
+from jiansu_logistics.products.invoice_ops import (
+    norm_provider, plan_context, shipment_for_fba,
+)
 
 FORMS_DIR = Path(settings.BASE_DIR) / "data" / "forms"
 
 
 def provider_of(fba: str) -> str:
-    for s in Shipment.objects.only("logistics_provider_name", "raw_json"):
-        if fba in str(s.raw_json or ""):
-            return norm_provider(s.logistics_provider_name)
-    return ""
+    ship = shipment_for_fba(fba)
+    return norm_provider(ship.logistics_provider_name) if ship else ""
 
 
 class Command(BaseCommand):
     help = "按计划自动推进管线,停在人工装箱/分仓/下单三个闸口"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
-        parser.add_argument("--confirm", default="", help="建 STA 时原样输计划号")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
+        parser.add_argument("--confirm", default="", help="建 STA 时原样输批次号")
         parser.add_argument("--overwrite", action="store_true", help="覆盖已存在的发票/货单")
         parser.add_argument("--skip-labels", action="store_true", help="不下载箱唛")
 
@@ -119,11 +119,11 @@ class Command(BaseCommand):
     def _create_sta(self, plan: str, confirm: str):
         items = [it for it in sta_ops.clean_items() if it.plan.seq == plan]
         if not items:
-            raise CommandError(f"计划 {plan} 没有待建 STA 的干净行")
+            raise CommandError(f"批次 {plan} 没有待建 STA 的干净行")
         batches = sta_ops.propose_batches(items)
         if len(batches) != 1:
             detail = "; ".join(b["batch_key"] for b in batches)
-            raise CommandError(f"计划 {plan} 有 {len(batches)} 个批次({detail}),先拆计划")
+            raise CommandError(f"批次 {plan} 有 {len(batches)} 个批次({detail}),先拆批次")
         if batches[0].get("error"):
             raise CommandError(batches[0]["error"])
         err = sp_ops.require_confirm(confirm, {plan})

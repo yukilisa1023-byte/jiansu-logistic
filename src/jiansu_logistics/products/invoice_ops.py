@@ -140,12 +140,33 @@ def _clear_detail(ws, start: int, keep_rows: int = 300):
             break
 
 
+_DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
+_verified: dict[tuple[str, str], bool] = {}
+
+
+def _shipment_has_fba(ship, fba: str) -> bool:
+    """本地 raw 只当线索;必须用实时发货单详情确认这张 FBA 还在单里。"""
+    key = (ship.shipment_sn, fba)
+    if key in _verified:
+        return _verified[key]
+    detail, err = client.call(_DETAIL, {"shipment_sn": ship.shipment_sn})
+    ok = False
+    if not err:
+        for b in (detail or {}).get("box_list") or []:
+            for p in b.get("box_skus") or []:
+                if p.get("shipment_id") == fba:
+                    ok = True
+                    break
+    _verified[key] = ok
+    return ok
+
+
 def shipment_for_fba(fba: str):
-    """本地发货单 raw_json 里找这张 FBA;渠道/货代/目的仓以发货单为准。"""
+    """本地 raw 找到候选后再实时核验;防止重建 STA 后的旧映射误挂。"""
     for s in Shipment.objects.only("shipment_sn", "logistics_channel_name",
                                    "logistics_provider_name",
                                    "destination_fulfillment_center_id", "raw_json"):
-        if fba in str(s.raw_json or ""):
+        if fba in str(s.raw_json or "") and _shipment_has_fba(s, fba):
             return s
     return None
 
@@ -153,9 +174,11 @@ def shipment_for_fba(fba: str):
 def plan_context(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
-        return None, f"本地没有计划 {plan_seq} 的行,先 sync_master --only plans"
-    it = next((x for x in items if fba in str(x.raw_json or "")), items[0])
-    sid = next((x.sid for x in items if x.sid), None)
+        return None, f"本地没有批次 {plan_seq} 的行,先 sync_master --only plans"
+    it = next((x for x in items if fba in str(x.raw_json or "")), None)
+    if it is None:
+        return None, f"批次 {plan_seq} 里没有 FBA {fba} 的计划行"
+    sid = it.sid or next((x.sid for x in items if x.sid), None)
     ship = shipment_for_fba(fba)
     channel = Channel.objects.filter(channel_name=it.logistics_name).first()
     provider = (ship.logistics_provider_name if ship
@@ -282,7 +305,7 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     if not lay["template"].exists():
         return None, f"模板不在了: {lay['template']}"
     if not ctx["sid"]:
-        return None, f"计划 {plan_seq} 没有店铺 sid"
+        return None, f"批次 {plan_seq} 没有店铺 sid"
 
     boxes, err = fetch_boxes(ctx["sid"], fba)
     if err:

@@ -12,7 +12,7 @@ class Command(BaseCommand):
     help = "把 FBA 号 + 下载好的货唛 PDF 发到飞书群(阿姨打包贴标)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--chat-id", default="", help="飞书群 chat_id,默认 FEISHU_CHAT_ID")
         parser.add_argument("--to", default="", help="单聊接收人 open_id/user_id/email")
         parser.add_argument("--to-type", default="open_id",

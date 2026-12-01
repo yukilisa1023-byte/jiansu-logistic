@@ -6,13 +6,13 @@ from jiansu_logistics.lingxing import packing_ops, sp_ops
 
 
 class Command(BaseCommand):
-    help = "第②步:把装箱 JSON 写进 STA(总量必须==计划量)。必须 --confirm <计划号>"
+    help = "第②步:把装箱 JSON 写进 STA(总量必须==计划量)。必须 --confirm <批次号>"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--file", required=True,
                             help="boxes JSON: [{items:[{msku,quantity}], dimensions:{length,width,height}, weight:{value}}]")
-        parser.add_argument("--confirm", default="", help="确认闸:原样输计划号")
+        parser.add_argument("--confirm", default="", help="确认闸:原样输批次号")
 
     def handle(self, *args, plan: str, file: str, confirm: str, **opts):
         try:

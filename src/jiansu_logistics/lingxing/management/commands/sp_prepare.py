@@ -11,7 +11,7 @@ class Command(BaseCommand):
     help = "第⑨步前置:按已确认分仓方案自动生成发货单 spec(不调用任何写接口)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
 
     def handle(self, *args, plan: str, **opts):
         payload, err = sp_ops.prepare_spec(plan)

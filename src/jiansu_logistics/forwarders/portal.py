@@ -9,7 +9,7 @@
 """
 import base64
 import json
-import os
+
 import re
 import urllib.error
 import urllib.parse
@@ -209,24 +209,16 @@ def box_tracking_map(site: str, sn: str):
     return out or None
 
 
-def _multipart(fields, bnd: str) -> bytes:
-    out = b""
-    for f in fields:
-        if len(f) == 2:
-            out += (f'--{bnd}\r\nContent-Disposition: form-data; name="{f[0]}"'
-                    f'\r\n\r\n{f[1]}\r\n').encode()
-        else:
-            out += (f'--{bnd}\r\nContent-Disposition: form-data; name="{f[0]}"; '
-                    f'filename="{f[1]}"\r\nContent-Type: {f[2]}\r\n\r\n').encode()
-            out += f[3] + b"\r\n"
-    return out + f"--{bnd}--\r\n".encode()
+UA =("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 
 
 def _raw_post(site: str, path: str, body: bytes, ctype: str) -> dict:
     req = urllib.request.Request(
         FORWARDERS[site] + path, data=body,
         headers={"Cookie": cookies(site), "Content-Type": ctype,
-                 "X-Requested-With": "XMLHttpRequest",
+                 "X-Requested-With": "XMLHttpRequest", "User-Agent": UA,
+                 "Origin": FORWARDERS[site],
                  "Referer": FORWARDERS[site] + "/tms/wos/shipment"})
     try:
         raw = _OPENER.open(req, timeout=180).read().decode("utf-8")
@@ -240,13 +232,13 @@ def _raw_post(site: str, path: str, body: bytes, ctype: str) -> dict:
 
 
 def upload_form(site: str, path: str) -> dict:
-    """上传填好的货代表单。⚠️ 上传成功 = 下单成功,没有二次提交。调用方带确认闸。"""
+    """上传填好的货代表单。⚠️ 上传成功 = 下单成功,没有二次提交。调用方带确认闸。
+    2026-12 平台把入口从 multipart 改成 JSON(name + data-URI),multipart 会被 nginx 403。"""
     p = Path(path)
     mime = IMPORT_MIME.get(p.suffix.lower(), "application/octet-stream")
     data_uri = "data:%s;base64,%s" % (mime, base64.b64encode(p.read_bytes()).decode())
-    bnd = "----WebKitFormBoundary" + os.urandom(8).hex()
-    return _raw_post(site, IMPORT_UPLOAD, _multipart([("name", p.name), ("file", data_uri)], bnd),
-                     "multipart/form-data; boundary=" + bnd)
+    body = json.dumps({"name": p.name, "file": data_uri}).encode("utf-8")
+    return _raw_post(site, IMPORT_UPLOAD, body, "application/json")
 
 
 def cancel_shipment(site: str, row_id) -> tuple[bool, str]:

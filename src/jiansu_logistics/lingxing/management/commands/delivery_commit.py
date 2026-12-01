@@ -6,11 +6,11 @@ from jiansu_logistics.lingxing import delivery_ops, sp_ops
 
 
 class Command(BaseCommand):
-    help = "第③步后半:提交配送预约(写)。必须 --confirm <计划号>。未给 --selections 时用自动选中的时段"
+    help = "第③步后半:提交配送预约(写)。必须 --confirm <批次号>。未给 --selections 时用自动选中的时段"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
-        parser.add_argument("--confirm", default="", help="确认闸:原样输计划号")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
+        parser.add_argument("--confirm", default="", help="确认闸:原样输批次号")
         parser.add_argument("--selections", default="",
                             help="可选 JSON 文件,覆盖自动选择;不给则全自动(自动时段+首个SPD+推断方式)")
 

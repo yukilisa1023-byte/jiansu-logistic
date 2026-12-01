@@ -4,11 +4,13 @@ import time
 
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
 from . import client, delivery_ops, packing_ops, placement_ops, sp_ops
 from .status import plan_stages
+from jiansu_logistics.products.models import Customs
+
 from .models import (
     Channel, InventoryStock, PlanItem, Product, Shipment, ShipmentPlan,
 )
@@ -57,9 +59,70 @@ def progress(request):
     })
 
 
+NATION_CODE = {"德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT",
+               "西班牙": "ES", "波兰": "PL", "荷兰": "NL", "比利时": "BE",
+               "美国": "US", "加拿大": "CA", "日本": "JP"}
+
+
 @staff_member_required
 def pipeline_page(request):
     return render(request, "lingxing/pipeline.html", {"rows": plan_stages(50)})
+
+
+@staff_member_required
+def customs_missing(request):
+    """运营补报关行:按批次/FBA 列出缺 name_cn/hs_code/price 的 SKU。"""
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    fba = (request.GET.get("fba") or request.POST.get("fba") or "").strip()
+    saved = request.GET.get("saved") == "1"
+    if request.method == "POST":
+        sku = (request.POST.get("sku") or "").strip()
+        country = (request.POST.get("country") or "").strip().upper()
+        provider = (request.POST.get("provider") or "manual").strip() or "manual"
+        name_cn = (request.POST.get("name_cn") or "").strip()
+        hs_code = (request.POST.get("hs_code") or "").strip()
+        price = request.POST.get("price") or None
+        if not (sku and country and name_cn and hs_code and price):
+            return render(request, "lingxing/customs_missing.html", {
+                "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+                "error": "SKU/国家/中文品名/HS/申报价必填",
+            })
+        Customs.objects.update_or_create(
+            src_file="manual:web", sku=sku, provider=provider, country=country,
+            defaults={"name_cn": name_cn, "hs_code": hs_code,
+                      "price": price, "material": request.POST.get("material") or "",
+                      "usage": request.POST.get("usage") or "",
+                      "brand": request.POST.get("brand") or "",
+                      "model": request.POST.get("model") or "",
+                      "link": request.POST.get("link") or "",
+                      "src": "manual", "checked": "",
+                      "raw_json": {"source": "customs_missing_web",
+                                   "fba": fba, "plan": plan}})
+        return redirect(f"{request.path}?plan={plan}&fba={fba}&saved=1")
+    return render(request, "lingxing/customs_missing.html", {
+        "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+        "saved": saved, "error": "",
+    })
+
+
+def _missing_rows(plan: str, fba: str) -> list[dict]:
+    items = PlanItem.objects.filter(plan__seq=plan) if plan else PlanItem.objects.none()
+    seen, rows = set(), []
+    for it in items:
+        if fba and fba not in str(it.raw_json or ""):
+            continue
+        if not it.sku or it.sku in seen:
+            continue
+        seen.add(it.sku)
+        country = NATION_CODE.get(it.nation or "", "")
+        cus = (Customs.objects.filter(sku=it.sku, country=country).first()
+               if country else Customs.objects.filter(sku=it.sku).first())
+        missing = not cus or not cus.name_cn or not cus.hs_code or cus.price is None
+        if missing:
+            rows.append({"sku": it.sku, "name": it.product_name,
+                         "country": country, "nation": it.nation,
+                         "cus": cus})
+    return rows
 
 
 @staff_member_required

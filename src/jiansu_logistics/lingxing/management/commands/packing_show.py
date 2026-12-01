@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = "第②步:查看发货计划对应的 STA 装箱现状(只读)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
 
     def handle(self, *args, plan: str, **opts):
         link, err = packing_ops.sta_link(plan)
@@ -16,7 +16,7 @@ class Command(BaseCommand):
         cur, err = packing_ops.capture(link["sid"], link["inbound_plan_id"])
         if err:
             raise CommandError(err)
-        self.stdout.write(f"计划 {plan} | sid={link['sid']} | inboundPlanId={link['inbound_plan_id']}")
+        self.stdout.write(f"批次 {plan} | sid={link['sid']} | inboundPlanId={link['inbound_plan_id']}")
         self.stdout.write("包装组计划量:")
         for s in cur["skus"]:
             self.stdout.write(f"  {s['msku']}: {s['quantity']} ({s['labelOwner']}/{s['prepOwner']})")

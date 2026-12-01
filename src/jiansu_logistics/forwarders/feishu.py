@@ -35,14 +35,21 @@ def tenant_token() -> str:
     return _token_cache["value"]
 
 
+FILE_TYPES = {".pdf": "pdf", ".mp4": "mp4", ".opus": "opus", ".xls": "stream",
+              ".xlsx": "stream", ".doc": "stream", ".docx": "stream",
+              ".ppt": "stream", ".pptx": "stream"}
+
+
 def upload_file(path: Path) -> str:
     token = tenant_token()
+    mime = "application/pdf" if path.suffix.lower() == ".pdf" else "application/octet-stream"
     with open(path, "rb") as f:
         r = requests.post(
             f"{BASE}/im/v1/files",
             headers={"Authorization": f"Bearer {token}"},
-            data={"file_type": "pdf", "file_name": Path(path).name},
-            files={"file": (Path(path).name, f, "application/pdf")},
+            data={"file_type": FILE_TYPES.get(path.suffix.lower(), "stream"),
+                  "file_name": Path(path).name},
+            files={"file": (Path(path).name, f, mime)},
             timeout=120, proxies={"http": None, "https": None})
     data = r.json()
     if data.get("code") != 0:
@@ -93,7 +100,7 @@ COUNTRY_LABEL = {"DE": "德国", "FR": "法国", "GB": "英国", "IT": "意大�
 
 
 def build_text(plan: str, manifest: list[dict]) -> str:
-    lines = [f"【见素物流】计划 {plan} 货唛，请按 FBA/箱号贴标："]
+    lines = [f"【见素物流】批次 {plan} 货唛，请按 FBA/箱号贴标："]
     for m in manifest:
         if m.get("kind") == "fba_label":
             continue

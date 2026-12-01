@@ -17,7 +17,9 @@ class PipelineTests(TestCase):
         Shipment.objects.create(
             lingxing_id=1, shipment_sn="SP1", logistics_provider_name="欧克国际",
             raw_json={"relate_list": [{"shipment_id": "FBA15ABC123"}]})
-        self.assertEqual(provider_of("FBA15ABC123"), "欧克")
+        with patch("jiansu_logistics.products.invoice_ops._shipment_has_fba",
+                   return_value=True):
+            self.assertEqual(provider_of("FBA15ABC123"), "欧克")
 
     def test_stage_machine(self) -> None:
         self.assertEqual(stage_of(False, False, False, None)[0], "待建STA")
@@ -35,6 +37,15 @@ class PipelineTests(TestCase):
         resp = self.client.get(reverse("lingxing:pipeline"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "管线阶段")
+
+    def test_customs_missing_page_renders(self) -> None:
+        user = get_user_model().objects.create_user("_staff_cm", password="x",
+                                                    is_staff=True)
+        self.client.force_login(user)
+        resp = self.client.get(reverse("lingxing:customs-missing"),
+                               {"plan": "RP0", "fba": ""})
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "补报关行")
 
     def test_ready_pairs_drops_empty_codes(self) -> None:
         got = ready_pairs({"BOX1": "TRK1", "BOX2": "", "BOX3": None})

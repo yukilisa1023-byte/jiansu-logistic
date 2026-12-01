@@ -7,7 +7,7 @@ class Command(BaseCommand):
     help = "第③步:查看分仓方案(只读)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
 
     def handle(self, *args, plan: str, **opts):
         view, err = placement_ops.placement_options(plan)

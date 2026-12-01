@@ -33,7 +33,7 @@ def fetch_labels(shipment_ids, page_type: str = PAGE_THERMAL_100, kind: str = "b
 
 def save_labels(plan_seq: str, shipment_ids, out_dir: Path | None = None,
                 page_type: str = PAGE_THERMAL_100, kind: str = "box"):
-    """落盘到 data/labels/<计划号>/。返回 (路径, 错误串)。"""
+    """落盘到 data/labels/<批次号>/。返回 (路径, 错误串)。"""
     pdf, err = fetch_labels(shipment_ids, page_type, kind)
     if err:
         return None, err

@@ -109,10 +109,10 @@ class InventoryStock(models.Model):
 
 
 class ShipmentPlan(models.Model):
-    """发货计划 shipmentPlanLists(接口只回最近 69 条)。"""
+    """发货批次 shipmentPlanLists(接口只回最近 69 条)。"""
 
     ispg_id = models.BigIntegerField("计划组ID", unique=True)
-    seq = models.CharField("计划号 RP", max_length=32, db_index=True)
+    seq = models.CharField("批次号 RP", max_length=32, db_index=True)
     create_user = models.CharField("创建人", max_length=64, blank=True, default="")
     remark = models.TextField("备注", blank=True, default="")
     lingxing_created_at = models.DateTimeField("领星创建时间", null=True, blank=True)
@@ -120,15 +120,15 @@ class ShipmentPlan(models.Model):
     synced_at = models.DateTimeField("同步时间", auto_now=True)
 
     class Meta:
-        verbose_name = "发货计划"
-        verbose_name_plural = "发货计划"
+        verbose_name = "发货批次"
+        verbose_name_plural = "发货批次"
 
     def __str__(self) -> str:
         return self.seq
 
 
 class PlanItem(models.Model):
-    """发货计划明细行。"""
+    """发货批次明细行。"""
 
     plan = models.ForeignKey(ShipmentPlan, on_delete=models.CASCADE, related_name="items")
     isp_id = models.BigIntegerField("计划行ID")
@@ -159,8 +159,8 @@ class PlanItem(models.Model):
     raw_json = models.JSONField("原始行", default=dict, blank=True)
 
     class Meta:
-        verbose_name = "计划明细"
-        verbose_name_plural = "计划明细"
+        verbose_name = "批次明细"
+        verbose_name_plural = "批次明细"
 
     def __str__(self) -> str:
         return f"{self.msku} ×{self.quantity}"

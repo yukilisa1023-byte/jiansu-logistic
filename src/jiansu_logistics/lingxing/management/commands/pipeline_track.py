@@ -1,6 +1,6 @@
 """追踪回填:从货代平台查逐箱追踪码 → 回填领星。
 
-默认 dry-run,只查/打印;--write 才写,且必须 --confirm <计划号>。
+默认 dry-run,只查/打印;--write 才写,且必须 --confirm <批次号>。
 """
 from django.core.management.base import BaseCommand, CommandError
 
@@ -19,9 +19,9 @@ class Command(BaseCommand):
     help = "查货代逐箱追踪码并回填领星(默认 dry-run)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--write", action="store_true", help="回填领星")
-        parser.add_argument("--confirm", default="", help="写库时原样输计划号")
+        parser.add_argument("--confirm", default="", help="写库时原样输批次号")
 
     def handle(self, *args, plan: str, write: bool, confirm: str, **opts):
         link, err = packing_ops.sta_link(plan)

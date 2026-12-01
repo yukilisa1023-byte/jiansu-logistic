@@ -16,7 +16,7 @@ class Command(BaseCommand):
     help = "按计划自动生成发货单 spec 并预检;--write 才创建"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--write", action="store_true", help="创建待发货发货单")
         parser.add_argument("--confirm", default="", help="创建时原样输任一 FBA 货件号")
 

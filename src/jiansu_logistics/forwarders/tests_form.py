@@ -56,3 +56,30 @@ class FormBuildTest(TestCase):
                                         country="DE", out=Path(tmp) / "o.xlsx")
         self.assertIn("报关行不全", str(ctx.exception))
         self.assertIn("CP-CHF-EAR-SL4P", str(ctx.exception))
+
+    def test_label_value_reads_tax_cells_by_label(self) -> None:
+        cells = {"E9": "VAT号", "F9": "FR90910819259",
+                 "E10": "EORI号", "F10": "FRCN910819259",
+                 "E11": "VAT号公司信息", "F11": ""}
+        self.assertEqual(form_builder.label_value(cells, ("VAT号",)), "FR90910819259")
+        self.assertEqual(
+            form_builder.label_value(cells, ("EORI", "EORI号")), "FRCN910819259")
+
+    def test_baiyi_fills_url_price_and_weight_from_raw(self) -> None:
+        Customs.objects.create(
+            sku="CP-X", provider="百易", country="FR", name_cn="牙刷",
+            hs_code="96032100", price="2.5", link="https://x", src="manual",
+            src_file="t.xls", raw_json={
+                "header": ["产品英文品名", "产品链接销售价格", "产品重量(kg)"],
+                "data": ["toothbrush", "8.99", "0.3"]})
+        boxes = [{"box_id": "FBA15MZNTW5NU000001", "weight": 8.5, "length": 50,
+                  "width": 29, "height": 31,
+                  "products": [{"sku": "CP-X", "quantity": 10, "url": ""}]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            p = form_builder.build_form("百易", "FBA15MZNTW5N", boxes,
+                                        {"countryCode": "FR"}, country="FR",
+                                        out=Path(tmp) / "o.xlsx", images=False)
+            ws = openpyxl.load_workbook(p)["模板"]
+        self.assertEqual(ws["F18"].value, "toothbrush")
+        self.assertEqual(ws["Q18"].value, 8.99)
+        self.assertEqual(ws["S18"].value, 0.3)

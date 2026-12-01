@@ -84,11 +84,17 @@ uv run python manage.py feishu_send_labels --plan RP… --to aunt@company.com --
 
 飞书自建应用需开机器人、权限 `im:message` / `im:resource` / `im:chat:readonly`，拉进打包群，`.env` 填 `FEISHU_APP_ID/SECRET/CHAT_ID`。
 
+⚠️ 打包群只发两类 PDF:**FBA 箱唛**(`…BoxLabels.pdf`)+ **货代系统货唛**(`<运单号>.pdf`)。物流发票、货代下单表单是给平台的,别发群。
+
 状态推进:
 - 无 STA → 建 STA(只支持单批次,必须 `--confirm 计划号`)→ 停在人工装箱
 - 有 STA 无箱 → 停在人工装箱
 - 有箱未确认分仓 → 停在人工分仓
 - 分仓已确认 → 自动下载箱唛 + 按货代出各家发票/货单 → 停在人工核对后 `fw_import`
+
+⚠️ 自动出票有两个已知断点:
+1. **箱唛**:货件一旦 `SHIPPED`,开放接口 `printFbaLabels` 一律回 code 1000(设计如此),只能去领星 STA 页「单个导出」——箱唛必须在发货前拉。
+2. **货代解析**:provider 来自领星发货单的物流商字段;FBA 重分仓后本地发货单不含该 FBA 时解析为空 → 报「未知货代」。此时用 `form_build --provider <货代>` 手动指定,以实际下单的货代为谁就指定谁。
 
 下单后追踪回填:
 
@@ -125,8 +131,8 @@ uv run python manage.py pipeline_status --limit 30
 
 ## 计划规则(用户 2026-11-30 定,已告知运营)
 
-**一张发货计划 = 一个国家 + 一个目标仓**,不许一张计划混多批。
-工具护栏:`plan_batches` 发现混国家计划警告;`packing_*` 发现计划挂多个 STA 直接拒绝并列出批次,要求拆计划。
+**一个 R 计划 = 一个国家 + 一个目标仓**。RP 是批次，可以包含多个国家/多个 R 计划；别把 RP 当计划硬拒。
+工具护栏:`plan_batches` 发现混国家计划警告;`packing_*` 发现计划挂多个 STA 直接拒绝并列出批次,要求拆批次。
 `sta_create` 成功后把返回的 inboundPlanId 回写到本地计划行(不再靠 planName 猜)。
 
 ## 第②步 装箱
@@ -140,7 +146,7 @@ uv run python manage.py packing_save --plan RP261130001 --file boxes.json --conf
 ```
 
 boxes JSON: `[{items:[{msku,quantity}], dimensions:{length,width,height}(cm), weight:{value}(kg)}]`。
-校验:总量必须==计划量、拒计划外 SKU、尺寸重量必须正数;写入走 `setLocalPackingInformation`,归档 `data/packing/<计划号>.json`。
+校验:总量必须==计划量、拒计划外 SKU、尺寸重量必须正数;写入走 `setLocalPackingInformation`,归档 `data/packing/<批次号>.json`。
 
 ## 第③步 分仓 + 配送预约
 
@@ -166,6 +172,8 @@ uv run python manage.py track_boxes --plan RP… --ship sh…           # 列箱
 uv run python manage.py track_upload --plan RP… --ship sh… --fba FBA… --pairs pairs.json --confirm RP…
 # LTL 用 --freight-bill 主运单号;pairs JSON=[{box_id,tracking_id}]
 ```
+
+箱唛有硬截止:货件 `SHIPPED` 后 `printFbaLabels` 回 code 1000,只能让操作者在领星 STA 页手动「单个导出」存 PDF。
 
 开放接口读不回追踪码,回填后人工去页面核。
 
@@ -279,7 +287,8 @@ uv run python manage.py invoice_build --fba FBA… --plan RP… --layout 开源�
 uv run python manage.py invoice_build --fba FBA… --plan RP… --no-images      # 调试用,不嵌图
 ```
 
-- 一箱一行;混装箱(一箱多 SKU)**不自动拆**,列出来人工处理。
+- 一箱一行;混装箱(一箱多 SKU)**不自动拆**,列出来人工处理;混装箱走 `form_build`(它一箱多行展开),`invoice_build` 只适合单 SKU 箱。
+- `invoice_build --layout auto` 依赖 provider 解析(见上文断点②),解析不到就显式给 `--provider`。
 - 箱/箱内 SKU/图片取 `listShipmentBoxes`;报关字段取 `Customs(SKU×货代×国家)`,英文名从报关源表 `raw_json` 的「英文品名」列取;采购价/净重/描述取 `Product`。
 - 缺报关行/图片不静默:逐箱报 `缺 cn/en/hs/price` 或 `图片没拿到`。
 - 模板:`Desktop\货件信息\物流下单发票-资料填写 - 海外仓.xlsx`(通用)、`开源通达\开源通达滑雪镜德国.xlsx`;产物 `data/forms/<布局>发票_<FBA>.xlsx`,图片缓存 `data/img_cache/`。
@@ -299,6 +308,16 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
+
+**地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。
+
+**税/服务口径(法国、英国)**:走**自税递延**(不包税 PVA),不是包税。VAT/EORI 必填且**跟店铺绑定**(同国家不同店铺号不同),用 `--vat/--eori` 传:
+- 法国:`FR90910819259` / `FRCN910819259`
+- 英国自税递延:`GB468647929` / `GB468647929000`(包税是另一套 `GB487395334` / `GB487395334000`)
+运达通服务名实测:`欧盟卡航-包税`、`英国卡航-自税递延`、`英国卡航-包税`。
+税号/电话/链接价不再继承模板样例值(旧票 GB 号、12345678 都不会再落表),没有就留空。
+
+**上传协议(2026-12 起)**:`excel_new_import_save` 从 multipart 改成 JSON `{name, file: "data:<mime>;base64,…"}`;旧 multipart 会被 nginx 403。`portal.upload_form` 已切换,`tests.py::UploadFormTest` 锁协议。
 
 ## 常用命令
 

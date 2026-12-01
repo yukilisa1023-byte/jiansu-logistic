@@ -227,7 +227,7 @@ class StaBatchTest(TestCase):
         link, err = packing_ops.sta_link("RP2")
         self.assertIsNone(link)
         self.assertIn("混了", err)
-        self.assertIn("拆计划", err)
+        self.assertIn("拆批次", err)
 
     def test_cross_shop_batch_rejected(self) -> None:
         self._plan_with([

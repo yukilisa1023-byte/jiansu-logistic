@@ -18,7 +18,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--fba", required=True, help="FBA 货件号")
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--layout", default="auto",
                             choices=["auto", *invoice_ops.LAYOUTS],
                             help="auto=按货代自动选;手动指定仅调试用")

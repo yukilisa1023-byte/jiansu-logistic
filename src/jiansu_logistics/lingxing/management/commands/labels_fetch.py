@@ -4,10 +4,10 @@ from jiansu_logistics.lingxing import labels_ops, placement_ops
 
 
 class Command(BaseCommand):
-    help = "第④步:下载 FBA 箱唛 PDF(热敏 100×100)到 data/labels/<计划号>/"
+    help = "第④步:下载 FBA 箱唛 PDF(热敏 100×100)到 data/labels/<批次号>/"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--ships", default="",
                             help="货件id,逗号分隔;不给则用已确认分仓方案的全部货件")
 

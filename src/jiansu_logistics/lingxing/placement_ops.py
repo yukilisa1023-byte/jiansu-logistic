@@ -50,10 +50,13 @@ def map_options(data: dict) -> list[dict]:
     return out
 
 
-def placement_options(plan_seq: str):
+def placement_options(plan_seq: str, fba: str = ""):
     """查分仓方案(只读)。返回 {"sid","inbound_plan_id","options"}, err。
-    「货件预览异常」= 方案还没生成(装箱刚提交),不是故障,回空列表。"""
-    link, err = packing_ops.sta_link(plan_seq)
+    给 fba 时只查该 FBA 所属 STA(批次可含多国/多 STA)。"""
+    if fba:
+        link, err = packing_ops.sta_link_for_fba(plan_seq, fba)
+    else:
+        link, err = packing_ops.sta_link(plan_seq)
     if err:
         return None, err
     data, err = client.call(PREVIEW, {"sid": link["sid"], "inboundPlanId": link["inbound_plan_id"]})
@@ -151,7 +154,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = ""):
 
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
-        return None, f"本地没有计划 {plan_seq} 的行,先 sync_master --only plans"
+        return None, f"本地没有批次 {plan_seq} 的行,先 sync_master --only plans"
     nation = items[0].nation or ""
     channel = items[0].logistics_name or items[0].method_name or ""
 

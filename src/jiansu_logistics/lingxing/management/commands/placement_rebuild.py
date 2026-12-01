@@ -4,12 +4,12 @@ from jiansu_logistics.lingxing import placement_ops, sp_ops
 
 
 class Command(BaseCommand):
-    help = "刷仓库:作废STA→重建→装箱照搬→重新分仓→核对目标仓。必须 --confirm <计划号>"
+    help = "刷仓库:作废STA→重建→装箱照搬→重新分仓→核对目标仓。必须 --confirm <批次号>"
 
     def add_arguments(self, parser):
-        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--target-wh", default="", help="目标亚马逊仓代码(如 BER8),可空")
-        parser.add_argument("--confirm", default="", help="确认闸:原样输计划号(不可逆,会作废当前 STA)")
+        parser.add_argument("--confirm", default="", help="确认闸:原样输批次号(不可逆,会作废当前 STA)")
 
     def handle(self, *args, plan: str, target_wh: str, confirm: str, **opts):
         err = sp_ops.require_confirm(confirm, {plan})

@@ -23,8 +23,8 @@ class Command(BaseCommand):
         for seq, nations in nations_by_plan.items():
             if len(nations) > 1:
                 self.stdout.write(self.style.WARNING(
-                    f"!! 计划 {seq} 混了多个国家 {sorted(nations)} —— "
-                    "让运营按 国家+目标仓 拆计划,别在一张计划里装多批"))
+                    f"!! 批次 {seq} 混了多个国家 {sorted(nations)} —— "
+                    "让运营按 国家+目标仓 拆批次,别在一张计划里装多批"))
 
         batches = sta_ops.propose_batches(items)
         out_dir = Path(settings.BASE_DIR) / "data" / "sta_batches"
