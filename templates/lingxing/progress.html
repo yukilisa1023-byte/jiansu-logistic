@@ -14,7 +14,7 @@
 </style>
 </head>
 <body>
-<h2>物流进度 <span class="muted">(<a href="{% url 'lingxing:packing' %}">装箱</a> · <a href="{% url 'lingxing:placement' %}">分仓</a> · <a href="{% url 'lingxing:delivery' %}">配送预约</a> · <a href="{% url 'lingxing:index' %}">领星 API 自检</a>)</span></h2>
+<h2>物流进度 <span class="muted">(<a href="{% url 'lingxing:pipeline' %}">管线阶段</a> · <a href="{% url 'lingxing:packing' %}">装箱</a> · <a href="{% url 'lingxing:placement' %}">分仓</a> · <a href="{% url 'lingxing:delivery' %}">配送预约</a> · <a href="{% url 'lingxing:index' %}">领星 API 自检</a>)</span></h2>
 <p class="muted">发货单数据最后同步:{{ last_sync|default:"从未" }}。数据来自 `sync_master` + `sync_shipments`,已发货的不出现在此页。</p>
 
 <h3>待生成发货单({{ n_generate }})</h3>

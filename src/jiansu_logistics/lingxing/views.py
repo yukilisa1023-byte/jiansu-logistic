@@ -8,6 +8,7 @@ from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
 from . import client, delivery_ops, packing_ops, placement_ops, sp_ops
+from .status import plan_stages
 from .models import (
     Channel, InventoryStock, PlanItem, Product, Shipment, ShipmentPlan,
 )
@@ -54,6 +55,11 @@ def progress(request):
         "n_ship": to_ship.count(),
         "last_sync": last_sync,
     })
+
+
+@staff_member_required
+def pipeline_page(request):
+    return render(request, "lingxing/pipeline.html", {"rows": plan_stages(50)})
 
 
 @staff_member_required

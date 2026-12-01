@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-hans">
+<head>
+<meta charset="utf-8">
+<title>管线阶段 · 见素物流板块</title>
+<style>
+  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1200px; color: #222; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 2rem; }
+  th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: 13px; }
+  th { background: #f5f5f5; white-space: nowrap; }
+  .muted { color: #666; font-size: 13px; }
+  .stage { font-weight: 600; white-space: nowrap; }
+  .next { color: #555; font-size: 12px; }
+  a { color: #0071e3; text-decoration: none; }
+</style>
+</head>
+<body>
+<h2>管线阶段 <span class="muted">(<a href="{% url 'lingxing:progress' %}">进度总览</a> · <a href="{% url 'lingxing:packing' %}">装箱</a> · <a href="{% url 'lingxing:placement' %}">分仓</a> · <a href="{% url 'lingxing:delivery' %}">配送预约</a>)</span></h2>
+<p class="muted">本地数据判定，不打领星接口。装箱/分仓以本工具归档为准；若在领星网页操作，可能显示偏早一档。</p>
+<table>
+  <thead><tr><th>计划</th><th>国家</th><th>渠道</th><th>阶段</th><th>下一步</th><th>FBA</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="{% url 'lingxing:packing' %}?plan={{ r.plan }}">{{ r.plan }}</a></td>
+      <td>{{ r.nation|default:"-" }}</td>
+      <td>{{ r.channel|default:"-" }}</td>
+      <td class="stage">{{ r.stage }}</td>
+      <td class="next">{{ r.next }}</td>
+      <td>{{ r.fba|default:"-" }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="muted">没有计划</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</body>
+</html>

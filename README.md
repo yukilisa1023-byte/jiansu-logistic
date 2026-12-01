@@ -91,7 +91,22 @@ uv run python manage.py pipeline_sp --plan RP…                 # dry-run:生�
 uv run python manage.py pipeline_sp --plan RP… --write --confirm <FBA号>
 ```
 
-库存不足直接停机报人(`sp_precheck`),不绕道;创建成功后再由采购 `lockStock`,最后 `sp_send --sn SP… --confirm SP…` 发货。
+库存不足直接停机报人(`sp_precheck`),不绕道;创建成功后再由采购 `lockStock`,最后:
+
+```bash
+uv run python manage.py pipeline_send --sn SP…                 # dry-run:核对实时状态
+uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
+```
+
+只发 `status=0`(待发货);已发货/待配货跳过,不混发。
+
+阶段总览:
+
+```bash
+uv run python manage.py pipeline_status --limit 30
+```
+
+页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档。
 
 ## 计划规则(用户 2026-11-30 定,已告知运营)
 

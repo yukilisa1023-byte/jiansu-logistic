@@ -1,12 +1,15 @@
 import io
 from unittest.mock import patch
 
+from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase
+from django.urls import reverse
 
 from .management.commands.pipeline_run import provider_of
 from .management.commands.pipeline_track import ready_pairs
 from .models import Shipment
+from .status import stage_of
 
 
 class PipelineTests(TestCase):
@@ -15,6 +18,23 @@ class PipelineTests(TestCase):
             lingxing_id=1, shipment_sn="SP1", logistics_provider_name="欧克国际",
             raw_json={"relate_list": [{"shipment_id": "FBA15ABC123"}]})
         self.assertEqual(provider_of("FBA15ABC123"), "欧克")
+
+    def test_stage_machine(self) -> None:
+        self.assertEqual(stage_of(False, False, False, None)[0], "待建STA")
+        self.assertEqual(stage_of(True, False, False, None)[0], "待装箱")
+        self.assertEqual(stage_of(True, True, False, None)[0], "待分仓")
+        self.assertEqual(stage_of(True, True, True, None)[0], "待下单/待同步")
+        self.assertEqual(stage_of(True, True, True, -1)[0], "待配货")
+        self.assertEqual(stage_of(True, True, True, 0)[0], "待追踪/待发货")
+        self.assertEqual(stage_of(True, True, True, 1)[0], "已发货")
+
+    def test_pipeline_page_renders(self) -> None:
+        user = get_user_model().objects.create_user("_staff_pipe", password="x",
+                                                    is_staff=True)
+        self.client.force_login(user)
+        resp = self.client.get(reverse("lingxing:pipeline"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "管线阶段")
 
     def test_ready_pairs_drops_empty_codes(self) -> None:
         got = ready_pairs({"BOX1": "TRK1", "BOX2": "", "BOX3": None})
