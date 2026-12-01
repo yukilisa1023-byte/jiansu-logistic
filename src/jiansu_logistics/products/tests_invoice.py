@@ -16,6 +16,10 @@ class InvoicePureTests(SimpleTestCase):
         self.assertEqual(invoice_ops.norm_provider("欧克国际"), "欧克")
         self.assertEqual(invoice_ops.norm_provider("开源通达"), "开源通达")
 
+    def test_qty_totals_across_boxes(self):
+        rows = [{"sku": "A", "qty": 205}, {"sku": "B", "qty": 205}, {"sku": "B", "qty": 205}]
+        self.assertEqual(invoice_ops.qty_totals(rows), {"A": 205, "B": 410})
+
 
 class InvoiceDbTests(TestCase):
     def setUp(self):

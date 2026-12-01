@@ -57,6 +57,17 @@ def _cell(row: list, idx: int) -> str:
     return row[idx].strip() if 0 <= idx < len(row) else ""
 
 
+def en_name_from_raw(raw: dict) -> str:
+    """报关源表里找「英文品名」列(原始表头 + 数据行)。"""
+    header = raw.get("header") or []
+    data = raw.get("data") or []
+    for i, h in enumerate(header):
+        hu = str(h).upper()
+        if ("英文" in str(h) or "ENGLISH" in hu) and ("品名" in str(h) or "NAME" in hu):
+            return str(data[i]).strip() if i < len(data) else ""
+    return ""
+
+
 def find_header(rows: list[list]) -> int:
     """含 HS 类列且含 品名 类列的行为表头;找不到返回 -1。"""
     for i, row in enumerate(rows[:30]):

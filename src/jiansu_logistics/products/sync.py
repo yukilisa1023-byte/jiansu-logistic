@@ -136,7 +136,10 @@ def scan_customs(base_dir: Path) -> dict:
                 continue
             sku = ""
             note = ""
-            fba = re.search(r"FBA[0-9A-Z]{9}", f.name)
+            # FBA 号不一定在文件名里 —— 老模板常把它写在明细行首个单元格
+            fba_text = " ".join([f.name] + [
+                str(x) for x in (row.get("raw_json") or {}).get("data") or []])
+            fba = re.search(r"FBA[0-9A-Z]{9}", fba_text)
             if fba:
                 kind, skus, why = attach_sku(fba.group(0))
                 if kind == "parent":
@@ -145,7 +148,11 @@ def scan_customs(base_dir: Path) -> dict:
                             continue
                         Customs.objects.update_or_create(
                             src_file=str(f), sku=s, provider=provider,
-                            country=row["country"], defaults={**row, "sku": s})
+                            country=row["country"],
+                            defaults={**{k: v for k, v in row.items()
+                                         if k in ("name_cn", "hs_code", "material", "usage",
+                                                  "brand", "model", "price", "currency", "link",
+                                                  "src", "raw_json")}, "sku": s})
                         stats["rows"] += 1
                     continue
                 sku = kind

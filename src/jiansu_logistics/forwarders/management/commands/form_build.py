@@ -20,9 +20,11 @@ class Command(BaseCommand):
         parser.add_argument("--warehouse", default="", help="地址库编码(默认用分仓目标仓码)")
         parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
         parser.add_argument("--out", default="", help="输出路径")
+        parser.add_argument("--no-images", action="store_true", help="不嵌产品图")
 
     def handle(self, *args, plan: str, fba: str, provider: str, country: str,
-               channel: str, warehouse: str, template: str, out: str, **opts):
+               channel: str, warehouse: str, template: str, out: str,
+               no_images: bool, **opts):
         link, err = packing_ops.sta_link(plan)
         if err:
             raise CommandError(err)
@@ -54,10 +56,19 @@ class Command(BaseCommand):
         if not ctry:
             raise CommandError("地址里没有国家码,给 --country")
 
+        if not channel:
+            from jiansu_logistics.lingxing.models import Shipment
+            ship_row = next((s for s in Shipment.objects.only("logistics_channel_name", "raw_json")
+                             if fba in str(s.raw_json or "")), None)
+            if ship_row:
+                channel = ship_row.logistics_channel_name
+
         try:
             path = form_builder.build_form(
                 provider, fba, boxes, address, warehouse_code=wh, channel=channel,
-                country=ctry, template=template, out=Path(out) if out else None)
+                country=ctry, template=template, out=Path(out) if out else None,
+                header_defaults=form_builder.invoice_defaults(provider, fba),
+                images=not no_images)
         except ValueError as e:
             raise CommandError(str(e))
 

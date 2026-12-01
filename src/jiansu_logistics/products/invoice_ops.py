@@ -19,8 +19,9 @@ from django.conf import settings
 from openpyxl.drawing.image import Image as XLImage
 
 from jiansu_logistics.lingxing import client
-from jiansu_logistics.lingxing.models import Channel, PlanItem, Product
+from jiansu_logistics.lingxing.models import Channel, PlanItem, Product, Shipment
 from jiansu_logistics.lingxing.placement_ops import placement_options
+from .extraction import en_name_from_raw
 from .models import Customs, Listing
 
 BOXES_PATH = "/amzStaServer/openapi/inbound-shipment/listShipmentBoxes"
@@ -40,6 +41,7 @@ LAYOUTS = {
                  "company": "B5", "addr1": "B6", "city": "B7", "state": "B8",
                  "zip": "B9", "country": "B10", "phone": "B11", "email": "B12",
                  "tax": "B13", "box_count": "B14", "customs": "B15", "clearance": "B16"},
+        "flags": {"currency": "F10"},
         "detail_start": 18,
         "cols": {"box": "A", "box_qty": "B", "bw": "C", "bl": "D", "bd": "E", "bh": "F",
                  "cn": "G", "en": "H", "price": "I", "qty": "J", "material": "K",
@@ -56,6 +58,7 @@ LAYOUTS = {
                  "contact": "B6", "company": "B7", "addr1": "B8", "addr2": "B9",
                  "city": "B10", "state": "B11", "zip": "B12", "country": "B13",
                  "phone": "B14", "email": "B15", "box_count": "B17"},
+        "flags": {"currency": "F14"},
         "detail_start": 19,
         "cols": {"box": "A", "box_ref": "B", "bw": "C", "bl": "D", "bd": "E", "bh": "F",
                  "en": "G", "cn": "H", "price": "I", "cg_price": "J", "qty": "K",
@@ -82,14 +85,7 @@ def norm_provider(name: str) -> str:
 
 
 def en_from_raw(raw: dict) -> str:
-    """报关源表里找「英文品名」列。"""
-    header = raw.get("header") or []
-    data = raw.get("data") or []
-    for i, h in enumerate(header):
-        hu = str(h).upper()
-        if ("英文" in str(h) or "ENGLISH" in hu) and ("品名" in str(h) or "NAME" in hu):
-            return str(data[i]).strip() if i < len(data) else ""
-    return ""
+    return en_name_from_raw(raw)
 
 
 def resolve_customs(sku: str, provider: str, country: str):
@@ -144,24 +140,39 @@ def _clear_detail(ws, start: int, keep_rows: int = 300):
             break
 
 
+def shipment_for_fba(fba: str):
+    """本地发货单 raw_json 里找这张 FBA;渠道/货代/目的仓以发货单为准。"""
+    for s in Shipment.objects.only("shipment_sn", "logistics_channel_name",
+                                   "logistics_provider_name",
+                                   "destination_fulfillment_center_id", "raw_json"):
+        if fba in str(s.raw_json or ""):
+            return s
+    return None
+
+
 def plan_context(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
         return None, f"本地没有计划 {plan_seq} 的行,先 sync_master --only plans"
     it = next((x for x in items if fba in str(x.raw_json or "")), items[0])
     sid = next((x.sid for x in items if x.sid), None)
+    ship = shipment_for_fba(fba)
     channel = Channel.objects.filter(channel_name=it.logistics_name).first()
-    provider = channel.provider_name if channel else ""
+    provider = (ship.logistics_provider_name if ship
+                else (channel.provider_name if channel else ""))
     return {
         "seq": plan_seq, "fba": fba, "sid": sid,
-        "channel": it.logistics_name or it.method_name,
+        "channel": (ship.logistics_channel_name if ship
+                    else (it.logistics_name or it.method_name)),
         "provider": provider,
         "country": NATION_CODE.get(it.nation or "", ""),
+        "wh": ((ship.destination_fulfillment_center_id or "").split(",")[0]
+               if ship else ""),
     }, None
 
 
-def stamp_address(plan_seq: str) -> dict:
-    """已确认分仓方案的地址;拿不到返回空 dict(不阻塞出发票)。"""
+def stamp_address(plan_seq: str, target_wh: str = "") -> dict:
+    """已确认分仓方案的地址;按目标仓选货件,拿不到返回空 dict(不阻塞出发票)。"""
     view, err = placement_options(plan_seq)
     if err or not view:
         return {}
@@ -169,21 +180,31 @@ def stamp_address(plan_seq: str) -> dict:
         if str(opt.get("status")).upper() != "ACCEPTED":
             continue
         ships = opt.get("shipments") or []
-        if ships:
-            a = ships[0].get("address") or {}
-            return {
-                "warehouse": ships[0].get("wh") or "",
-                "contact": a.get("name") or a.get("shipperName") or "",
-                "company": a.get("company") or a.get("companyName") or "",
-                "addr1": a.get("addressLine1") or "",
-                "addr2": a.get("addressLine2") or "",
-                "city": a.get("city") or "",
-                "state": a.get("stateOrProvinceCode") or "",
-                "zip": a.get("postalCode") or "",
-                "country": a.get("countryCode") or "",
-                "phone": a.get("phoneNumber") or "",
-            }
+        if not ships:
+            continue
+        pick = next((s for s in ships if s.get("wh") == target_wh), ships[0])
+        a = pick.get("address") or {}
+        return {
+            "warehouse": pick.get("wh") or "",
+            "contact": a.get("name") or a.get("shipperName") or "",
+            "company": a.get("company") or a.get("companyName") or "",
+            "addr1": a.get("addressLine1") or "",
+            "addr2": a.get("addressLine2") or "",
+            "city": a.get("city") or "",
+            "state": a.get("stateOrProvinceCode") or "",
+            "zip": a.get("postalCode") or "",
+            "country": a.get("countryCode") or "",
+            "phone": a.get("phoneNumber") or "",
+        }
     return {}
+
+
+def qty_totals(rows: list[dict]) -> dict[str, int]:
+    """同一 SKU 跨箱合计(模板「总数量*」列)。"""
+    totals: dict[str, int] = {}
+    for row in rows:
+        totals[row["sku"]] = totals.get(row["sku"], 0) + int(row["qty"] or 0)
+    return totals
 
 
 def fetch_boxes(sid: int, fba: str) -> tuple[list[dict], str | None]:
@@ -271,7 +292,12 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
         return {"fba": fba, "path": None, "rows": 0, "images": 0,
                 "boxes": len(boxes), "mixed": mixed, "missing": missing}, None
 
-    addr = stamp_address(plan_seq)
+    # 总数量 = 同一 SKU 跨箱合计(模板「总数量*」列);同 SKU 每行都用同一个总数
+    totals = qty_totals(rows)
+    for row in rows:
+        row["qty_total"] = totals[row["sku"]]
+
+    addr = stamp_address(plan_seq, ctx.get("wh") or "")
     wb = openpyxl.load_workbook(lay["template"])
     ws = wb[lay["sheet"]] if lay.get("sheet") in wb.sheetnames else wb[wb.sheetnames[0]]
     _clear_detail(ws, lay["detail_start"])
@@ -282,6 +308,9 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     for k, cell in lay["head"].items():
         if vals.get(k) not in (None, ""):
             ws[cell] = vals[k]
+    if lay.get("flags", {}).get("currency"):
+        ws[lay["flags"]["currency"]] = {"GB": "GBP", "US": "USD"}.get(
+            ctx.get("country"), "EUR")
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     r = lay["detail_start"]

@@ -11,8 +11,12 @@ from decimal import Decimal
 from pathlib import Path
 
 import openpyxl
+from openpyxl.drawing.image import Image as XLImage
 
 from django.conf import settings
+
+from jiansu_logistics.products.extraction import en_name_from_raw
+from jiansu_logistics.products.invoice_ops import _download_pic
 
 TEMPLATE_DIR = Path(settings.BASE_DIR) / "data" / "templates"
 OUT_DIR = Path(settings.BASE_DIR) / "data" / "forms"
@@ -38,13 +42,15 @@ LAYOUTS = {
         "head": {"order": "B1", "channel": "B2", "warehouse": "B3", "name": "B4",
                  "company": "B5", "addr1": "B6", "addr2": "B7", "city": "B9",
                  "state": "B10", "zip": "B11", "country": "B12", "phone": "B13",
-                 "customs": "F6", "vat": "F10", "eori": "F11",
-                 "remark": "F13", "box_count": "B16"},
+                 "customs": "F6", "clearance": "F7", "tax": "F8",
+                 "vat": "F10", "eori": "F11", "remark": "F13",
+                 "currency": "F14", "box_count": "B16"},
         "detail_start": 18,
         "cols": {"box": "A", "bw": "B", "bl": "C", "bd": "D", "bh": "E",
                  "en": "F", "cn": "G", "price": "H", "qty": "I",
                  "material": "J", "hs": "K", "use": "L", "brand": "M",
                  "model": "N", "url": "O"},
+        "pic_col": "P",
         "defaults": {"customs": "买单报关", "channel": None},
     },
     "百易": {
@@ -60,6 +66,8 @@ LAYOUTS = {
                  "qty_total": "J", "material": "K", "hs": "L", "use": "M",
                  "brand": "N", "model": "O", "url": "P", "url_price": "Q",
                  "unit_kg": "S", "amount": "T", "cube": "U", "net_kg": "V"},
+        "pic_col": "R",
+        "total_across_boxes": True,
         "defaults": {"customs": "买单报关", "channel": None},
     },
     "第一卡航": {
@@ -85,6 +93,50 @@ NUMERIC_COLS = ("qty", "qty_total", "price", "unit_kg", "bw", "bl", "bd", "bh",
                 "amount", "cube", "net_kg", "url_price")
 ADDR_FIELDS = ("name", "company", "addr1", "addr2", "addr3",
                "city", "state", "zip", "country", "phone", "email")
+
+INVOICE_DIR = Path.home() / "Desktop" / "货件信息"
+# 发票模板头部:渠道/税号等以该货代已填过的真发票为准
+INVOICE_HEAD = {"channel": "B2", "customs": "F6", "clearance": "F7",
+                "tax": "F8", "vat": "F10", "eori": "F11", "currency": "F14"}
+
+
+def _sheet_cells(path: Path) -> dict:
+    """读第一张表前 20 行,返回 {'A1': value, ...}。xls/xlsx 都认。"""
+    out = {}
+    if path.suffix.lower() == ".xls":
+        import xlrd
+        sh = xlrd.open_workbook(str(path)).sheet_by_index(0)
+        for r in range(min(sh.nrows, 20)):
+            for c in range(min(sh.ncols, 20)):
+                v = sh.cell_value(r, c)
+                if v not in (None, ""):
+                    out[f"{openpyxl.utils.get_column_letter(c + 1)}{r + 1}"] = v
+        return out
+    wb = openpyxl.load_workbook(path, data_only=True)
+    ws = wb[wb.sheetnames[0]]
+    for row in ws.iter_rows(max_row=20, max_col=20):
+        for cell in row:
+            if cell.value not in (None, ""):
+                out[cell.coordinate] = cell.value
+    return out
+
+
+def invoice_defaults(provider: str, fba: str) -> dict:
+    """同 FBA 已有真发票 → 复用其渠道/税号等头部值(不猜别的渠道)。"""
+    folder = INVOICE_DIR / provider
+    if not folder.exists():
+        return {}
+    for f in sorted(folder.iterdir()):
+        if f.suffix.lower() not in (".xls", ".xlsx") or f.name.startswith("~$"):
+            continue
+        try:
+            cells = _sheet_cells(f)
+        except Exception:
+            continue
+        if str(cells.get("B1") or "").strip() != fba:
+            continue
+        return {k: cells.get(cell) or "" for k, cell in INVOICE_HEAD.items()}
+    return {}
 
 
 def _num(v):
@@ -145,8 +197,10 @@ def customs_row_for(sku: str, provider: str, country: str):
 
 def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                warehouse_code: str = "", channel: str = "", country: str = "",
-               template: str = "", out: Path | None = None) -> Path:
+               template: str = "", out: Path | None = None,
+               header_defaults: dict | None = None, images: bool = True) -> Path:
     """生成货代单票导入单,返回输出路径。缺报关行抛 ValueError(不猜)。"""
+    header_defaults = header_defaults or {}
     if provider not in LAYOUTS:
         raise ValueError(f"不支持的货代 {provider},可选 {list(LAYOUTS)}")
     lay = LAYOUTS[provider]
@@ -156,6 +210,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     wb = openpyxl.load_workbook(tpl)
     ws = wb["模板"] if "模板" in wb.sheetnames else wb[wb.sheetnames[0]]
     h, cols, start = lay["head"], lay["cols"], lay["detail_start"]
+    ws._images = []          # 模板里的样例图片不能跟发票一起发出去
 
     # 报关行先全查齐,缺一个就停
     from jiansu_logistics.products.models import Customs  # noqa: F401
@@ -177,7 +232,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     from jiansu_logistics.products.models import Customs
     vals = {
         "order": fba, "customs": lay["defaults"].get("customs") or "",
-        "channel": channel or lay["defaults"].get("channel") or "",
+        "channel": (header_defaults.get("channel") or channel
+                    or lay["defaults"].get("channel") or ""),
         "warehouse": warehouse_code or "",
         "name": address.get("name") or address.get("shipperName") or "",
         "company": address.get("companyName") or "",
@@ -193,6 +249,9 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
         "box_count": len(boxes),
     }
     for key, cell in h.items():
+        if key in header_defaults:          # 同 FBA 真发票的头部值优先(含清空)
+            ws[cell] = header_defaults[key] or None
+            continue
         v = vals.get(key)
         if v in (None, ""):
             continue
@@ -203,6 +262,12 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
 
     # 明细:一箱每个 SKU 一行
     base = inherited_detail(ws, cols, start)
+    totals = {}
+    if lay.get("total_across_boxes"):
+        for b in boxes:
+            for p in b.get("products") or []:
+                sku = p.get("sku") or ""
+                totals[sku] = totals.get(sku, 0) + int(p.get("quantity") or 0)
     _clear_rows(ws, cols, start, keep=0)
     r = start
     for b in boxes:
@@ -211,6 +276,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             row = dict(base)
             if c:
                 row.update({
+                    "en": en_name_from_raw(c.raw_json) or base.get("en", ""),
                     "cn": c.name_cn or base.get("cn", ""),
                     "hs": c.hs_code or base.get("hs", ""),
                     "material": c.material or base.get("material", ""),
@@ -223,7 +289,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             row.update({
                 "box": b.get("box_id") or "",
                 "qty": p.get("quantity"),
-                "qty_total": p.get("quantity"),
+                "qty_total": totals.get(p.get("sku") or "", p.get("quantity")),
                 "bw": b.get("weight"), "bl": b.get("length"),
                 "bd": b.get("width"), "bh": b.get("height"),
             })
@@ -231,6 +297,16 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                 v = row.get(key)
                 if v not in (None, ""):
                     ws[f"{cell}{r}"] = _num(v) if key in NUMERIC_COLS else v
+            if images and lay.get("pic_col"):
+                pic = _download_pic(p.get("url") or "")
+                if pic:
+                    try:
+                        im = XLImage(str(pic))
+                        im.width, im.height = 72, 72
+                        ws.add_image(im, f"{lay['pic_col']}{r}")
+                        ws.row_dimensions[r].height = 1.9 / 0.0353
+                    except Exception:
+                        pass
             r += 1
 
     cleared = strip_dispimg(ws)

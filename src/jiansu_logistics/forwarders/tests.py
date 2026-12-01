@@ -1,9 +1,10 @@
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from . import portal
+from . import form_builder, portal
 from .sites import site_for_provider
 
 
@@ -52,3 +53,21 @@ class PortalParseTest(SimpleTestCase):
         self.assertEqual(site_for_provider("百易卡航"), "百易")
         self.assertEqual(site_for_provider("运达通卡航"), "运达通")
         self.assertIsNone(site_for_provider("不存在的货代"))
+
+    def test_invoice_defaults_reuse_same_fba(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws["B1"] = "FBA15TEST001"
+        ws["B2"] = "英国空派-普货5日提递延"
+        ws["F10"] = "GB313181148"
+        ws["F11"] = "GB313181148000"
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "欧克"
+            d.mkdir()
+            wb.save(d / "invoice.xlsx")
+            with patch.object(form_builder, "INVOICE_DIR", Path(tmp)):
+                got = form_builder.invoice_defaults("欧克", "FBA15TEST001")
+        self.assertEqual(got["channel"], "英国空派-普货5日提递延")
+        self.assertEqual(got["vat"], "GB313181148")
+        self.assertEqual(got["eori"], "GB313181148000")
