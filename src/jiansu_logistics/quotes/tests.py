@@ -230,7 +230,25 @@ class InvoiceAnalysisTests(TestCase):
             p = Path(tmp) / "bill.xlsx"
             wb.save(p)
             rep = invoice_analysis.analyze_file(p)
+            token = invoice_analysis.review_token(p, rep)
+            changed = invoice_analysis.review_token(p, dict(rep, totals={"x": "1"}))
         self.assertEqual(rep["totals"], {"?": "46"})
+        self.assertNotEqual(token, changed)
+
+    def test_subtotal_mismatch_warns(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "invoice"
+        ws.append(["Description", "Qty", "Unit Price", "Line Total"])
+        ws.append(["卸货费", 18, 2, 36])
+        ws.append(["SubtotalGBP", "", "", 40])
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "bill_uk.xlsx"
+            wb.save(p)
+            rep = invoice_analysis.analyze_file(p)
+        self.assertEqual(rep["totals"], {"GBP": "36"})
+        self.assertEqual(len(rep["warnings"]), 1)
 
 
 class RawParserTests(TestCase):

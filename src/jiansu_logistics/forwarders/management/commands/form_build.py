@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
@@ -14,7 +15,9 @@ class Command(BaseCommand):
         parser.add_argument("--plan", required=True, help="发货计划号 RP…")
         parser.add_argument("--fba", required=True, help="FBA 货件号")
         parser.add_argument("--provider", default=DEFAULT_SITE,
-                            choices=list(form_builder.LAYOUTS), help="货代(决定模板坐标)")
+                            help="货代(决定模板坐标);用 --layout-file 时可随便填")
+        parser.add_argument("--layout-file", default="",
+                            help="template_scan 生成的 layout JSON(新货代用这个)")
         parser.add_argument("--country", default="", help="报关国家码(DE/GB/FR…),不给我用分仓地址国家")
         parser.add_argument("--channel", default="", help="服务渠道(模板默认空时必填)")
         parser.add_argument("--warehouse", default="", help="地址库编码(默认用分仓目标仓码)")
@@ -24,7 +27,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, plan: str, fba: str, provider: str, country: str,
                channel: str, warehouse: str, template: str, out: str,
-               no_images: bool, **opts):
+               no_images: bool, layout_file: str, **opts):
         link, err = packing_ops.sta_link(plan)
         if err:
             raise CommandError(err)
@@ -63,12 +66,21 @@ class Command(BaseCommand):
             if ship_row:
                 channel = ship_row.logistics_channel_name
 
+        layout_override = None
+        if layout_file:
+            try:
+                layout_override = json.loads(Path(layout_file).read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError) as e:
+                raise CommandError(f"读 layout 失败: {e}")
+        elif provider not in form_builder.LAYOUTS:
+            raise CommandError(f"不支持的货代 {provider}; 新货代先 template_scan 再用 --layout-file")
+
         try:
             path = form_builder.build_form(
                 provider, fba, boxes, address, warehouse_code=wh, channel=channel,
                 country=ctry, template=template, out=Path(out) if out else None,
                 header_defaults=form_builder.invoice_defaults(provider, fba),
-                images=not no_images)
+                images=not no_images, layout_override=layout_override)
         except ValueError as e:
             raise CommandError(str(e))
 

@@ -185,7 +185,7 @@ def parse_zhigu(path: Path, carrier: str = "智谷供应链") -> list[dict]:
                     rows.append({
                         "carrier": carrier,
                         "product": "",
-                        "channel": "",
+                        "channel": channel,
                         "channel_original": channel,
                         "mode": _mode(sheet_name, service),
                         "country": cty,
@@ -208,7 +208,13 @@ def parse_raw_quote(path: Path, carrier: str = "") -> list[dict]:
         sheets = _load_sheets(path)
     except Exception:
         return []
-    if "智谷" in Path(path).name and "下单渠道代码" in sheets:
+    name = Path(path).name
+    if "智谷" in name and "下单渠道代码" in sheets:
         return parse_zhigu(path, "智谷供应链")
+    from . import raw_providers
+    if "第一卡航" in name:
+        return raw_providers.parse_first_card(path)
+    if "开源通达" in name:
+        return raw_providers.parse_kaiyuan(path)
     # 其他货代版式还没逐家核对,不猜;由调用方存档
     return []

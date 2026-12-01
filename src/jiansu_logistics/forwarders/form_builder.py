@@ -198,17 +198,23 @@ def customs_row_for(sku: str, provider: str, country: str):
 def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                warehouse_code: str = "", channel: str = "", country: str = "",
                template: str = "", out: Path | None = None,
-               header_defaults: dict | None = None, images: bool = True) -> Path:
+               header_defaults: dict | None = None, images: bool = True,
+               layout_override: dict | None = None) -> Path:
     """生成货代单票导入单,返回输出路径。缺报关行抛 ValueError(不猜)。"""
     header_defaults = header_defaults or {}
-    if provider not in LAYOUTS:
-        raise ValueError(f"不支持的货代 {provider},可选 {list(LAYOUTS)}")
-    lay = LAYOUTS[provider]
-    tpl = TEMPLATE_DIR / (template or lay["template"])
+    if layout_override:
+        lay = layout_override
+    else:
+        if provider not in LAYOUTS:
+            raise ValueError(f"不支持的货代 {provider},可选 {list(LAYOUTS)}")
+        lay = LAYOUTS[provider]
+    tpl_path = Path(template or lay["template"])
+    tpl = tpl_path if tpl_path.is_absolute() else TEMPLATE_DIR / tpl_path
     if not tpl.exists():
         raise ValueError(f"模板不存在: {tpl}")
     wb = openpyxl.load_workbook(tpl)
-    ws = wb["模板"] if "模板" in wb.sheetnames else wb[wb.sheetnames[0]]
+    ws = (wb[lay["sheet"]] if lay.get("sheet") in wb.sheetnames
+          else wb[wb.sheetnames[0]])
     h, cols, start = lay["head"], lay["cols"], lay["detail_start"]
     ws._images = []          # 模板里的样例图片不能跟发票一起发出去
 
@@ -231,9 +237,9 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     # 头部
     from jiansu_logistics.products.models import Customs
     vals = {
-        "order": fba, "customs": lay["defaults"].get("customs") or "",
+        "order": fba, "customs": (lay.get("defaults") or {}).get("customs") or "",
         "channel": (header_defaults.get("channel") or channel
-                    or lay["defaults"].get("channel") or ""),
+                    or (lay.get("defaults") or {}).get("channel") or ""),
         "warehouse": warehouse_code or "",
         "name": address.get("name") or address.get("shipperName") or "",
         "company": address.get("companyName") or "",
@@ -258,7 +264,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
         if key in ADDR_FIELDS and ws[cell].value in (None, ""):
             continue  # 模板空着的收件人格不补
         ws[cell] = v
-    ws[h["box_count"]] = len(boxes)
+    if "box_count" in h:
+        ws[h["box_count"]] = len(boxes)
 
     # 明细:一箱每个 SKU 一行
     base = inherited_detail(ws, cols, start)

@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase
 
-from . import form_builder, portal
+from . import form_builder, portal, template_scan
 from .sites import site_for_provider
 
 
@@ -71,3 +71,23 @@ class PortalParseTest(SimpleTestCase):
         self.assertEqual(got["channel"], "英国空派-普货5日提递延")
         self.assertEqual(got["vat"], "GB313181148")
         self.assertEqual(got["eori"], "GB313181148000")
+
+    def test_template_scan_detects_detail_and_head(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "模板"
+        ws["A1"], ws["B1"] = "服务*", "英国空派"
+        ws["A2"], ws["B2"] = "客户订单号*", "FBA15TEST001"
+        ws.append([])
+        ws.append(["货箱编号*", "产品中文品名*", "产品申报单价*", "产品申报数量*"])
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "new_forwarder.xlsx"
+            wb.save(p)
+            lay = template_scan.scan_template(p)
+        self.assertEqual(lay["detail_start"], 5)
+        self.assertEqual(lay["cols"]["box"], "A")
+        self.assertEqual(lay["cols"]["cn"], "B")
+        self.assertEqual(lay["cols"]["price"], "C")
+        self.assertEqual(lay["head"]["channel"], "B1")
+        self.assertEqual(lay["head"]["order"], "B2")
