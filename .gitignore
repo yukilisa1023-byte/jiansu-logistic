@@ -11,5 +11,14 @@ wheels/
 
 # secrets
 .env
+.env.*
+!.env.example
 data/
 .claude/
+.ydt_credentials*
+.ydt_state.*
+*.sqlite3
+*.db
+*.pem
+*.key
+backups/
