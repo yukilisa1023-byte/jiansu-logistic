@@ -41,7 +41,8 @@ class Quote(models.Model):
     carrier = models.ForeignKey(Carrier, on_delete=models.PROTECT, verbose_name="物流商")
     product = models.CharField("产品/品类", max_length=128, blank=True, default="",
                                help_text="经济性表按产品分 sheet 时有值")
-    channel = models.CharField("渠道", max_length=128, blank=True, default="")
+    channel = models.CharField("渠道(领星命名)", max_length=128, blank=True, default="")
+    channel_original = models.CharField("货代原渠道名", max_length=255, blank=True, default="")
     mode = models.CharField("运输方式", max_length=8, choices=MODE_CHOICES, default="air")
     origin = models.CharField("起运地", max_length=64, blank=True, default="")
     destination = models.CharField("目的地/仓", max_length=128, blank=True, default="")
@@ -75,3 +76,6 @@ class Quote(models.Model):
         if self.weight_min is not None or self.weight_max is not None:
             span = f" {self.weight_min}-{self.weight_max}kg"
         return f"{self.carrier} {self.channel}{span} {self.price}{self.currency}"
+
+
+

@@ -201,9 +201,43 @@ uv run python manage.py quotes_import --file "…德国物流渠道产品经济�
 uv run python manage.py quotes_compare --country DE --weight 50 --mode air --product 耳塞
 ```
 
+- 页面 `http://127.0.0.1:8010/quotes/` 上传:同事转发货代文件后在这里上传;xlsx 经济性表自动解析,xls 先存档
+- 页面 `http://127.0.0.1:8010/quotes/compare/` 按国家+计费重+方式+产品关键词比价,从低到高
 - `quotes_import` 同路径重导会整体替换该文件旧行;原始整行进 `Quote.raw_json`
+- `Quote.channel` = 领星命名,`Quote.channel_original` = 货代原渠道名;两个都保留,原表有啥存啥,不改写
+- 原表同时有多个「原渠道」列会直接报错,不猜哪列
 - `Quote.product` = sheet 名(如 `01犀牛角硅胶耳塞`),比价时可按产品过滤
 - 重量档 20/50/100KG 各一条,区间用下一档 -0.01 作上限
+
+### AstrBot 收报价 webhook
+
+```http
+POST /quotes/bot/
+X-Bot-Token: <WECHAT_BOT_TOKEN>
+Content-Type: application/json
+
+{"sender":"货代A","message_id":"m123","text":"德国卡航 21kg+ 19.5",
+ "file_name":"德国报价.xlsx","file_b64":"...","country":"DE"}
+```
+
+- token 不对 403;同 `message_id` 幂等,重复返回 `duplicate`
+- 文本落 `QuoteSource(kind=bot)`;xlsx 自动解析入库;xls 先存档
+- 文件上限 20MB;只收 xlsx/xls
+- 同一物流商+渠道(优先货代原渠道名)只留**最新两版**导入报价,更老版本的 Quote 自动删(按来源采集时间)
+
+## 物流发票分析
+
+```bash
+uv run python manage.py invoice_analyze --file "C:\Users\admin\Desktop\货件信息\物流下单发票-滑雪镜.xlsx"
+uv run python manage.py invoice_analyze --file 账单.xlsx --json --out result.json
+```
+
+- 自动认两种表头:
+  - 物流下单发票(中文):`中文品名 + 申报单价 + 数量`,金额=单价×数量,读服务/订单号/币种
+  - 货代账单(英文/中文):`Description + Line Total/金额`
+- 输出:订单、渠道、箱数、明细行数、各币种合计、按费用项汇总
+- 新货代版式:在 `quotes/invoice_analysis.py` 的 `PROVIDER_PARSERS` 注册 `provider -> 解析函数`,命令加 `--provider`
+- 原始报价表目前只有智谷 `.xls/xlsx` 自动解析;其他货代版式未核对,先存档不猜
 
 ## 商品库
 
