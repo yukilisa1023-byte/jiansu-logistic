@@ -46,6 +46,13 @@ def sta_link(plan_seq: str):
     sid = next((it.sid for it in items if it.sid), None)
     ids = {it.sta_inbound_plan_id for it in items if it.sta_inbound_plan_id}
     if not ids:
+        # 旧数据:字段没回写,但计划行 raw_json.mws_relate 里有 STA id
+        for it in items:
+            for rel in (it.raw_json or {}).get("mws_relate") or []:
+                pid = rel.get("sta_inbound_plan_id")
+                if pid:
+                    ids.add(str(pid))
+    if not ids:
         return None, (f"计划 {plan_seq} 还没建 STA(本地没有 sta_inbound_plan_id),"
                       "先建 STA 或跑 sync_master --only plans")
     if len(ids) > 1:

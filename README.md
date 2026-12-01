@@ -61,6 +61,38 @@ NO_PROXY=127.0.0.1,localhost uv run python manage.py runserver 8010
 
 人工只碰 装箱、分仓 两页 + 货代下单前的货单/发票确认。分配库存(lockStock)归采购管理,不在本工具。
 
+### 命令串联
+
+```bash
+uv run python manage.py pipeline_run --plan RP…                 # 自动到下一个闸口
+uv run python manage.py pipeline_run --plan RP… --confirm RP…   # 无 STA 时建 STA
+uv run python manage.py pipeline_run --plan RP… --overwrite     # 重出已存在的箱唛/发票
+```
+
+状态推进:
+- 无 STA → 建 STA(只支持单批次,必须 `--confirm 计划号`)→ 停在人工装箱
+- 有 STA 无箱 → 停在人工装箱
+- 有箱未确认分仓 → 停在人工分仓
+- 分仓已确认 → 自动下载箱唛 + 按货代出各家发票/货单 → 停在人工核对后 `fw_import`
+
+下单后追踪回填:
+
+```bash
+uv run python manage.py pipeline_track --plan RP…                 # dry-run:只查货代逐箱码
+uv run python manage.py pipeline_track --plan RP… --write --confirm RP…
+```
+
+会话失效直接 `fw_login --site <货代>` 无头重登;货代还没出逐箱码时只报不写。
+
+追踪回填后生成发货单:
+
+```bash
+uv run python manage.py pipeline_sp --plan RP…                 # dry-run:生成 spec + 库存预检
+uv run python manage.py pipeline_sp --plan RP… --write --confirm <FBA号>
+```
+
+库存不足直接停机报人(`sp_precheck`),不绕道;创建成功后再由采购 `lockStock`,最后 `sp_send --sn SP… --confirm SP…` 发货。
+
 ## 计划规则(用户 2026-11-30 定,已告知运营)
 
 **一张发货计划 = 一个国家 + 一个目标仓**,不许一张计划混多批。

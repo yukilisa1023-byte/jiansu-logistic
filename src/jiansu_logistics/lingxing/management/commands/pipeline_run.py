@@ -1,0 +1,141 @@
+"""管线串联:自动推进到人工闸。
+
+流程:
+  无 STA  → 建 STA(必须 --confirm RP,只支持单批次)→ 停在人工装箱
+  有 STA  → 读装箱;没箱 → 停在人工装箱
+  有箱    → 读分仓;没确认 → 停在人工分仓
+  已确认  → 自动出箱唛 + 各家发票/货单 → 停在人工核对后下单
+"""
+from pathlib import Path
+
+from django.conf import settings
+from django.core.management import call_command
+from django.core.management.base import BaseCommand, CommandError
+
+from jiansu_logistics.forwarders import form_builder
+from jiansu_logistics.lingxing import (
+    labels_ops, packing_ops, placement_ops, sp_ops, sta_ops,
+)
+from jiansu_logistics.lingxing.models import PlanItem, Shipment
+from jiansu_logistics.products.invoice_ops import norm_provider, plan_context
+
+FORMS_DIR = Path(settings.BASE_DIR) / "data" / "forms"
+
+
+def provider_of(fba: str) -> str:
+    for s in Shipment.objects.only("logistics_provider_name", "raw_json"):
+        if fba in str(s.raw_json or ""):
+            return norm_provider(s.logistics_provider_name)
+    return ""
+
+
+class Command(BaseCommand):
+    help = "按计划自动推进管线,停在人工装箱/分仓/下单三个闸口"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--plan", required=True, help="发货计划号 RP…")
+        parser.add_argument("--confirm", default="", help="建 STA 时原样输计划号")
+        parser.add_argument("--overwrite", action="store_true", help="覆盖已存在的发票/货单")
+        parser.add_argument("--skip-labels", action="store_true", help="不下载箱唛")
+
+    def handle(self, *args, plan: str, confirm: str, overwrite: bool,
+               skip_labels: bool, **opts):
+        link, err = packing_ops.sta_link(plan)
+        if err:
+            if "还没建 STA" in err:
+                return self._create_sta(plan, confirm)
+            raise CommandError(err)
+
+        cap, err = packing_ops.capture(link["sid"], link["inbound_plan_id"])
+        if err:
+            self.stdout.write(self.style.WARNING(f"下一步:人工装箱 — {err}"))
+            self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
+            return
+
+        view, err = placement_ops.placement_options(plan)
+        if err:
+            raise CommandError(err)
+        accepted = [o for o in view["options"] if str(o.get("status")).upper() == "ACCEPTED"]
+        if not accepted:
+            self.stdout.write(self.style.WARNING("下一步:人工分仓"))
+            self.stdout.write(f"  http://127.0.0.1:8010/lingxing/placement/?plan={plan}")
+            return
+        ships = accepted[0].get("shipments") or []
+        if not ships:
+            raise CommandError("已确认分仓方案没有货件")
+
+        if not skip_labels:
+            path, err = labels_ops.save_labels(plan, [s["shipment_id"] for s in ships])
+            if err:
+                raise CommandError(f"箱唛失败: {err}")
+            self.stdout.write(self.style.SUCCESS(f"箱唛: {path}"))
+
+        detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+        if err:
+            raise CommandError(f"读 STA 详情失败: {err}")
+        fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+                       for s in (detail or {}).get("shipmentList") or []}
+        fbas = [fba_by_shid.get(s["shipment_id"]) for s in ships]
+        fbas = [f for f in fbas if f]
+        if not fbas:
+            raise CommandError("分仓货件没带 FBA 号")
+
+        produced = []
+        errors = []
+        for fba in fbas:
+            provider = provider_of(fba)
+            if not provider:
+                ctx, _ = plan_context(plan, fba)
+                provider = norm_provider((ctx or {}).get("provider", ""))
+            if provider in form_builder.LAYOUTS:
+                out = FORMS_DIR / f"{provider}_{fba}.xlsx"
+            elif provider == "开源通达":
+                out = FORMS_DIR / f"开源通达发票_{fba}.xlsx"
+            else:
+                errors.append(f"{fba}: 未知货代 {provider or '-'}")
+                continue
+            if out.exists() and not overwrite:
+                produced.append((fba, provider, out, "已存在,跳过"))
+                continue
+            try:
+                call_command("invoice_build", fba=fba, plan=plan, out=str(out))
+                produced.append((fba, provider, out, "新生成"))
+            except Exception as e:  # 单票失败不影响其他票
+                errors.append(f"{fba}: {e}")
+
+        self.stdout.write("\n结果:")
+        for fba, provider, path, note in produced:
+            self.stdout.write(f"  {fba} {provider} {path} ({note})")
+        for e in errors:
+            self.stdout.write(self.style.WARNING(f"  !! {e}"))
+
+        self.stdout.write(self.style.SUCCESS("\n下一步:人工核对货单/发票后下单"))
+        for fba, provider, path, _ in produced:
+            self.stdout.write(
+                f"  fw_import --site {provider} --file \"{path}\" --confirm {fba}")
+        if errors:
+            raise CommandError("有票未出单,先补报关行/模板再重跑")
+
+    def _create_sta(self, plan: str, confirm: str):
+        items = [it for it in sta_ops.clean_items() if it.plan.seq == plan]
+        if not items:
+            raise CommandError(f"计划 {plan} 没有待建 STA 的干净行")
+        batches = sta_ops.propose_batches(items)
+        if len(batches) != 1:
+            detail = "; ".join(b["batch_key"] for b in batches)
+            raise CommandError(f"计划 {plan} 有 {len(batches)} 个批次({detail}),先拆计划")
+        if batches[0].get("error"):
+            raise CommandError(batches[0]["error"])
+        err = sp_ops.require_confirm(confirm, {plan})
+        if err:
+            raise CommandError(err)
+        payload = sta_ops.batch_to_payload(batches[0])
+        pid, err = sta_ops.create_sta(payload)
+        if err:
+            raise CommandError(f"建 STA 失败: {err}")
+        if pid:
+            PlanItem.objects.filter(isp_id__in=payload["_isp_ids"]).update(
+                sta_inbound_plan_id=str(pid))
+        self.stdout.write(self.style.SUCCESS(f"STA 已建: {pid}"))
+        self.stdout.write("下一步:人工装箱")
+        self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
