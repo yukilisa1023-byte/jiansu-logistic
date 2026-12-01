@@ -128,6 +128,23 @@ spec JSON 形状(由 `sp_prepare` 自动生成):
 app 发货单写权限已用不存在单号探针验证(code 1000 业务失败 = 有权限)。
 分配库存(lockStock)不归本工具 —— 采购管理负责;工具等 status -1→0 后继续发货。
 
+## 费用预估
+
+```bash
+# 默认 dry-run,只算不写
+uv run python manage.py estimate_fees --sn SP… --sn SP…
+
+# 单价与货代报价表不一致时手动覆盖(元/kg)
+uv run python manage.py estimate_fees --sn SP… --rate SP…=21
+
+# 写入预估栏(不发货);--confirm 必须原样列全目标单号
+uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
+```
+
+计费重 = 逐箱 max(毛重, 长宽高/6000);欧克箱重不足 12kg(英国 10kg)按底重计。
+单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
+只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
+
 ## 商品库
 
 产品本体复用 `lingxing.Product`(采购价 + 净重/毛重/箱规/描述,batchGetProductInfo 补);映射/报关/辅料/待认领/判定在 `products` app。
@@ -144,6 +161,19 @@ uv run python manage.py products_verdict --file <文件> --sku X --verdict accep
 
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
 实测 2026-11-30:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 60(挂上 2,其余待认领)。
+
+## 物流发票
+
+```bash
+uv run python manage.py invoice_build --fba FBA… --plan RP…                  # 通用模板
+uv run python manage.py invoice_build --fba FBA… --plan RP… --layout 开源通达
+uv run python manage.py invoice_build --fba FBA… --plan RP… --no-images      # 调试用,不嵌图
+```
+
+- 一箱一行;混装箱(一箱多 SKU)**不自动拆**,列出来人工处理。
+- 箱/箱内 SKU/图片取 `listShipmentBoxes`;报关字段取 `Customs(SKU×货代×国家)`,英文名从报关源表 `raw_json` 的「英文品名」列取;采购价/净重/描述取 `Product`。
+- 缺报关行/图片不静默:逐箱报 `缺 cn/en/hs/price` 或 `图片没拿到`。
+- 模板:`Desktop\货件信息\物流下单发票-资料填写 - 海外仓.xlsx`(通用)、`开源通达\开源通达滑雪镜德国.xlsx`;产物 `data/forms/<布局>发票_<FBA>.xlsx`,图片缓存 `data/img_cache/`。
 
 ## 货代平台
 

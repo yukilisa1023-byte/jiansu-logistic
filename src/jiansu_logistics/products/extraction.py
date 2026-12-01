@@ -77,6 +77,9 @@ def map_fields(header: list, data: list) -> dict:
             hu = h.strip().upper()
             if not hu:
                 continue
+            # 中文品名别被「产品英文品名」先命中(欧克模板英文列在中文列前面)
+            if key == "name_cn" and ("英文" in h or "ENGLISH" in hu):
+                continue
             if key == "hs_code":
                 match = any(a.upper() == hu or a.upper() in hu for a in aliases)
             else:

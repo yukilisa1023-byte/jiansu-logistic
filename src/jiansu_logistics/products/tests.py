@@ -32,6 +32,14 @@ class ExtractionTest(SimpleTestCase):
         self.assertEqual(str(f["price"]), "2.5")
         self.assertEqual(f["currency"], "USD")
 
+    def test_name_cn_skips_english_column(self) -> None:
+        # 欧克模板「产品英文品名」在「产品中文品名」前面,不能把英文当中文名
+        header = ["产品英文品名*", "产品中文品名*", "产品海关编码*", "产品申报单价*"]
+        data = ["anti snoring device", "止鼾器", "3926909790", "1.5"]
+        f = extraction.map_fields(header, data)
+        self.assertEqual(f["name_cn"], "止鼾器")
+        self.assertEqual(f["hs_code"], "3926909790")
+
     def test_scan_file_xlsx(self) -> None:
         import openpyxl
         wb = openpyxl.Workbook()

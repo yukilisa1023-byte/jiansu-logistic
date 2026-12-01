@@ -1,0 +1,61 @@
+from django.test import SimpleTestCase, TestCase
+
+from jiansu_logistics.lingxing.models import Product
+from jiansu_logistics.products import invoice_ops
+from jiansu_logistics.products.models import Customs
+
+
+class InvoicePureTests(SimpleTestCase):
+    def test_english_name_from_raw_header(self):
+        raw = {"header": ["产品中文品名*", "产品英文品名*", "HS"],
+               "data": ["滑雪眼镜", "Ski goggles", "9004909000"]}
+        self.assertEqual(invoice_ops.en_from_raw(raw), "Ski goggles")
+
+    def test_provider_alias(self):
+        self.assertEqual(invoice_ops.norm_provider("百易卡航"), "百易")
+        self.assertEqual(invoice_ops.norm_provider("欧克国际"), "欧克")
+        self.assertEqual(invoice_ops.norm_provider("开源通达"), "开源通达")
+
+
+class InvoiceDbTests(TestCase):
+    def setUp(self):
+        Product.objects.create(lingxing_id=1, sku="SKU1", cg_price="12.50",
+                               net_g=250, description="desc",
+                               raw_json={"picture_list": [{"pic_url": "http://x/p.jpg"}]})
+        Customs.objects.create(
+            sku="SKU1", provider="欧克", country="DE", name_cn="滑雪镜",
+            hs_code="9004909000", material="TPU", usage="护眼", brand="Meayll",
+            model="M1", price="5", link="https://amazon.de/dp/X",
+            raw_json={"header": ["中文品名", "英文品名"], "data": ["滑雪镜", "Ski goggles"]})
+
+    def test_resolve_customs_priority(self):
+        hit = invoice_ops.resolve_customs("SKU1", "欧克国际", "DE")
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit.name_cn, "滑雪镜")
+        self.assertIsNone(invoice_ops.resolve_customs("NOPE", "欧克", "DE"))
+
+    def test_build_rows_single_sku_box(self):
+        box = {"boxId": "FBA1U000001", "weight": 10, "length": 40, "width": 30,
+               "height": 20, "productList": [{"sku": "SKU1", "quantityInBox": 5,
+                                              "url": "http://box/pic.jpg"}]}
+        rows, mixed, missing = invoice_ops.build_rows(
+            {"provider": "欧克国际", "country": "DE"}, [box])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(mixed, [])
+        self.assertEqual(missing, [])
+        r = rows[0]
+        self.assertEqual(r["en"], "Ski goggles")
+        self.assertEqual(r["cn"], "滑雪镜")
+        self.assertEqual(r["hs"], "9004909000")
+        self.assertEqual(r["qty"], 5)
+        self.assertEqual(float(r["cg_price"]), 12.5)
+        self.assertEqual(r["unit_kg"], 0.25)
+        self.assertEqual(r["pic"], "http://box/pic.jpg")
+
+    def test_mixed_box_reported_not_written(self):
+        box = {"boxId": "FBA1U000001", "productList": [
+            {"sku": "A", "quantityInBox": 1}, {"sku": "B", "quantityInBox": 2}]}
+        rows, mixed, _missing = invoice_ops.build_rows(
+            {"provider": "欧克国际", "country": "DE"}, [box])
+        self.assertEqual(rows, [])
+        self.assertEqual(len(mixed), 1)
