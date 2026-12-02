@@ -314,3 +314,19 @@ class BotApiTests(TestCase):
         self.assertEqual(resp.json()["quotes"], 1)
         self.assertEqual(Quote.objects.count(), 1)
         self.assertEqual(QuoteSource.objects.get().kind, "bot")
+
+
+class ChannelMatchTest(TestCase):
+    def test_best_channel_provider_aware(self) -> None:
+        from .management.commands.quotes_channel_match import best_channel
+        chs = [{"channel_name": "欧克 卡航 普货 包税 快递派", "provider_name": "欧克国际"},
+               {"channel_name": "百易 卡航 普货 包税 卡派", "provider_name": "百易"}]
+        name, score, prov = best_channel(["欧克 卡航 普货 包税 快递派"], "欧克国际", chs)
+        self.assertEqual(name, "欧克 卡航 普货 包税 快递派")
+        self.assertTrue(prov)
+        self.assertGreaterEqual(score, 0.9)
+        name, _, prov = best_channel(["完全不存在的渠道"], "无名货代", chs)
+        self.assertFalse(prov)
+        # 跨运输方式不给建议:海运报价 vs 空运渠道 → 无候选
+        name2, _, _ = best_channel(["英国 海运 普货 包税 快递派"], "百易", chs)
+        self.assertEqual(name2, "")

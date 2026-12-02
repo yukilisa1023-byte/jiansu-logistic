@@ -232,6 +232,7 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 ```bash
 uv run python manage.py quotes_import --file "…德国物流渠道产品经济性排名-20261113.xlsx"
 uv run python manage.py quotes_compare --country DE --weight 50 --mode air --product 耳塞
+uv run python manage.py quotes_channel_match                    # 报价渠道名 ↔ 领星渠道名对齐检查(只读)
 ```
 
 - 页面 `http://127.0.0.1:8010/quotes/` 上传:同事转发货代文件后在这里上传;xlsx 经济性表自动解析,xls 先存档
