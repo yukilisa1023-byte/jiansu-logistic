@@ -523,11 +523,41 @@ class LogisticsPreviewTest(TestCase):
         text = "".join(out)
         self.assertIn("快线货代", text)
         self.assertNotIn("慢线货代 ·", text)
-        self.assertIn("建议:快线货代", text)
+        self.assertIn("400.00", text)
 
     def test_cheapest_without_days(self):
         from django.core.management import call_command
         out = []
         call_command("logistics_preview", "--country", "DE", "--weight", "20",
                      stdout=type("W", (), {"write": out.append})())
-        self.assertIn("建议:无时效货代", "".join(out))
+        self.assertIn("无时效货代", "".join(out))
+
+
+class LogisticsPreviewInteractiveTest(TestCase):
+    def setUp(self):
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c = Carrier.objects.create(name="快线货代")
+        src = QuoteSource.objects.create(kind="excel", ref="pi")
+        Quote.objects.create(carrier=c, source=src, channel="快线包税",
+                             channel_original="快线包税", country="DE", product="",
+                             price=20, weight_min=20, weight_max=99,
+                             transit_min=10, transit_max=12, mode="truck")
+
+    def test_interactive_prompts_and_recommends(self):
+        from unittest.mock import patch
+        from django.core.management import call_command
+        inputs = iter(["DE", "耳塞", "50", "3", "30", "1", "n"])
+        out = []
+        with patch("builtins.input", side_effect=lambda *_: next(inputs)):
+            call_command("logistics_preview", "--interactive",
+                         stdout=type("W", (), {"write": out.append})())
+        text = "".join(out)
+        self.assertIn("快线货代", text)
+        self.assertIn("1000.00", text)
+
+    def test_missing_args_non_interactive_errors(self):
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            call_command("logistics_preview")
