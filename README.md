@@ -169,6 +169,7 @@ uv run python manage.py placement_show --plan RP…        # 只读
 uv run python manage.py placement_generate --plan RP…    # 异步生成
 uv run python manage.py placement_confirm --plan RP… --option <id> --ships sh1,sh2 --confirm RP…
 uv run python manage.py placement_rebuild --plan RP… --target-wh BER8 --confirm RP…   # 刷仓库:作废STA→重建→装箱照搬→重分仓→核对目标仓
+uv run python manage.py placement_decide --plan RP… --target-wh BER8   # 分到的仓≠目标仓:1刷仓/2接受当前(只读,加 --write --confirm 执行)
 uv run python manage.py delivery_show --plan RP…         # 只读(transport_list 每货件 ~14s)
 uv run python manage.py delivery_commit --plan RP… --confirm RP…   # 自动选档+首个SPD+推断方式
 

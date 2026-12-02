@@ -64,6 +64,8 @@ class Command(BaseCommand):
         if not accepted:
             self.stdout.write(self.style.WARNING("下一步:人工分仓"))
             self.stdout.write(f"  http://127.0.0.1:8010/lingxing/placement/?plan={plan}")
+            self.stdout.write("  分到的仓不是目标仓时: placement_decide --plan "
+                              f"{plan} --target-wh <目标仓>  (1=刷仓库 / 2=接受当前仓)")
             return
         ships = accepted[0].get("shipments") or []
         if not ships:

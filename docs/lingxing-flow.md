@@ -9,7 +9,7 @@
 | 0 | 主数据同步 | `sync_master` / `sync_shipments` | 自动 | 领星接口 | 渠道/产品/库存/计划/发货单入本地 | upsert 幂等；发货单只清终态 7 天前 | 同步失败告警未推送；可加每日定时 |
 | 1 | 建 STA | `plan_batches` → `pipeline_run --confirm RP…` / `sta_create` | 自动 | 计划明细 | 领星 STA；inboundPlanId 回写本地 | 单批次；混国家警告；部分行已有 STA 拒绝 | ⚠ 崩溃窗口：建单成功但回写前进程死 → 重跑会建第二个 STA（建议建单前写 pending 标记/重跑前必查 find_task） |
 | 2 | 装箱 | `packing_show/save` 或页面 | 人工 | 箱规格/箱内SKU | 领星装箱 + 本地归档 data/packing | 总量==计划量；多 STA 拒绝；计划外 SKU 拒绝 | 页面操作不归档时状态偏早；可拉接口校验替代本地归档 |
-| 3 | 分仓 | `placement_show/generate/confirm/rebuild` | 人工点确认 | 已装箱 STA | 领星分仓方案 ACCEPTED；本地写确认标记 | 确认报错回查 ACCEPTED；刷仓作废→重建→搬箱→重分仓 | 网页端确认不写本地标记（状态可能偏早）；transport 串行慢 |
+| 3 | 分仓 | `placement_show/generate/confirm/rebuild` | 人工点确认 | 已装箱 STA | 领星分仓方案 ACCEPTED；本地写确认标记 | 确认报错回查 ACCEPTED；分到的仓≠目标仓→`placement_decide` 二选一(1刷仓/2接受当前)；刷仓作废→重建→搬箱→重分仓 | 网页端确认不写本地标记（状态可能偏早）；transport 串行慢 |
 | 3.5 | 配送预约 | `delivery_show/commit` | 人工 | ACCEPTED 方案 | 领星送达档位 + SPD | 服务端重建档位，过期选择拒绝 | `transport_list` 每货件 ~14s 串行，可并发 |
 | 4 | 箱唛 | `labels_fetch` / `pipeline_labels` | 自动 | FBA 货件 | PDF → data/labels | SHIPPED 后 code1000 只能页面导出 | 箱唛可提前到分仓确认成功即拉，缩窄断点窗口 |
 | 4.5 | 货代表单 | `form_build`（forwarders） | 自动 | 箱 + 报关行 + 地址 | 单票导入单 xlsx | 缺报关行停；自税递延必须 VAT/EORI；地址库编码口径告警 | 重分仓后发货单 provider 为空 → 报「未知货代」；建议分仓确认时把货代落到本地计划 |
