@@ -122,7 +122,9 @@ uv run python manage.py pipeline_sp --plan RP…                 # dry-run:生�
 uv run python manage.py pipeline_sp --plan RP… --write --confirm <FBA号>
 ```
 
-库存不足直接停机报人(`sp_precheck`),不绕道;创建成功后再由采购 `lockStock`,最后:
+库存不足直接停机报人(`sp_precheck`),不绕道;创建成功后再由采购 `lockStock`。
+
+确认闸统一口径:`--confirm` 必须把待操作单号**全部**原样列出(逗号分隔),集合不全等即拒绝;`sp_send` 与 `pipeline_send` 一样只发 `status=0`;只读角色(viewer)调写接口一律 403。最后:
 
 ```bash
 uv run python manage.py pipeline_send --sn SP…                 # dry-run:核对实时状态
@@ -229,8 +231,7 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 
 丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`。
 
-- 运营录入页：`/carriers/incidents/`（staff 登录;顶部信用分板 + 添加表单 + 最近事故;填运单/FBA 自动关联发货单）
-- 后台：`/admin/carriers/carrierincident/`（批量维护/筛选/日期层级）
+- 录入：`carrier_incident_add --carrier 运达通 --kind lost --ref FBA… --sku … --qty 2 --desc …`（后端入口,填运单/FBA 自动关联发货单);批量维护走 `/admin/carriers/carrierincident/`
 
 ```bash
 uv run python manage.py carrier_trust            # 汇总:发货票数/丢货/破损/延误/丢货率/理赔合计

@@ -112,9 +112,21 @@ def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
         "dateEnd": str(today), "dateType": 1})
     if err:
         return None
-    for t in (data or {}).get("records") or []:
-        if str(t.get("planName") or "").startswith(plan_name):
-            return t.get("inboundPlanId")
+    recs = [t for t in (data or {}).get("records") or []
+            if str(t.get("planName") or "").startswith(plan_name)]
+    if sid:
+        same = [t for t in recs
+                if str(t.get("sid") or t.get("shopId") or t.get("shop_id") or "") == str(sid)]
+        if same:
+            recs = same
+    # 同计划名可能残留作废任务,取最新创建的一条,跳过 VOIDED
+    recs.sort(key=lambda t: str(t.get("createTime") or t.get("updateTime")
+                                or t.get("gmtCreate") or ""), reverse=True)
+    for t in recs:
+        st = str(t.get("status") or t.get("planStatus") or "").upper()
+        if "VOID" in st:
+            continue
+        return t.get("inboundPlanId")
     return None
 
 

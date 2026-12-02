@@ -51,6 +51,11 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f"下一步:人工装箱 — {err}"))
             self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
             return
+        if not any(g.get("boxes") for g in cap.get("packageGroupings") or []):
+            self.stdout.write(self.style.WARNING(
+                "下一步:人工装箱 — 包装组已存在但还没有箱子,别当已装箱推进分仓"))
+            self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
+            return
 
         view, err = placement_ops.placement_options(plan)
         if err:
@@ -117,6 +122,8 @@ class Command(BaseCommand):
             raise CommandError("有票未出单,先补报关行/模板再重跑")
 
     def _create_sta(self, plan: str, confirm: str):
+        if PlanItem.objects.filter(plan__seq=plan).exclude(sta_inbound_plan_id="").exists():
+            raise CommandError(f"批次 {plan} 已有部分行带 STA,先核对/拆批次,别重复建")
         items = [it for it in sta_ops.clean_items() if it.plan.seq == plan]
         if not items:
             raise CommandError(f"批次 {plan} 没有待建 STA 的干净行")

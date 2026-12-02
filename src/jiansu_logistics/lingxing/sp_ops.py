@@ -10,6 +10,7 @@ import time
 import uuid
 
 from . import client
+from .util import is_accepted
 from .models import InventoryStock
 
 CREATE_READY = "/erp/sc/routing/storage/shipment/createReadySendOrder"
@@ -70,7 +71,7 @@ def prepare_spec(plan_seq: str):
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return None, err
-    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    accepted = [o for o in view["options"] if is_accepted(o["status"])]
     if not accepted:
         return None, "分仓还没确认,不能生成发货单"
     detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
@@ -117,11 +118,13 @@ def prepare_spec(plan_seq: str):
 
 
 def require_confirm(confirm: str, expected: set[str]) -> str | None:
-    """确认闸:--confirm 必须原样打出待操作单号之一。返回错误串,None=通过。"""
-    if not confirm:
-        return "确认闸: 必须传 --confirm <单号,原样输一遍>"
-    if confirm not in expected:
-        return f"确认闸不匹配: --confirm {confirm} 不在 {sorted(expected)} 里"
+    """确认闸:--confirm 必须把待操作单号**全部**原样列出(逗号分隔),集合全等才放行。"""
+    exp = {str(x).strip() for x in expected if str(x).strip()}
+    got = {s.strip() for s in str(confirm or "").split(",") if s.strip()}
+    if not got:
+        return "确认闸: 必须传 --confirm <单号,原样列全>"
+    if got != exp:
+        return f"确认闸不匹配: 需原样列全 {sorted(exp)},收到 {sorted(got)}"
     return None
 
 

@@ -96,7 +96,7 @@ def chargeable_kg(boxes: list[dict], min_box: float = 0.0) -> float:
 
 def pick_rate(freight: list[dict], country: str, kg: float) -> float | None:
     """国家内取 kg 所在档;跳过 price=0 的占位档。"""
-    rows = []
+    rows, wild = [], []
     for f in freight or []:
         code = str(f.get("country_code") or "").upper()
         if code and code != (country or "").upper():
@@ -107,7 +107,9 @@ def pick_rate(freight: list[dict], country: str, kg: float) -> float | None:
         except (TypeError, ValueError):
             continue
         if price > 0:
-            rows.append((start, price))
+            (rows if code else wild).append((start, price))
+    if not rows:
+        rows = wild  # 无国家码的占位行只作兜底,不跟具体国家的档混用
     if not rows:
         return None
     rows.sort()

@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import (
@@ -167,9 +168,11 @@ def upsert_plan(row: dict) -> tuple[ShipmentPlan, bool]:
     # 保留已有行的 STA 回写值(接口不回 sta_inbound_plan_id,删了重建会丢)
     kept_sta = dict(plan.items.exclude(sta_inbound_plan_id="")
                     .values_list("isp_id", "sta_inbound_plan_id"))
-    plan.items.all().delete()
     items = []
-    for it in row.get("list") or []:
+    if not isinstance(row.get("list"), list):
+        return plan, created  # 行缺 list(降级/重复页):保留现有明细,别清空
+    plan.items.all().delete()
+    for it in row["list"]:
         items.append(PlanItem(
             plan=plan,
             isp_id=_int(it.get("isp_id"), 0),
@@ -207,7 +210,10 @@ def upsert_plan(row: dict) -> tuple[ShipmentPlan, bool]:
 def prune_shipments(days: int, vacuum: bool = True) -> int:
     """删除领星创建时间早于 days 天的发货单,返回删除条数;删了才 VACUUM 回收文件。"""
     cutoff = timezone.now() - timedelta(days=days)
-    qs = Shipment.objects.filter(lingxing_created_at__lt=cutoff)
+    # 只清终态(已发货/已删除)的旧行;在途、待配货(-1)、待发货(0)不能删,
+    # 海运/卡航在途 30-45 天,删了 progress/status 会漏单。
+    qs = Shipment.objects.filter(lingxing_created_at__lt=cutoff).filter(
+        Q(status=1) | Q(is_delete=True))
     n, _ = qs.delete()
     if n and vacuum:
         from django.db import connection

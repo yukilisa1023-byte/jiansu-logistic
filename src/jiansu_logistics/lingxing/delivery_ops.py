@@ -11,6 +11,7 @@
 import datetime
 
 from . import client, placement_ops, sta_ops
+from .util import is_accepted
 
 TRANSPORT_MODES = ("陆运", "海运", "空运")
 MODE_CODE = {"陆运": "陆运", "海运": "海运", "空运": "空运"}
@@ -117,7 +118,7 @@ def delivery_view(plan_seq: str):
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return None, err
-    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    accepted = [o for o in view["options"] if is_accepted(o["status"])]
     if not accepted:
         return {"ready": False, "reason": "分仓还没确认 —— 先在分仓页确认一个方案"}, None
 
@@ -161,7 +162,7 @@ def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return [{"error": err}]
-    accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+    accepted = [o for o in view["options"] if is_accepted(o["status"])]
     if not accepted:
         return [{"error": "分仓还没确认"}]
     pid = view["inbound_plan_id"]

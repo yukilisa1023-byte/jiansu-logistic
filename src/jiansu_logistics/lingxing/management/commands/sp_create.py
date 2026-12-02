@@ -43,6 +43,13 @@ class Command(BaseCommand):
         if failed:
             raise CommandError(f"创建失败: {err}")
         if err:
-            raise CommandError(err)
+            # 超时不等于失败:服务端可能已建单,再查一次,避免重跑重复建
+            row, failed2, err2 = sp_ops.wait_process_result(flag, timeout=5)
+            if failed2:
+                raise CommandError(f"创建失败: {err2}")
+            if row is None:
+                raise CommandError(
+                    f"{err2 or err};服务端可能已建单。先复查 request_flag={flag}"
+                    "(searchProcessResult)再决定是否重跑,别直接重跑")
         order_sn = row.get("order_sn") or (row.get("process_result") or {}).get("data", {}).get("order_sn")
         self.stdout.write(self.style.SUCCESS(f"发货单已生成: {order_sn or row}"))

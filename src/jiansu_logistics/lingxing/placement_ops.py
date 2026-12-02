@@ -9,6 +9,7 @@
 import time
 
 from . import client, packing_ops, sta_ops
+from .util import is_accepted
 
 PREVIEW = "/amzStaServer/openapi/inbound-shipment/shipmentPreView"
 GENERATE = "/amzStaServer/openapi/inbound-shipment/generatePlacementOptions"
@@ -94,7 +95,7 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
     option = next((o for o in view["options"] if o["id"] == option_id), None)
     if not option:
         return None, f"方案 {str(option_id)[:8]}… 不存在(列表可能已刷新,重新进入页面)"
-    if option["status"] == "ACCEPTED":
+    if is_accepted(option["status"]):
         return {"already": True,
                 "note": "该方案已是 ACCEPTED,无需重复确认"}, None
     if not shipment_ids:
@@ -112,7 +113,7 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
         # 报错 ≠ 没确认 —— 回查真实状态;只认本方案 ACCEPTED(别的旧方案已确认过不算)
         view2, _ = placement_options(plan_seq)
         accepted = [o for o in (view2 or {}).get("options") or []
-                    if o["status"] == "ACCEPTED" and o["id"] == option_id]
+                    if is_accepted(o["status"]) and o["id"] == option_id]
         if accepted:
             return {"already": False,
                     "note": f"其实已确认生效(提交后等结果时报错: {err})"}, None

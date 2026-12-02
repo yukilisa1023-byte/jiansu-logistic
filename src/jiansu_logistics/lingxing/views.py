@@ -7,6 +7,8 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
+from functools import wraps
+
 from . import client, delivery_ops, packing_ops, placement_ops, sp_ops
 from .status import plan_stages
 from jiansu_logistics.products.models import Customs
@@ -32,6 +34,26 @@ def _json_body(request):
         return json.loads(request.body or b"{}"), None
     except json.JSONDecodeError:
         return None, JsonResponse({"ok": False, "error": "请求体不是 JSON"}, status=400)
+
+
+WRITE_GROUPS = ("管理员", "运营", "采购")
+
+
+def _can_write(user) -> bool:
+    return bool(user.is_superuser or user.groups.filter(name__in=WRITE_GROUPS).exists())
+
+
+def staff_write_required(view):
+    """staff 且非只读角色才放行写接口;viewer 一律 403。"""
+
+    @staff_member_required
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not _can_write(request.user):
+            return JsonResponse({"ok": False, "error": "只读账号无写权限"}, status=403)
+        return view(request, *args, **kwargs)
+
+    return wrapper
 
 
 def _masked_app_id() -> str:
@@ -76,6 +98,8 @@ def customs_missing(request):
     fba = (request.GET.get("fba") or request.POST.get("fba") or "").strip()
     saved = request.GET.get("saved") == "1"
     if request.method == "POST":
+        if not _can_write(request.user):
+            return JsonResponse({"ok": False, "error": "只读账号无写权限"}, status=403)
         sku = (request.POST.get("sku") or "").strip()
         country = (request.POST.get("country") or "").strip().upper()
         provider = (request.POST.get("provider") or "manual").strip() or "manual"
@@ -86,6 +110,14 @@ def customs_missing(request):
             return render(request, "lingxing/customs_missing.html", {
                 "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
                 "error": "SKU/国家/中文品名/HS/申报价必填",
+            })
+        from decimal import Decimal, InvalidOperation
+        try:
+            price = Decimal(str(price))
+        except InvalidOperation:
+            return render(request, "lingxing/customs_missing.html", {
+                "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+                "error": "申报价必须是数字",
             })
         Customs.objects.update_or_create(
             src_file="manual:web", sku=sku, provider=provider, country=country,
@@ -159,7 +191,7 @@ def packing_page(request):
     return render(request, "lingxing/packing.html", ctx)
 
 
-@staff_member_required
+@staff_write_required
 @require_POST
 def packing_save_view(request):
     try:
@@ -170,7 +202,10 @@ def packing_save_view(request):
     err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
     if err:
         return JsonResponse({"ok": False, "error": err})
-    result, err = packing_ops.save_packing(plan, body.get("boxes") or [])
+    boxes = body.get("boxes")
+    if not isinstance(boxes, list):
+        return JsonResponse({"ok": False, "error": "boxes 必须是数组"}, status=400)
+    result, err = packing_ops.save_packing(plan, boxes)
     if err:
         return JsonResponse({"ok": False, "error": err})
     return JsonResponse({"ok": True, "archive": result["archive"]})
@@ -191,7 +226,7 @@ def placement_page(request):
     return render(request, "lingxing/placement.html", ctx)
 
 
-@staff_member_required
+@staff_write_required
 @require_POST
 def placement_generate_view(request):
     body, bad = _json_body(request)
@@ -209,7 +244,7 @@ def placement_generate_view(request):
     return JsonResponse({"ok": True})
 
 
-@staff_member_required
+@staff_write_required
 @require_POST
 def placement_confirm_view(request):
     body, bad = _json_body(request)
@@ -226,7 +261,7 @@ def placement_confirm_view(request):
     return JsonResponse({"ok": True, "note": result.get("note") or ""})
 
 
-@staff_member_required
+@staff_write_required
 @require_POST
 def placement_rebuild_view(request):
     body, bad = _json_body(request)
@@ -260,7 +295,7 @@ def delivery_page(request):
     return render(request, "lingxing/delivery.html", ctx)
 
 
-@staff_member_required
+@staff_write_required
 @require_POST
 def delivery_commit_view(request):
     body, bad = _json_body(request)

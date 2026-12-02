@@ -5,7 +5,13 @@ from unittest.mock import patch
 from django.test import TestCase
 
 from . import delivery_ops, packing_ops, placement_ops, sp_ops, sta_ops, track_ops
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
+
+
+def _ops_user(username: str) -> User:
+    u = User.objects.create_user(username, password="x", is_staff=True)
+    u.groups.add(Group.objects.get_or_create(name="运营")[0])
+    return u
 
 from .models import Channel, PlanItem, Product, Shipment, ShipmentPlan
 from .sync import (
@@ -48,7 +54,7 @@ class PlacementTest(TestCase):
         self.assertEqual(o["shipments"][0]["items"], ["M1×5"])
 
     def test_rebuild_view_requires_confirm(self) -> None:
-        staff = User.objects.create_user("_staff5", password="x", is_staff=True)
+        staff = _ops_user("_staff5")
         self.client.force_login(staff)
         resp = self.client.post("/lingxing/placement/rebuild/",
                                 data=json.dumps({"plan": "RP9", "confirm": "NO"}),
@@ -57,7 +63,7 @@ class PlacementTest(TestCase):
         self.assertIn("确认闸", resp.json()["error"])
 
     def test_confirm_view_requires_confirm(self) -> None:
-        staff = User.objects.create_user("_staff3", password="x", is_staff=True)
+        staff = _ops_user("_staff3")
         self.client.force_login(staff)
         resp = self.client.post("/lingxing/placement/confirm/",
                                 data=json.dumps({"plan": "RP9", "confirm": "NO",
@@ -131,7 +137,7 @@ class DeliveryTest(TestCase):
         self.assertEqual(delivery_ops.mode_from_channel("")[0], "陆运")
 
     def test_delivery_commit_requires_confirm(self) -> None:
-        staff = User.objects.create_user("_staff4", password="x", is_staff=True)
+        staff = _ops_user("_staff4")
         self.client.force_login(staff)
         resp = self.client.post("/lingxing/delivery/commit/",
                                 data=json.dumps({"plan": "RP9", "confirm": "NO",
@@ -257,7 +263,7 @@ class StaBatchTest(TestCase):
 
 class PackingViewTest(TestCase):
     def setUp(self) -> None:
-        self.staff = User.objects.create_user("_staff2", password="x", is_staff=True)
+        self.staff = _ops_user("_staff2")
         self.client.force_login(self.staff)
         upsert_plan({"ispg_id": 9, "seq": "RP9", "list": [
             {"isp_id": 1, "sku": "A", "msku": "M1", "shipment_plan_quantity": "3",
@@ -316,11 +322,60 @@ class ProgressViewTest(TestCase):
         self.assertNotIn("SP-DONE", html)
 
 
+class StatusMultiFbaTest(TestCase):
+    def test_worst_fba_wins(self) -> None:
+        from .status import plan_stages
+        upsert_plan({"ispg_id": 11, "seq": "RP-M", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1",
+             "mws_relate": [{"shipment_mws_sn": "FBA00000001A"}]},
+            {"isp_id": 2, "sku": "B", "msku": "M2",
+             "mws_relate": [{"shipment_mws_sn": "FBA00000002A"}]},
+        ]})
+        PlanItem.objects.filter(isp_id=1).update(raw_json={
+            "mws_relate": [{"shipment_mws_sn": "FBA00000001A"}]})
+        PlanItem.objects.filter(isp_id=2).update(raw_json={
+            "mws_relate": [{"shipment_mws_sn": "FBA00000002A"}]})
+        upsert_shipment(dict(SAMPLE, id=21, shipment_sn="SP-A", status=0,
+                             raw_json={"fba": "FBA00000001A"}))
+        upsert_shipment(dict(SAMPLE, id=22, shipment_sn="SP-B", status=-1,
+                             raw_json={"fba": "FBA00000002A"}))
+        row = [r for r in plan_stages(50) if r["plan"] == "RP-M"][0]
+        self.assertEqual(row["stage"], "待配货")
+        self.assertIn("FBA00000001A", row["fba"])
+        self.assertIn("FBA00000002A", row["fba"])
+
+
+class StaRequeryTest(TestCase):
+    def test_skip_voided_and_pick_latest(self) -> None:
+        records = [
+            {"planName": "RP-1-德国-C", "inboundPlanId": "old", "sid": 7,
+             "createTime": "2026-12-01 10:00"},
+            {"planName": "RP-1-德国-C", "inboundPlanId": "voided", "sid": 7,
+             "status": "VOIDED", "createTime": "2026-12-02 10:00"},
+            {"planName": "RP-1-德国-C", "inboundPlanId": "new", "sid": 7,
+             "createTime": "2026-12-02 11:00"},
+        ]
+        with patch("jiansu_logistics.lingxing.client.call",
+                   return_value=({"records": records}, None)):
+            self.assertEqual(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"), "new")
+
+
 class ShipmentOpsTest(TestCase):
     def test_confirm_gate(self) -> None:
         self.assertIn("必须", sp_ops.require_confirm("", {"SP1"}))
         self.assertIn("不匹配", sp_ops.require_confirm("SP2", {"SP1"}))
         self.assertIsNone(sp_ops.require_confirm("SP1", {"SP1"}))
+        # 多单:只确认一张不算,必须全列
+        self.assertIn("不匹配", sp_ops.require_confirm("SP1", {"SP1", "SP2"}))
+        self.assertIsNone(sp_ops.require_confirm("SP1,SP2", {"SP1", "SP2"}))
+
+    def test_sp_send_skips_not_ready(self) -> None:
+        from django.core.management import call_command
+        with patch("jiansu_logistics.lingxing.client.call",
+                   return_value=({"status": -1, "status_name": "待配货"}, None)), \
+             patch.object(sp_ops, "send_goods") as send:
+            call_command("sp_send", "--sn", "SP-PICK", "--confirm", "SP-PICK")
+        send.assert_not_called()
 
     def test_wait_process_success(self) -> None:
         with patch.object(sp_ops.client, "call", side_effect=[
@@ -463,9 +518,13 @@ class ShipmentUpsertTest(TestCase):
         self.assertEqual(ShipmentPlan.objects.count(), 1)
 
     def test_prune_keeps_recent_and_drops_old(self) -> None:
-        old = dict(SAMPLE, id=1, shipment_sn="OLD", gmt_create="2025-01-01 00:00:00")
+        old_done = dict(SAMPLE, id=1, shipment_sn="OLD", status=1,
+                        gmt_create="2025-01-01 00:00:00")
+        old_pending = dict(SAMPLE, id=3, shipment_sn="OLD-PENDING", status=0,
+                           gmt_create="2025-01-01 00:00:00")
         new = dict(SAMPLE, id=2, shipment_sn="NEW")
-        upsert_shipment(old)
-        upsert_shipment(new)
+        for row in (old_done, old_pending, new):
+            upsert_shipment(row)
         self.assertEqual(prune_shipments(7), 1)
-        self.assertEqual(list(Shipment.objects.values_list("shipment_sn", flat=True)), ["NEW"])
+        self.assertEqual(sorted(Shipment.objects.values_list("shipment_sn", flat=True)),
+                         ["NEW", "OLD-PENDING"])
