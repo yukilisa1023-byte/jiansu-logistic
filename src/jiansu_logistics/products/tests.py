@@ -185,3 +185,16 @@ class MatchFileTest(TestCase):
         self.assertEqual(mapping["12P"]["name_cn"], "牙刷")
         self.assertEqual({s for s in mapping if s != "12P"}, {"K2P", "MIR", "BL", "OR"})
         self.assertEqual(bad, [])
+
+
+class RelabelScoreTest(SimpleTestCase):
+    def test_color_and_number_disambiguate(self) -> None:
+        from .management.commands.customs_relabel import row_score
+        prod = "磁性假睫毛小微-黑色3层"
+        self.assertGreater(row_score("黑三磁性假睫毛", prod),
+                           row_score("粉三磁性假睫毛", prod))
+        self.assertGreater(row_score("粉三磁性假睫毛", "磁性假睫毛小微-粉色3层"),
+                           row_score("黑三磁性假睫毛", "磁性假睫毛小微-粉色3层"))
+        # 无线索的普通品名不因颜色/数字被硬改
+        self.assertLess(row_score("自行车尾灯", "自行车前尾灯套装-德规")
+                        - row_score("自行车车灯", "自行车前尾灯套装-德规"), 0.15)

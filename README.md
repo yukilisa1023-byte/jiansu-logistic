@@ -277,6 +277,7 @@ uv run python manage.py products_verdict --file <文件> --sku X --verdict accep
 uv run python manage.py customs_attach                # 未挂 SKU 的报关行补挂(dry-run)
 uv run python manage.py customs_attach --online       # 读原始报关表逐行 + 领星箱子数量匹配
 uv run python manage.py customs_attach --online --write --confirm <条数>
+uv run python manage.py customs_relabel             # 已挂行按原始表逐行重对齐品名/HS/单价
 ```
 
 `customs_attach` 补挂口径(都不猜):
