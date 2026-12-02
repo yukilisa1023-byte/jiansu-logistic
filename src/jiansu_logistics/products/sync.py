@@ -175,6 +175,21 @@ def scan_customs(base_dir: Path) -> dict:
     return stats
 
 
+FBA_RE = re.compile(r"FBA[0-9A-Z]{9}")
+VINE_RE = re.compile(r"(?i)(?<![a-z])vn(?![a-z])")
+
+
+def is_vine_file(name: str) -> bool:
+    """文件名带 VN = Vine 先行测试货件(先发亚马逊少量测试);SKU 常是 CP-*/测评款。"""
+    return bool(VINE_RE.search(Path(name).stem))
+
+
+def find_fbas(src_file: str, raw_json: dict | None) -> list[str]:
+    """报关行出处里的 FBA 号(文件名 + 原始行),去重保序。"""
+    text = f"{Path(src_file).name} {raw_json or ''}"
+    return list(dict.fromkeys(FBA_RE.findall(text.upper())))
+
+
 VERDICT_FILE = Path(__file__).resolve().parents[3] / "data" / "customs_verdicts.json"
 
 

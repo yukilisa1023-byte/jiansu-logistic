@@ -99,3 +99,23 @@ class LinkTest(TestCase):
             blob = json.loads(f.read_text(encoding="utf-8"))
         self.assertEqual(blob[0]["verdict"], "reject")
         self.assertEqual(Verdict.objects.count(), 1)
+
+
+class FindFbasTest(SimpleTestCase):
+    def test_fba_from_filename_and_raw(self) -> None:
+        # 实际箱号 19 位(FBA+9位货件+FBA…U000001);截取前 12 位货件号并去重
+        fbas = sync.find_fbas(r"D:\货件信息\欧克\FBA15M06DHM5U000001.xls",
+                              {"data": ["FBA15AB12345", "FBA15M06DHM5U000001"]})
+        self.assertEqual(fbas, ["FBA15M06DHM5", "FBA15AB12345"])
+
+    def test_no_fba(self) -> None:
+        self.assertEqual(sync.find_fbas("德国进口.xls", {"data": ["护膝"]}), [])
+
+
+class LooksLikeTest(SimpleTestCase):
+    def test_name_conflict_rejected(self) -> None:
+        from .management.commands.customs_attach import looks_like
+        self.assertFalse(looks_like("可充电跑步灯", "绑带护膝短款-黑色"))
+        self.assertTrue(looks_like("跑步灯", "反光跑步马甲灯-1"))
+        self.assertTrue(looks_like("扭矩扳手", "扭力扳手-15件套"))
+        self.assertTrue(looks_like("", "随便"))
