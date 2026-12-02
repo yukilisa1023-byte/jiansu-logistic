@@ -1,8 +1,11 @@
-"""已挂报关行的品名/HS/单价,按原始表里的申报行重新对齐。
+"""已挂报关行的品名/HS/单价,按原始表的申报行重新对齐。
 
 同父体展开时每个 SKU 抄的都是首行数据,但原表里其实每款一行
-(如假睫毛文件有 粉三/黑三/粉二/黑二 四行)。这里拿 SKU 的领星产品名
-对表内各申报行打分,唯一最高且 >=0.3 才改;平局/太低 → 留人工。
+(如假睫毛文件有 粉三/黑三/粉二/黑二 四行)。
+
+对齐顺序(都靠数据,不猜):
+- `--online`:箱号+申报数量 → 领星箱内 SKU(match_file),发票行和装箱就是同一票的两面
+- 兜底:SKU 的领星产品名对表内各行打分(颜色/数字特征加权),唯一最高且高 0.15 才改
 """
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -13,7 +16,9 @@ from jiansu_logistics.lingxing.models import Product
 from jiansu_logistics.products.extraction import scan_items
 from jiansu_logistics.products.models import Customs
 from jiansu_logistics.products.management.commands.customs_attach import (
-    ITEM_FIELDS, fields_for, name_score)
+    ITEM_FIELDS, fields_for, fetch_products, looks_like, match_file,
+    name_score)
+from jiansu_logistics.products.sync import find_fbas
 
 MIN_SCORE = 0.3
 MARGIN = 0.15  # 新行要比旧行明显更像才改,防止箱子匹配结果/同价行被模糊品名覆盖
@@ -54,12 +59,15 @@ class Command(BaseCommand):
     help = "已挂报关行按原始表逐行对齐品名/HS/单价(同父体展开抄首行的问题)"
 
     def add_arguments(self, parser):
+        parser.add_argument("--online", action="store_true",
+                            help="按箱号+申报数量对领星箱子,箱子映射优先于品名打分")
         parser.add_argument("--write", action="store_true")
         parser.add_argument("--confirm", default="", help="dry-run 报的可改条数,原样输入")
 
-    def handle(self, *args, write: bool, confirm: str, **opts):
+    def handle(self, *args, online: bool, write: bool, confirm: str, **opts):
         files = (Customs.objects.exclude(src_file="").exclude(sku="")
                  .values_list("src_file", flat=True).distinct())
+        prod_cache: dict[str, list] = {}
         changes = []  # (Customs, item)
         for sf in files:
             p = Path(sf)
@@ -72,15 +80,42 @@ class Command(BaseCommand):
                 continue
             if not items:
                 continue
+            mapping: dict[str, dict] = {}
+            if online:
+                prods = []
+                for fba in find_fbas(sf, None):
+                    if fba not in prod_cache:
+                        prod_cache[fba] = fetch_products(fba)
+                    prods += prod_cache[fba]
+                if prods:
+                    mapping, _ = match_file(items, prods)
+                    names = {x.sku: x.product_name
+                             for x in Product.objects.filter(sku__in=mapping)}
+                    for s in [s for s, it in mapping.items()
+                              if names.get(s) and not looks_like(
+                                  it.get("name_cn") or "", names[s])]:
+                        self.stdout.write(f"[疑] {p.name} {s}: 箱子对上但品名 "
+                                          f"{mapping.pop(s).get('name_cn')} 对不上,不动")
             for c in Customs.objects.filter(src_file=sf).exclude(sku=""):
-                prod = Product.objects.filter(sku=c.sku).first()
-                if not prod:
+                proc = Product.objects.filter(sku=c.sku).first()
+                if c.sku in mapping:
+                    it = mapping[c.sku]
+                    cur = (c.name_cn, c.hs_code, _num(c.price))
+                    new = (it.get("name_cn") or "", it.get("hs_code") or "",
+                           _num(it.get("price")))
+                    if cur != new:
+                        changes.append((c, it))
+                        self.stdout.write(
+                            f"[箱改] {c.provider}/{c.country} {c.sku}  "
+                            f"{cur[0]}/{cur[1]}/{cur[2]} → {new[0]}/{new[1]}/{new[2]}")
+                    continue
+                if not proc:
                     continue
                 scored = sorted(
-                    ((row_score(it.get("name_cn") or "", prod.product_name), i)
+                    ((row_score(it.get("name_cn") or "", proc.product_name), i)
                      for i, it in enumerate(items)), reverse=True)
                 best, bi = scored[0]
-                old = row_score(c.name_cn or "", prod.product_name)
+                old = row_score(c.name_cn or "", proc.product_name)
                 if best < MIN_SCORE or best < old + MARGIN:
                     continue
                 # 并列最高(多行同值重复不算并列)→ 不猜

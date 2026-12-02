@@ -278,6 +278,7 @@ uv run python manage.py customs_attach                # 未挂 SKU 的报关行�
 uv run python manage.py customs_attach --online       # 读原始报关表逐行 + 领星箱子数量匹配
 uv run python manage.py customs_attach --online --write --confirm <条数>
 uv run python manage.py customs_relabel             # 已挂行按原始表逐行重对齐品名/HS/单价
+uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数量对齐(发票行=装箱的延伸),品名打分兜底
 ```
 
 `customs_attach` 补挂口径(都不猜):
