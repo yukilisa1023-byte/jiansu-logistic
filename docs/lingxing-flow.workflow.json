@@ -31,7 +31,7 @@
     }
   ],
   "mainPath": [
-    "plan",
+    "preview",
     "sync",
     "sta",
     "pack",
@@ -42,12 +42,12 @@
   ],
   "nodes": [
     {
-      "id": "plan",
+      "id": "preview",
       "lane": "ops",
       "col": 0,
-      "type": "external",
-      "label": "建发货计划",
-      "sublabel": "领星后台(线外)"
+      "type": "frontend",
+      "label": "⓪物流预览",
+      "sublabel": "预览→建计划"
     },
     {
       "id": "sync",
@@ -60,7 +60,7 @@
     {
       "id": "sta",
       "lane": "tool",
-      "col": 1,
+      "col": 2,
       "type": "backend",
       "label": "①建 STA",
       "sublabel": "pipeline_run"
@@ -100,7 +100,7 @@
     {
       "id": "lx",
       "lane": "ext",
-      "col": 1,
+      "col": 2,
       "type": "cloud",
       "label": "领星接口",
       "sublabel": "SOCKS 隧道"
@@ -149,7 +149,7 @@
   ],
   "edges": [
     {
-      "from": "plan",
+      "from": "preview",
       "to": "sync",
       "route": "drop",
       "fromSide": "bottom",

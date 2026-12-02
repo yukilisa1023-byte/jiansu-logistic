@@ -261,6 +261,21 @@ uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
 - `carrier_sync`：规范名+别名、合并重复物流商（报价/事故转过去再删）、按领星发货单补齐缺失物流商骨架；只做欧洲，日本/美国/自提/海外仓不建；dry-run → `--write --confirm <条数>`
 - 事故保存时快照 `shipment_sn`（发货单 7 天缓存清掉后仍可追溯）
 
+## 物流预览（第⓪步，先于建计划）
+
+运营先填：要发什么（品类/重量）、要走什么方式、时效要求多少天、税制偏好；工具从**欧洲报价库**挑最合适渠道回报。
+
+```bash
+uv run python manage.py logistics_preview --country DE --weight 50 --days 30
+uv run python manage.py logistics_preview --country GB --weight 20 --days 15 --mode air --product 耳塞 --tax 包税
+```
+
+- 渠道按「该重量预估运费」低到高；同渠道多产品行自动去重取最低价
+- `--days` 给了就**只算时效已知且 ≤N 天**的渠道（时效未标注的不算满足，会提示条数）
+- 输出含：物流商 / 渠道 / 方式 / 税制 / 时效 / 元每KG / 预估运费 / **物流商信用等级**
+- 只读；价格不含偏远/超材积/单票最低计费，实际以下单当日报价为准
+- 欧洲白名单：非欧国家直接拒绝
+
 ## 报价（2026-12 解析重做：按货代分家）
 
 - **只做欧洲**：DE/FR/GB/ES/IT/PL/NL/BE/AT/DK/SE/FI/IE/PT/GR/HU/RO/BG/SK/SI/LT/EE/LV/LU/HR/CZ/CH/NO/MT/CY 白名单；美/加/日/澳/墨等在入库与比价/时效分析时一律剔除（导入统计显示「非欧忽略」）；`quotes_prune_non_europe` 可清历史非欧行

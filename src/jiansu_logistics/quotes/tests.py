@@ -498,3 +498,36 @@ class EuropeOnlyTest(TestCase):
         call_command("quotes_prune_non_europe", "--write", "--confirm", "2",
                      stdout=type("W", (), {"write": lambda *a: None})())
         self.assertEqual(sorted(Quote.objects.values_list("country", flat=True)), ["DE"])
+
+
+class LogisticsPreviewTest(TestCase):
+    def setUp(self):
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        src = QuoteSource.objects.create(kind="excel", ref="p")
+        def add(name, price, tmin, tmax, channel):
+            c, _ = Carrier.objects.get_or_create(name=name)
+            Quote.objects.create(carrier=c, source=src, channel=channel,
+                                 channel_original=channel, country="DE", product="",
+                                 price=price, weight_min=20, weight_max=49,
+                                 transit_min=tmin, transit_max=tmax, mode="truck")
+        add("快线货代", 20, 10, 12, "快线包税")
+        add("慢线货代", 10, 30, 40, "慢线包税")
+        add("无时效货代", 5, None, None, "未知包税")
+
+    def test_days_filter_and_unknown_excluded(self):
+        from django.core.management import call_command
+        out = []
+        call_command("logistics_preview", "--country", "DE", "--weight", "20",
+                     "--days", "15", stdout=type("W", (), {"write": out.append})())
+        text = "".join(out)
+        self.assertIn("快线货代", text)
+        self.assertNotIn("慢线货代 ·", text)
+        self.assertIn("建议:快线货代", text)
+
+    def test_cheapest_without_days(self):
+        from django.core.management import call_command
+        out = []
+        call_command("logistics_preview", "--country", "DE", "--weight", "20",
+                     stdout=type("W", (), {"write": out.append})())
+        self.assertIn("建议:无时效货代", "".join(out))
