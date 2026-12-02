@@ -308,6 +308,7 @@ uv run python manage.py logistics_preview --country GB --weight 20 --days 15 --m
 ```bash
 uv run python manage.py quotes_import --file "…德国物流渠道产品经济性排名-20261113.xlsx"
 uv run python manage.py quotes_compare --country DE --weight 50 --mode air --product 耳塞
+uv run python manage.py quotes_import_tiers --dir "D:\物流报价表\欧洲	月11号报价\输出\新增报价时效分层" --provider 欧克国际 --replace-provider   # 时效分层表更新后刷新该货代报价库
 uv run python manage.py quotes_channel_match                    # 报价渠道名 ↔ 领星渠道名对齐检查(只读)
 ```
 
