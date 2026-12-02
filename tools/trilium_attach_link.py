@@ -8,7 +8,6 @@ import io
 import os
 import re
 import sys
-import urllib.parse
 from pathlib import Path
 
 import requests
@@ -44,8 +43,7 @@ def main():
     att = next((a for a in r.json() if args.match in a.get("title", "")), None)
     if not att:
         sys.exit(f"笔记 {note} 里没有 *{args.match} 附件,先在 Trilium 编辑器里把 HTML 拖进来")
-    href = (f"api/attachments/{att['attachmentId']}/download/"
-            f"{urllib.parse.quote(att['title'])}")
+    href = f"api/attachments/{att['attachmentId']}/download"  # 本版 Trilium 无 /download/<title> 子路径
     block = (f'<h3>{MARK}</h3><p><a href="{href}" target="_blank">'
              f'打开交互流程图（浏览器标签页）</a> —— {att["title"]}</p>')
     cur = requests.get(f"{base}/etapi/notes/{note}/content", headers=H, timeout=10).text
