@@ -82,27 +82,78 @@ class Command(BaseCommand):
                     return c
             self.stdout.write(self.style.WARNING("  只做欧洲:DE/FR/GB/ES/IT/PL… 再输一次"))
 
+    def _select(self, prompt: str, options: list[str], default: int = 0) -> int:
+        """终端下拉:方向键/j k 移动,回车选定,数字直选,Esc 取默认。非交互退化为数字输入。"""
+        import sys
+        esc = chr(27)
+        if not sys.stdin.isatty():
+            listing = "  ".join(f"{i + 1}){lbl}" for i, lbl in enumerate(options))
+            while True:
+                raw = self._ask(f"{prompt}[{options[default]}]({listing})",
+                                default=str(default + 1))
+                if raw.isdigit() and 1 <= int(raw) <= len(options):
+                    return int(raw) - 1
+                for i, lbl in enumerate(options):
+                    if raw == lbl:
+                        return i
+                self.stdout.write(self.style.WARNING("  输入序号或名称"))
+        try:
+            import ctypes
+            import msvcrt
+            handle = ctypes.windll.kernel32.GetStdHandle(-11)
+            mode = ctypes.c_uint()
+            ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+            ctypes.windll.kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+
+            def draw(cur: int, first: bool) -> None:
+                if not first:
+                    print(f"{esc}[{len(options)}A", end="")
+                for i, lbl in enumerate(options):
+                    if i == cur:
+                        print(f"{esc}[K{esc}[7m> {i + 1}) {lbl}{esc}[0m")
+                    else:
+                        print(f"{esc}[K   {i + 1}) {lbl}")
+
+            self.stdout.write(prompt + "(↑/↓ 选择,回车确认)")
+            draw(default, True)
+            cur = default
+            up = chr(0)
+            down = chr(224)
+            enter = (chr(13), chr(10))
+            escape = chr(27)
+            while True:
+                ch = msvcrt.getwch()
+                if ch in (up, down):
+                    k = msvcrt.getwch()
+                    if k == "H":
+                        cur = (cur - 1) % len(options)
+                    elif k == "P":
+                        cur = (cur + 1) % len(options)
+                    else:
+                        continue
+                    draw(cur, False)
+                elif ch in enter:
+                    return cur
+                elif ch == escape:
+                    return default
+                elif ch in "jk":
+                    cur = (cur - 1) % len(options) if ch == "k" else (cur + 1) % len(options)
+                    draw(cur, False)
+                elif ch.isdigit() and 1 <= int(ch) <= len(options):
+                    return int(ch) - 1
+        except Exception:
+            listing = "  ".join(f"{i + 1}){lbl}" for i, lbl in enumerate(options))
+            raw = self._ask(f"{prompt}[{options[default]}]({listing})",
+                            default=str(default + 1))
+            return int(raw) - 1 if raw.isdigit() else default
+
     def _ask_mode(self) -> str:
-        opts = " / ".join(f"{i + 1}={lbl}" for i, (_, lbl) in enumerate(MODE_MENU))
-        while True:
-            raw = self._ask(f"运输方式({opts})", default="1")
-            if raw.isdigit() and 1 <= int(raw) <= len(MODE_MENU):
-                return MODE_MENU[int(raw) - 1][0]
-            for code, label in MODE_MENU:
-                if raw == label:
-                    return code
-            self.stdout.write(self.style.WARNING("  输入序号或名称"))
+        idx = self._select("运输方式", [lbl for _, lbl in MODE_MENU], default=0)
+        return MODE_MENU[idx][0]
 
     def _ask_tax(self) -> str:
-        while True:
-            raw = self._ask("税制(1=不限 / 2=包税 / 3=自税递延)", default="1")
-            if raw in ("1", "不限"):
-                return ""
-            if raw in ("2", "包税"):
-                return "包税"
-            if raw in ("3", "自税递延", "递延", "自税"):
-                return "自税递延"
-            self.stdout.write(self.style.WARNING("  输入 1/2/3"))
+        idx = self._select("税制", ["不限", "包税", "自税递延"], default=0)
+        return ["", "包税", "自税递延"][idx]
 
     def _interactive(self, args: dict) -> bool:
         """返回 True = continue 查下一票。"""
