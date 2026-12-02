@@ -133,6 +133,50 @@ def map_fields(header: list, data: list) -> dict:
     return out
 
 
+BOX_NO_RE = re.compile(r"FBA[0-9A-Z]{9}U\d{6}")
+
+
+def scan_items(path: Path, provider: str) -> list[dict]:
+    """逐行读报关表:每行 = 一条申报明细(品名/HS/单价) + 所在箱号 + 申报数量。
+
+    混款票(一文件多品名)和混单票(一文件多 FBA)都靠行内箱号+数量对到箱子里的 SKU,
+    scan_file 只取首行, 逐行解析用它。
+    """
+    rows = read_rows(path, limit=500)
+    hi = find_header(rows)
+    if hi < 0:
+        return []
+    header = rows[hi]
+
+    def col(*keys: str) -> int | None:
+        for i, h in enumerate(header):
+            if any(k in str(h) for k in keys):
+                return i
+        return None
+
+    box_i = col("货箱编号", "箱号", "货箱")
+    qty_i = col("申报数量")
+    out = []
+    for row in rows[hi + 1:]:
+        if not " ".join(row).strip():
+            continue
+        text = " ".join(row).upper()
+        m = BOX_NO_RE.search(text)
+        box_no = m.group(0) if m else ""
+        qty = None
+        if qty_i is not None and qty_i < len(row):
+            m2 = re.search(r"\d[\d,.]*", row[qty_i])
+            if m2:
+                try:
+                    qty = Decimal(m2.group(0).replace(",", ""))
+                except InvalidOperation:
+                    qty = None
+        out.append({"box_no": box_no, "fba": box_no[:12] if box_no else "",
+                    "qty": qty, **map_fields(header, row),
+                    "header": header, "data": row})
+    return out
+
+
 def scan_file(path: Path, provider: str) -> dict | None:
     """扫描单个模板/表单,返回报关行 dict;认不出表头返回 None。"""
     rows = read_rows(path)

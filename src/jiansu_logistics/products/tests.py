@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -134,3 +135,53 @@ class AttachCommandTest(TestCase):
         call_command("customs_attach", "--write", "--confirm", "1", verbosity=0)
         rows = sorted(Customs.objects.values_list("sku", flat=True))
         self.assertEqual(rows, ["WIN-BUN-011P", "WIN-BUN-012P"])
+
+
+class ScanItemsTest(SimpleTestCase):
+    def test_items_with_box_and_qty(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["货箱编号", "产品中文品名", "产品海关编码", "产品申报单价", "产品申报数量"])
+        ws.append(["FBA15M06DHM5U000001", "牙套", "3923300000", 2.5, 30])
+        ws.append(["FBA15M06DHM5U000002", "牙刷", "9603210000", 2.5, 10])
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "百易牙套FR.xls.xlsx"
+            wb.save(p)
+            items = extraction.scan_items(p, "百易")
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[1]["box_no"], "FBA15M06DHM5U000002")
+        self.assertEqual(items[1]["fba"], "FBA15M06DHM5")
+        self.assertEqual(items[1]["name_cn"], "牙刷")
+        self.assertEqual(str(items[1]["qty"]), "10")
+
+
+class MatchFileTest(TestCase):
+    def test_unique_qty_and_whole_box_split(self) -> None:
+        from .management.commands.customs_attach import match_file
+        # 车灯票:一箱两款 61+1,申报行 62 = 整箱合计 → 两款都挂
+        prods = [{"sku": "MEALGT", "qty": Decimal("61"), "box": "B1U000001"},
+                 {"sku": "MEATLG", "qty": Decimal("1"), "box": "B1U000001"},
+                 {"sku": "MEATLG", "qty": Decimal("120"), "box": "B1U000002"}]
+        items = [{"box_no": "B1U000001", "qty": Decimal("62"), "name_cn": "自行车车灯"},
+                 {"box_no": "B1U000002", "qty": Decimal("120"), "name_cn": "自行车尾灯"}]
+        mapping, bad = match_file(items, prods)
+        self.assertEqual(sorted(mapping), ["MEALGT", "MEATLG"])
+        self.assertEqual(mapping["MEALGT"]["name_cn"], "自行车车灯")
+        self.assertEqual(bad, [])
+
+    def test_remainder_sum_and_name_tiebreak(self) -> None:
+        from jiansu_logistics.lingxing.models import Product
+        from .management.commands.customs_attach import match_file
+        for i, (sku, name) in enumerate([("12P", "假牙牙刷12件装"), ("K2P", "扁牙套盒硅胶款"),
+                                         ("MIR", "扁牙套盒镜子款"), ("BL", "牙套盒普通款蓝"),
+                                         ("OR", "牙套盒普通款橙")], 1):
+            Product.objects.create(lingxing_id=i, sku=sku, product_name=name)
+        prods = [{"sku": s, "qty": Decimal(str(q)), "box": "B1U000001"}
+                 for s, q in [("12P", 10), ("K2P", 10), ("MIR", 10), ("BL", 5), ("OR", 5)]]
+        items = [{"box_no": "B1U000001", "qty": Decimal("30"), "name_cn": "牙套"},
+                 {"box_no": "B1U000001", "qty": Decimal("10"), "name_cn": "牙刷"}]
+        mapping, bad = match_file(items, prods)
+        self.assertEqual(mapping["12P"]["name_cn"], "牙刷")
+        self.assertEqual({s for s in mapping if s != "12P"}, {"K2P", "MIR", "BL", "OR"})
+        self.assertEqual(bad, [])

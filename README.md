@@ -274,7 +274,15 @@ uv run python manage.py customs_scan                  # 扫 Desktop\货件信息
 uv run python manage.py products_show --sku X         # 单 SKU 全貌
 uv run python manage.py products_gaps                 # 缺口
 uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject
+uv run python manage.py customs_attach                # 未挂 SKU 的报关行补挂(dry-run)
+uv run python manage.py customs_attach --online       # 读原始报关表逐行 + 领星箱子数量匹配
+uv run python manage.py customs_attach --online --write --confirm <条数>
 ```
+
+`customs_attach` 补挂口径(都不猜):
+- `--online`:报关表逐行解析(品名/HS/单价 + 行内箱号 + 申报数量)→ 领星 `listShipmentBoxes` 箱内 SKU/数量。单 SKU 行按「箱号→申报数量→品名」定;整箱合计/剩余合计行(申报数量 == 箱内全部/未认领数量之和)按整箱申报套到该箱所有 SKU。混款票、多 FBA 混单票都走这条。
+- 无 `--online`:FBA → 计划明细反查,唯一命中才挂;同父体兄弟款(同款多色/码)整票展开每款一条。
+- 品名和产品名对不上的拒绝自动挂(文件申报数据可疑,留人工);文件名带 `VN` = Vine 先行测试货件,输出打标。
 
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
 实测 2026-11-30:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 60(挂上 2,其余待认领)。
