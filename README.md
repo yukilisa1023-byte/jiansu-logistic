@@ -4,9 +4,17 @@
 
 ## 技术栈
 
-- Django 6 + Python 3.13 + uv(包名 `jiansu_logistics`;apps:`carriers` 物流商、`quotes` 报价,后续加 `shipments` 货件)
+- Django 6 + Python 3.13 + uv(包名 `jiansu_logistics`;apps:`lingxing` 领星对接、`forwarders` 货代平台、`products` 商品库/报关、`quotes` 报价、`carriers` 物流商)
 - 库:SQLite 单文件(`data/db.sqlite3`,WAL + busy_timeout),与应用同机部署;20 人经 Web 访问,不直接碰库文件。扛不住再 `.env` 填 `DATABASE_URL` 切 PostgreSQL,ORM 同一套
 - 报价管理用 Django admin 后台(登录/权限/审计全部自带),复杂页面再做独立前端
+
+## 系统框架
+
+分层架构图(交互 HTML,可缩放/搜索/分视图):`docs/architecture.html`(源 JSON `docs/architecture.json`)。
+
+- 外部:AstrBot 微信 bot(报价)、运营/采购(网页)、飞书打包群(箱唛/货唛 PDF)、领星开放接口、货代平台 ×6
+- 本机:Web 控制台 `:8010` → Django 业务层(lingxing/forwarders/products/quotes) → SQLite + `data/` 文件产物
+- 领星接口走云服务器 IP 白名单,本机需 `ssh -D 1080` 隧道;货代平台用 Playwright 会话
 
 ## 规划模块
 

@@ -1,0 +1,278 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "见素物流板块 · 系统整体框架",
+    "locale": "zh-CN",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "views": [
+      {
+        "id": "main-path",
+        "label": "主链路",
+        "focus": [
+          "ops",
+          "ui",
+          "apps",
+          "lingxing-api"
+        ],
+        "note": "运营在控制台点流程,业务层经领星开放接口读写货件。"
+      },
+      {
+        "id": "forwarders",
+        "label": "货代侧",
+        "focus": [
+          "apps",
+          "carriers",
+          "feishu"
+        ],
+        "note": "业务层走货代平台下单/货唛/追踪码,箱唛 PDF 发飞书打包群。"
+      },
+      {
+        "id": "data",
+        "label": "数据与报价",
+        "focus": [
+          "astrobot",
+          "apps",
+          "db",
+          "files"
+        ],
+        "note": "报价从微信 bot 流入,SQLite 与 data/ 文件承载全部数据。"
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "astrobot",
+      "type": "external",
+      "label": "AstrBot 微信 bot",
+      "sublabel": "货代报价消息",
+      "pos": [
+        40,
+        60
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "ops",
+      "type": "external",
+      "label": "运营 / 采购",
+      "sublabel": "人工触点",
+      "pos": [
+        40,
+        250
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "feishu",
+      "type": "external",
+      "label": "飞书打包群",
+      "sublabel": "箱唛 / 货唛 PDF",
+      "pos": [
+        40,
+        440
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Web 控制台",
+      "sublabel": ":8010 装箱·分仓·管线",
+      "pos": [
+        270,
+        250
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "apps",
+      "type": "backend",
+      "label": "Django 业务层",
+      "sublabel": "lingxing · forwarders · products · quotes",
+      "pos": [
+        520,
+        250
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "lingxing-api",
+      "type": "external",
+      "label": "领星开放接口",
+      "sublabel": "云服务器 IP 白名单",
+      "pos": [
+        800,
+        120
+      ],
+      "size": [
+        160,
+        64
+      ]
+    },
+    {
+      "id": "carriers",
+      "type": "external",
+      "label": "货代平台 ×6",
+      "sublabel": "运达通·欧克·百易·第一卡航·开源·智谷",
+      "pos": [
+        800,
+        380
+      ],
+      "size": [
+        190,
+        64
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "SQLite",
+      "sublabel": "data/db.sqlite3 · WAL",
+      "pos": [
+        520,
+        440
+      ],
+      "size": [
+        180,
+        60
+      ]
+    },
+    {
+      "id": "files",
+      "type": "database",
+      "label": "data/ 文件产物",
+      "sublabel": "labels·forms·packing·sp_specs",
+      "pos": [
+        800,
+        560
+      ],
+      "size": [
+        190,
+        60
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "本机 Django 6 · Python 3.13 · uv",
+      "wraps": [
+        "ui",
+        "apps",
+        "db",
+        "files"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "ops-ui",
+      "from": "ops",
+      "to": "ui",
+      "label": "浏览器访问",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-apps",
+      "from": "ui",
+      "to": "apps",
+      "label": "调用命令/页面"
+    },
+    {
+      "id": "astrobot-apps",
+      "from": "astrobot",
+      "to": "apps",
+      "label": "报价 webhook",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "top"
+    },
+    {
+      "id": "apps-lingxing",
+      "from": "apps",
+      "to": "lingxing-api",
+      "label": "开放接口 (SSH -D 1080)",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "left"
+    },
+    {
+      "id": "apps-carriers",
+      "from": "apps",
+      "to": "carriers",
+      "label": "下单/货唛/追踪",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "apps-feishu",
+      "from": "apps",
+      "to": "feishu",
+      "label": "箱唛/货唛 PDF",
+      "variant": "dashed",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "apps-db",
+      "from": "apps",
+      "to": "db",
+      "label": "Django ORM",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        585,
+        404
+      ]
+    },
+    {
+      "id": "apps-files",
+      "from": "apps",
+      "to": "files",
+      "label": "spec/箱唛归档"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "数据口径",
+      "items": [
+        "领星派生数据是工作缓存(发货单 7 天自动清);报价是唯一副本,备份=复制 db 文件",
+        "Excel 原始整行进 raw_json,解析不丢原文"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "自动化管线",
+      "items": [
+        "建STA → 装箱 → 分仓 → 箱唛/表单 → 货代下单 → 追踪回填 → 发货单 → 发货",
+        "人工只碰 装箱、分仓 两页 + 货代下单前核对"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "护栏",
+      "items": [
+        "一张计划=一个国家+一个目标仓,混票直接拒绝",
+        "库存不足/品名对不上/多 SKU 无法确认 → 停机报人,绝不猜"
+      ]
+    }
+  ]
+}
