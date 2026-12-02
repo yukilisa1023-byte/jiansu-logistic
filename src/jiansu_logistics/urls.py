@@ -7,4 +7,5 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("lingxing/", include("jiansu_logistics.lingxing.urls")),
     path("quotes/", include("jiansu_logistics.quotes.urls")),
+    path("carriers/", include("jiansu_logistics.carriers.urls")),
 ]

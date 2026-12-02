@@ -50,3 +50,18 @@ class TrustScoreTest(TestCase):
         self.assertEqual(trust_score(1000, 1, 0, 0, 0), (99.0, "A"))
         self.assertEqual(trust_score(1000, 2, 1, 1, 0)[1], "B")
         self.assertEqual(trust_score(0, 3, 0, 2, 3)[1], "D")
+
+
+class IncidentPageTest(TestCase):
+    def test_staff_can_add_incident(self) -> None:
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        u = get_user_model().objects.create_user("op", password="x", is_staff=True)
+        self.client.force_login(u)
+        c = Carrier.objects.create(name="运达通")
+        r = self.client.post(reverse("carriers:incidents"), {
+            "carrier": c.pk, "kind": "lost", "occurred_on": date.today().isoformat(),
+            "reference": "FBA15TEST", "sku": "MEA-RFG-01GN", "qty": "2",
+            "claim_status": "filed", "description": "测试录入"})
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(CarrierIncident.objects.filter(description="测试录入").count(), 1)

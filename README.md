@@ -227,7 +227,10 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 
 ## 物流商信用（事故档案）
 
-丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`，后台录入：`/admin/carriers/carrierincident/`（按物流商/类型/理赔状态筛选，日期层级）。
+丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`。
+
+- 运营录入页：`/carriers/incidents/`（staff 登录;顶部信用分板 + 添加表单 + 最近事故;填运单/FBA 自动关联发货单）
+- 后台：`/admin/carriers/carrierincident/`（批量维护/筛选/日期层级）
 
 ```bash
 uv run python manage.py carrier_trust            # 汇总:发货票数/丢货/破损/延误/丢货率/理赔合计
