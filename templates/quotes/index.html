@@ -20,7 +20,7 @@
 </style>
 </head>
 <body>
-<h2>报价导入 <span class="muted">({{ n_quote }} 条报价 / {{ n_source }} 个来源 · <a href="{% url 'quotes:compare' %}">比价</a> · <a href="{% url 'quotes:tiers' %}">时效分层</a> · <a href="{% url 'carriers:incidents' %}">物流事故/信用</a>)</span></h2>
+<h2>报价导入 <span class="muted">({{ n_quote }} 条报价 / {{ n_source }} 个来源 · <a href="{% url 'quotes:compare' %}">比价</a> · <a href="{% url 'quotes:tiers' %}">时效分层</a>)</span></h2>
 <p class="muted">同事转发货代文件后，在这里上传。xlsx 经济性表自动解析入库；xls 先存档，后续人工处理。</p>
 
 {% if message %}<div class="msg ok">{{ message }}</div>{% endif %}

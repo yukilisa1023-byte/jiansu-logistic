@@ -24,8 +24,11 @@
 
 <form method="get">
   <input name="country" value="{{ country }}" placeholder="国家 DE" size="6" required>
-  <select name="product" required>
-    <option value="">选产品</option>
+  <select name="product">
+    <option value="">选产品/通用渠道</option>
+    {% if has_generic %}
+      <option value="" {% if product == "" %}selected{% endif %}>通用渠道(原始货代表)</option>
+    {% endif %}
     {% for p in products %}
       <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>
     {% endfor %}
@@ -33,7 +36,7 @@
   <button type="submit">查</button>
 </form>
 
-{% if country and not products %}
+{% if country and not products and not has_generic %}
   <p class="muted">这个国家还没有导入产品报价。</p>
 {% endif %}
 
@@ -73,7 +76,7 @@
   </table>
 {% endfor %}
 
-{% if country and product and not clusters %}
+{% if country and not clusters %}
   <p class="muted">没有命中数据（这个产品可能只有单档价格或没有时效）。</p>
 {% endif %}
 </body>
