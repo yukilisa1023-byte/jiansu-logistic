@@ -1,0 +1,38 @@
+# 领星全流程表（2026-12-02 版）
+
+目标：领星建计划（线外）→ ①建STA → ②装箱 → ③分仓 → ④箱唛/表单 → ⑦货代下单 → ⑤追踪回填 → ⑨发货单 → 采购配货（外部）→ ⑩发货。
+人工只碰 ②装箱、③分仓 两页 + ⑦下单前核对；其余命令自动，缺货/品名不符/多SKU一律停机报人。
+
+| # | 步骤 | 命令 | 人/AI | 输入 | 写入/输出 | 现有护栏 | 可优化点 |
+|---|---|---|---|---|---|---|---|
+| 0 | 主数据同步 | `sync_master` / `sync_shipments` | 自动 | 领星接口 | 渠道/产品/库存/计划/发货单入本地 | upsert 幂等；发货单只清终态 7 天前 | 同步失败告警未推送；可加每日定时 |
+| 1 | 建 STA | `plan_batches` → `pipeline_run --confirm RP…` / `sta_create` | 自动 | 计划明细 | 领星 STA；inboundPlanId 回写本地 | 单批次；混国家警告；部分行已有 STA 拒绝 | ⚠ 崩溃窗口：建单成功但回写前进程死 → 重跑会建第二个 STA（建议建单前写 pending 标记/重跑前必查 find_task） |
+| 2 | 装箱 | `packing_show/save` 或页面 | 人工 | 箱规格/箱内SKU | 领星装箱 + 本地归档 data/packing | 总量==计划量；多 STA 拒绝；计划外 SKU 拒绝 | 页面操作不归档时状态偏早；可拉接口校验替代本地归档 |
+| 3 | 分仓 | `placement_show/generate/confirm/rebuild` | 人工点确认 | 已装箱 STA | 领星分仓方案 ACCEPTED；本地写确认标记 | 确认报错回查 ACCEPTED；刷仓作废→重建→搬箱→重分仓 | 网页端确认不写本地标记（状态可能偏早）；transport 串行慢 |
+| 3.5 | 配送预约 | `delivery_show/commit` | 人工 | ACCEPTED 方案 | 领星送达档位 + SPD | 服务端重建档位，过期选择拒绝 | `transport_list` 每货件 ~14s 串行，可并发 |
+| 4 | 箱唛 | `labels_fetch` / `pipeline_labels` | 自动 | FBA 货件 | PDF → data/labels | SHIPPED 后 code1000 只能页面导出 | 箱唛可提前到分仓确认成功即拉，缩窄断点窗口 |
+| 4.5 | 货代表单 | `form_build`（forwarders） | 自动 | 箱 + 报关行 + 地址 | 单票导入单 xlsx | 缺报关行停；自税递延必须 VAT/EORI；地址库编码口径告警 | 重分仓后发货单 provider 为空 → 报「未知货代」；建议分仓确认时把货代落到本地计划 |
+| 7 | 货代下单 | `fw_import` | 人工核对后确认 | 表单 + FBA | 货代平台运单 | 先查重（fail-closed）；确认闸=FBA；上传异常提示「状态未知先 fw_query」 | 新承运商（联航/拓进等）未在站点映射；可动态映射 |
+| 5 | 追踪回填 | `pipeline_track` / `track_upload` | 自动 | 货代运单逐箱码 | 领星 updateShipmentTrack | 无码只报不写；LTL 走主运单 | 开放接口读不回，人工页面核；无法自动验证 |
+| 9 | 发货单 | `sp_prepare → sp_precheck → sp_create`（pipeline_sp） | 自动（confirm=FBA） | ACCEPTED + STA + FBA + 店铺 | 领星发货单 | 缺货停机；confirm 集合全等；超时 sp_find 复查防重复建单 | 采购 lockStock 状态轮询可自动化提醒 |
+| 10 | 发货 | `pipeline_send` / `sp_send` | 自动（confirm=全部单号） | 发货单 | 领星 sendGoods 扣库存 | 只发 status=0；多单必须全列 | 已修复；可加发货后回读校验（接口限制） |
+| 10.5 | 费用预估 | `estimate_fees` | 自动 | 实时箱重 + 渠道分档价 | 领星预估栏 | 只写预估栏；欧克底重12/英10 | 其他家底重规则待货代确认；可配置化 |
+| — | 阶段总览 | `pipeline_status` / `pipeline_run` | 自动 | 本地数据 | 阶段 + 下一步 | 多 FBA 取最落后 | status 仍本地判定，建议加 `--online` 校准模式 |
+
+## 已修复（2026-12 审计批次）
+- 确认闸集合全等（多单/多 FBA 必须全列）；sp_send 补 status=0 守卫
+- 只读角色写接口 403；prune 只清终态
+- status 多 FBA 聚合 + 「待分仓确认」档；空包装组不当已装箱
+- STA 回查按 sid/最新非 VOIDED；sp_create 超时 sp_find 复查防重复建
+- 配送提交服务端重建档位；pipeline_labels 多 FBA 各自 sid
+
+## 建议优化（按优先级）
+1. [高] 建 STA 崩溃窗口：建单前落 pending 标记；`pipeline_run` 重跑先 `find_task_by_plan_name` 核对再决定建不建
+2. [高] 分仓确认时把货代/渠道落到本地计划行，解决重分仓后 form_build「未知货代」
+3. [中] `pipeline_status --online`：分仓/装箱状态以接口为准，本地归档只做离线兜底
+4. [中] 混票巡检：`plan_batches` 支持 `--plan`，每日定时输出混国家/多 STA 清单推运营
+5. [中] 箱唛在分仓确认成功后立即拉取缓存（不要等到统一下单前）
+6. [中] delivery_view 并发查 transport_list（14s/货件 → 并发后约 1/货件数）
+7. [中] 货代站点映射动态化（新承运商自动提示未接平台）
+8. [低] estimate_fees 底重/分档规则按货代配置化
+9. [低] 同步失败/阶段停滞的定时告警（企业微信/飞书）
