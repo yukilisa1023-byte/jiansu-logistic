@@ -20,14 +20,22 @@ class Command(BaseCommand):
         else:
             self.stdout.write(self.style.WARNING("   文件里没抓到 FBA 单号 —— 无法过确认闸,拒执行"))
             raise CommandError("抓不到客户单号,拒绝下单;先核对表单")
-        # 重复单预检(平台模糊搜,这里精确比对)
+        # 重复单预检:覆盖文件里全部 FBA(混装箱/合并票可能多个)
+        all_fbas = portal.fbas_in_file(file) or [order_no]
+        if len(all_fbas) > 1:
+            self.stdout.write(self.style.WARNING(
+                f"文件含 {len(all_fbas)} 个 FBA: {', '.join(all_fbas)};"
+                f"确认闸只校验 {order_no},查重覆盖全部"))
         try:
-            existing = portal.find_by_fba(site, order_no)
+            for fba_one in all_fbas:
+                existing = portal.find_by_fba(site, fba_one)
+                if existing:
+                    sns = ", ".join(r["运单号"] for r in existing)
+                    raise CommandError(f"{site} 平台已有 {fba_one}: {sns} —— 别重复下单,先核对")
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n先跑: fw_login --site {site}")
-        if existing:
-            sns = ", ".join(r["运单号"] for r in existing)
-            raise CommandError(f"{site} 平台已有该单: {sns} —— 别重复下单,先核对")
+        except RuntimeError as e:
+            raise CommandError(f"查重失败,拒绝下单: {e}")
         if confirm != order_no:
             raise CommandError(f"确认闸不匹配:把文件里的客户单号原样传入 --confirm {order_no}")
 

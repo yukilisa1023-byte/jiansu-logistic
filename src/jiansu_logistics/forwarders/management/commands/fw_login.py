@@ -16,7 +16,7 @@ def _login_python() -> str:
         return os.environ["YDT_PYTHON"]
     if _GLOBAL_PY.exists():
         return str(_GLOBAL_PY)
-    return sys.executable
+    raise CommandError("找不到装了 playwright 的 Python:设 YDT_PYTHON 指向它")
 
 
 class Command(BaseCommand):

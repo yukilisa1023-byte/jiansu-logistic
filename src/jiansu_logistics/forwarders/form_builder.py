@@ -40,7 +40,8 @@ LAYOUTS = {
     "欧克": {
         "template": "ouke_real.xlsx",
         "head": {"order": "B1", "channel": "B2", "warehouse": "B3", "name": "B4",
-                 "company": "B5", "addr1": "B6", "addr2": "B7", "city": "B9",
+                 "company": "B5", "addr1": "B6", "addr2": "B7", "addr3": "B8",
+                 "city": "B9",
                  "state": "B10", "zip": "B11", "country": "B12", "phone": "B13",
                  "customs": "F6", "clearance": "F7", "tax": "F8",
                  "vat": "F10", "eori": "F11", "remark": "F13",
@@ -82,7 +83,7 @@ LAYOUTS = {
         "cols": {"box": "A", "bw": "B", "bl": "C", "bd": "D", "bh": "E",
                  "en": "F", "cn": "G", "price": "H", "qty": "I",
                  "material": "J", "hs": "K", "use": "L", "brand": "M",
-                 "amount": "N", "url": "O", "unit_kg": "P"},
+                 "amount": "N", "unit_kg": "P"},
         "defaults": {"customs": "买单报关", "tax": "包税", "channel": None},
     },
 }
@@ -95,11 +96,16 @@ ADDR_FIELDS = ("name", "company", "addr1", "addr2", "addr3",
                "city", "state", "zip", "country", "phone", "email")
 
 INVOICE_DIR = Path.home() / "Desktop" / "货件信息"
-# 发票模板头部:渠道/税号等以该货代已填过的真发票为准(税号格各家不同,能按标签读就按标签)
-INVOICE_HEAD = {"channel": "B2", "customs": "F6", "clearance": "F7",
-                "tax": "F8", "vat": "F10", "eori": "F11", "currency": "F14"}
-# 标签各家不同(百易 VAT=F9/EORI=F10,欧克 VAT=F10/EORI=F11),按标签找值格
-INVOICE_LABELS = {"vat": ("VAT号",), "eori": ("EORI", "EORI号")}
+# 发票头部字段全部按「标签→右侧值」读:各家模板坐标不同,不能共用一套固定坐标
+INVOICE_LABELS = {
+    "channel": ("服务", "渠道"),
+    "customs": ("报关方式",),
+    "clearance": ("清关方式", "清关"),
+    "tax": ("交税方式", "税费方式", "税制"),
+    "currency": ("申报币种", "币种"),
+    "vat": ("VAT号", "VAT"),
+    "eori": ("EORI", "EORI号"),
+}
 
 
 def label_value(cells: dict, labels: tuple[str, ...]) -> str:
@@ -151,9 +157,9 @@ def invoice_defaults(provider: str, fba: str) -> dict:
             cells = _sheet_cells(f)
         except Exception:
             continue
-        if str(cells.get("B1") or "").strip() != fba:
-            continue
-        out = {k: cells.get(cell) or "" for k, cell in INVOICE_HEAD.items()}
+        if not any(str(v).strip() == fba for v in cells.values()):
+            continue  # FBA 各家位置不同,扫全表找
+        out = {}
         for k, labels in INVOICE_LABELS.items():
             v = label_value(cells, labels)
             if v:
@@ -247,12 +253,32 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
 
     # 报关行先全查齐,缺一个就停
     from jiansu_logistics.products.models import Customs  # noqa: F401
+    from jiansu_logistics.products.models import Listing
+    sku_cache: dict[str, str] = {}
+
+    def sku_of(p: dict) -> str:
+        raw = (p.get("sku") or "").strip()
+        if raw:
+            return raw
+        msku = (p.get("msku") or "").strip()
+        if not msku:
+            return ""
+        if msku not in sku_cache:
+            hit = Listing.objects.filter(msku=msku, sku__gt="").first()
+            sku_cache[msku] = hit.sku if hit else ""
+        return sku_cache[msku]
+
     customs_by_sku = {}
     missing = []
     for b in boxes:
+        if not (b.get("products") or []):
+            missing.append(f"箱 {b.get('box_id') or '?'} 没有产品明细")
         for p in b.get("products") or []:
-            sku = p.get("sku") or ""
-            if sku and sku not in customs_by_sku:
+            sku = sku_of(p)
+            if not sku:
+                missing.append(f"msku={p.get('msku') or '?'} 缺 SKU 映射(不猜)")
+                continue
+            if sku not in customs_by_sku:
                 row, err = customs_row_for(sku, provider, country)
                 if err:
                     missing.append(err)
@@ -293,9 +319,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             continue
         if v in (None, ""):
             continue
-        if key in ADDR_FIELDS and ws[cell].value in (None, ""):
-            continue  # 模板空着的收件人格不补
-        ws[cell] = v
+        ws[cell] = v  # 收件人模板空位也补(已确认分仓地址为准)
     if "box_count" in h:
         ws[h["box_count"]] = len(boxes)
 
@@ -305,13 +329,16 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     if lay.get("total_across_boxes"):
         for b in boxes:
             for p in b.get("products") or []:
-                sku = p.get("sku") or ""
+                sku = sku_of(p)
                 totals[sku] = totals.get(sku, 0) + int(p.get("quantity") or 0)
     _clear_rows(ws, cols, start, keep=0)
     r = start
     for b in boxes:
         for p in b.get("products") or []:
-            c = customs_by_sku.get(p.get("sku") or "")
+            sku = sku_of(p)
+            c = customs_by_sku.get(sku)
+            if c is None:
+                raise ValueError(f"{sku or p.get('msku') or '?'} 缺报关行,停止生成(不猜)")
             row = dict(base)
             if c:
                 row.update({
@@ -331,7 +358,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             row.update({
                 "box": b.get("box_id") or "",
                 "qty": p.get("quantity"),
-                "qty_total": totals.get(p.get("sku") or "", p.get("quantity")),
+                "qty_total": totals.get(sku, p.get("quantity")),
                 "bw": b.get("weight"), "bl": b.get("length"),
                 "bd": b.get("width"), "bh": b.get("height"),
             })
@@ -352,7 +379,10 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             r += 1
 
     cleared = strip_dispimg(ws)
-    out = Path(out or OUT_DIR / f"{provider}_{fba}.xlsx")
+    safe = re.sub(r'[\\/:*?"<>|\s]+', "", f"{provider}_{fba}")
+    out = Path(out or OUT_DIR / f"{safe}.xlsx")
     out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(out)
+    tmp = out.with_suffix(".tmp")
+    wb.save(tmp)
+    tmp.replace(out)
     return out

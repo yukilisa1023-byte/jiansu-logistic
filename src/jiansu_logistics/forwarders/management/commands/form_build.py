@@ -5,6 +5,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import form_builder
 from jiansu_logistics.forwarders.sites import DEFAULT_SITE
+from jiansu_logistics.lingxing.util import is_accepted
 from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops, track_ops
 
 
@@ -43,7 +44,7 @@ class Command(BaseCommand):
         view, err = placement_ops.placement_options(plan, fba)
         if err:
             raise CommandError(err)
-        accepted = [o for o in view["options"] if o["status"] == "ACCEPTED"]
+        accepted = [o for o in view["options"] if is_accepted(o["status"])]
         if not accepted:
             raise CommandError("分仓还没确认,不能生成表单")
         detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
@@ -57,6 +58,10 @@ class Command(BaseCommand):
             raise CommandError(f"已确认分仓方案里没有 {fba}")
         address = ship.get("address") or {}
         wh = warehouse or ship.get("wh") or ""
+        if not warehouse:
+            self.stdout.write(self.style.WARNING(
+                f"未给 --warehouse,默认用分仓目标仓码 {wh};运达通等地址库要「仓码-邮编」"
+                f"(如 CDG7-60300),报找不到地址库时用 --warehouse 传平台那串"))
         ctry = country or (address.get("countryCode") or "")
         if not ctry:
             raise CommandError("地址里没有国家码,给 --country")
@@ -83,6 +88,10 @@ class Command(BaseCommand):
                 defaults["vat"] = vat
             if eori:
                 defaults["eori"] = eori
+            if provider == "运达通" and (vat or eori) and not (channel or defaults.get("channel")):
+                raise CommandError(
+                    "运达通自税递延:必须 --channel 指定服务名(如 英国卡航-自税递延 /"
+                    " 欧盟卡航-自税递延),不默认包税")
             path = form_builder.build_form(
                 provider, fba, boxes, address, warehouse_code=wh, channel=channel,
                 country=ctry, template=template, out=Path(out) if out else None,

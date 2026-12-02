@@ -31,6 +31,16 @@ class Command(BaseCommand):
         items = [x for x in items if Path(x.get("file", "")).exists()]
         if not items:
             raise CommandError("清单里的 PDF 都不在了,重跑 pipeline_labels")
+        # 只发两类:FBA 箱唛 + 货代货唛;发票/表单/其它文件一律拒发
+        bad = []
+        for x in items:
+            p = Path(x.get("file", "")).resolve()
+            if p.suffix.lower() != ".pdf" or not any(part in ("fw_labels", "labels")
+                                                     for part in p.parts):
+                bad.append(str(p))
+        if bad:
+            raise CommandError("清单含非箱唛/货唛文件,拒发(打包群只发两类 PDF):\n  "
+                               + "\n  ".join(bad[:10]))
 
         body = feishu.build_text(plan, items)
         if to:
@@ -51,9 +61,18 @@ class Command(BaseCommand):
             raise CommandError("缺接收人: 给 --to/--chat-id,或配 FEISHU_RECEIVE_ID")
         try:
             feishu.text(target, body, target_type)
-            for x in items:
-                feishu.file_message(target, Path(x["file"]), target_type)
         except RuntimeError as e:
-            raise CommandError(str(e))
+            raise CommandError(f"文本发送失败,整批未发: {e}")
+        sent, failed = 0, []
+        for x in items:
+            try:
+                feishu.file_message(target, Path(x["file"]), target_type)
+                sent += 1
+            except RuntimeError as e:  # 单个失败不中断,最后汇总
+                failed.append(f"{Path(x['file']).name}: {e}")
+        if failed:
+            raise CommandError(
+                f"已发 {sent}/{len(items)} 个 PDF,失败 {len(failed)} 个:\n  "
+                + "\n  ".join(failed[:10]))
         self.stdout.write(self.style.SUCCESS(
             f"已发飞书: {len(items)} 票货唛 + FBA 清单 → {target_type}:{target}"))

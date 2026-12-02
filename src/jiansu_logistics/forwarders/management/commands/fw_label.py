@@ -13,8 +13,9 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--site", default=DEFAULT_SITE, choices=list(FORWARDERS))
         parser.add_argument("--sn", required=True, help="货代运单号,逗号分隔")
+        parser.add_argument("--plan", default="", help="批次号;给了就按计划子目录存")
 
-    def handle(self, *args, site: str, sn: str, **opts):
+    def handle(self, *args, site: str, sn: str, plan: str, **opts):
         sns = [s.strip() for s in sn.split(",") if s.strip()]
         try:
             ids = []
@@ -23,8 +24,10 @@ class Command(BaseCommand):
                 if not hit:
                     raise CommandError(f"{site} 查不到运单 {s}")
                 ids.append(hit["_id"])
-            path, err = portal.download_labels(
-                site, ids, Path(settings.BASE_DIR) / "data" / "fw_labels" / site)
+            out_dir = Path(settings.BASE_DIR) / "data" / "fw_labels" / site
+            if plan:
+                out_dir = out_dir / plan
+            path, err = portal.download_labels(site, ids, out_dir)
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n先跑: fw_login --site {site}")
         if err:

@@ -84,13 +84,22 @@ def file_message(receive_id: str, path: Path, receive_id_type: str = "chat_id"):
 
 def list_chats(page_size: int = 50) -> list[dict]:
     token = tenant_token()
-    r = requests.get(f"{BASE}/im/v1/chats", params={"page_size": page_size},
-                     headers={"Authorization": f"Bearer {token}"},
-                     timeout=20, proxies={"http": None, "https": None})
-    data = r.json()
-    if data.get("code") != 0:
-        raise RuntimeError(f"飞书查群失败: {data}")
-    return data.get("data", {}).get("items") or []
+    out, page_token = [], ""
+    while True:
+        params = {"page_size": page_size}
+        if page_token:
+            params["page_token"] = page_token
+        r = requests.get(f"{BASE}/im/v1/chats", params=params,
+                         headers={"Authorization": f"Bearer {token}"},
+                         timeout=20, proxies={"http": None, "https": None})
+        data = r.json()
+        if data.get("code") != 0:
+            raise RuntimeError(f"飞书查群失败: {data}")
+        d = data.get("data", {})
+        out.extend(d.get("items") or [])
+        page_token = d.get("page_token") or ""
+        if not d.get("has_more") or not page_token:
+            return out
 
 
 COUNTRY_LABEL = {"DE": "德国", "FR": "法国", "GB": "英国", "IT": "意大利",

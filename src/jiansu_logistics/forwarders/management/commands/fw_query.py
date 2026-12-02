@@ -27,6 +27,8 @@ class Command(BaseCommand):
                         f"{r['服务']} | {r['国家']} {r['邮编']} | {r['箱数']} 箱 | "
                         f"{r['最新轨迹']}")
                     boxes = portal.box_tracking_map(site, r["运单号"])
+                    if boxes is None:
+                        self.stdout.write("   (还没出逐箱追踪码,或箱明细解析失败)")
                     for box, code in (boxes or {}).items():
                         self.stdout.write(f"   {box} <- {code or '(未出单号)'}")
             else:
@@ -39,3 +41,5 @@ class Command(BaseCommand):
                     self.stdout.write(f"   {box} <- {code or '(未出单号)'}")
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+        except RuntimeError as e:
+            raise CommandError(str(e))

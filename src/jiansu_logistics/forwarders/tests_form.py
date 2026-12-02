@@ -83,3 +83,37 @@ class FormBuildTest(TestCase):
         self.assertEqual(ws["F18"].value, "toothbrush")
         self.assertEqual(ws["Q18"].value, 8.99)
         self.assertEqual(ws["S18"].value, 0.3)
+
+
+class FormSkuSafetyTest(FormBuildTest):
+    def _boxes_no_sku(self):
+        b = self._boxes()
+        b[0]["products"] = [{"sku": "", "msku": "UNKNOWN-MSKU", "quantity": 10}]
+        return b
+
+    def test_missing_sku_stops_not_template_sample(self) -> None:
+        self._customs()
+        addr = {"city": "Helmstedt", "postalCode": "38350", "countryCode": "DE"}
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes_no_sku(), addr,
+                                        warehouse_code="BER8", country="DE",
+                                        out=Path(tmp) / "o.xlsx")
+        self.assertIn("缺 SKU 映射", str(ctx.exception))
+
+    def test_msku_falls_back_to_listing(self) -> None:
+        from jiansu_logistics.products.models import Listing
+        self._customs()
+        Listing.objects.create(msku="M-OK", sid=1, sku="CP-CHF-EAR-SL4P")
+        boxes = self._boxes()
+        boxes[0]["products"] = [{"sku": "", "msku": "M-OK", "quantity": 10}]
+        addr = {"city": "Helmstedt", "postalCode": "38350", "countryCode": "DE"}
+        with tempfile.TemporaryDirectory() as tmp:
+            p = form_builder.build_form("欧克", "FBA15MZNTW5N", boxes, addr,
+                                        warehouse_code="BER8", country="DE",
+                                        out=Path(tmp) / "o.xlsx")
+            ws = openpyxl.load_workbook(p)["模板"]
+        self.assertEqual(ws["G18"].value, "耳塞")
+
+    def test_first_card_no_url_column(self) -> None:
+        self.assertNotIn("url", form_builder.LAYOUTS["第一卡航"]["cols"])

@@ -113,18 +113,17 @@ def fba_in_text(text) -> str:
 
 
 def parse_shipments(data: dict) -> list[dict]:
+    """解析运单列表。结构对不上必须抛错(fail-closed):静默返回 [] 会让查重放行。"""
     try:
         table = data["components"]["gridView"]["table"]
     except (KeyError, TypeError):
-        return []
+        raise RuntimeError("运单列表结构无法解析(平台页面可能改版),停止查重/查单,先人工核实")
     out = []
     for r in table.get("dataSource") or []:
         sid = _lines(r.get("shipment_id"))
         loc = _lines(r.get("to_address_country"))
         last = _lines(r.get("last_tracking"))
         fbas = [x for x in sid[1:] if re.fullmatch(r"FBA[0-9A-Z]{9}", x)]
-        if not fbas and len(sid) > 1:
-            fbas = sid[1:2]
         out.append({
             "运单号": r.get("shipment_number") or (sid[0] if sid else ""),
             "FBA货件号": fbas[0] if fbas else "",
@@ -223,7 +222,13 @@ def _raw_post(site: str, path: str, body: bytes, ctype: str) -> dict:
     try:
         raw = _OPENER.open(req, timeout=180).read().decode("utf-8")
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise SessionExpired(f"HTTP {e.code}(会话多半失效,重跑 fw_login --site {site})")
         return {"success": 0, "info": f"HTTP {e.code}"}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        return {"success": 0,
+                "info": f"网络异常({getattr(e, 'reason', e)}),下单状态未知 —— "
+                        f"先 fw_query --site {site} --fba <FBA> 核实是否已生成运单,别直接重跑"}
     try:
         env = json.loads(raw)
     except ValueError:
@@ -242,14 +247,14 @@ def upload_form(site: str, path: str) -> dict:
 
 
 def cancel_shipment(site: str, row_id) -> tuple[bool, str]:
-    env = get(site, "/rest/tms/wos/shipment/cancel?id=%s" % row_id, None)
-    if isinstance(env, dict) and str(env.get("success")) in ("0", "False"):
-        return False, env.get("info") or env.get("msg") or "平台没接受"
+    try:
+        env = get(site, "/rest/tms/wos/shipment/cancel?id=%s" % row_id, None)
+    except RuntimeError as e:  # get() 对 success!=1 已抛错:平台拒绝/接口报错
+        return False, f"平台拒绝取消: {e}"
     return True, (env or {}).get("info", "") if isinstance(env, dict) else ""
 
 
-def order_no_in_file(path: str) -> str:
-    """从货代表单抓客户单号(FBA 形态)当确认闸凭据。"""
+def _file_text(path: str) -> str:
     p = Path(path)
     text = ""
     if p.suffix.lower() == ".xls":
@@ -266,7 +271,17 @@ def order_no_in_file(path: str) -> str:
         wb = openpyxl.load_workbook(p, data_only=True)
         ws = wb[wb.sheetnames[0]]
         text = " ".join(str(c.value) for row in ws.iter_rows(max_row=30) for c in row)
-    return fba_in_text(text)
+    return text
+
+
+def order_no_in_file(path: str) -> str:
+    """从货代表单抓客户单号(FBA 形态)当确认闸凭据。"""
+    return fba_in_text(_file_text(path))
+
+
+def fbas_in_file(path: str) -> list[str]:
+    """文件里出现的全部 FBA 货件号(查重要覆盖所有,不只第一个)。"""
+    return sorted(set(re.findall(r"FBA[0-9A-Z]{9}", _file_text(path).upper())))
 
 
 def download_labels(site: str, ids: list[str], out_dir: Path,

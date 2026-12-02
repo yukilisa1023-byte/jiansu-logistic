@@ -2,7 +2,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from . import feishu, form_builder, portal, template_scan
 from .sites import site_for_provider
@@ -59,9 +59,9 @@ class PortalParseTest(SimpleTestCase):
         wb = openpyxl.Workbook()
         ws = wb.active
         ws["B1"] = "FBA15TEST001"
-        ws["B2"] = "英国空派-普货5日提递延"
-        ws["F10"] = "GB313181148"
-        ws["F11"] = "GB313181148000"
+        ws["A2"], ws["B2"] = "服务（渠道）*", "英国空派-普货5日提递延"
+        ws["A10"], ws["B10"] = "VAT号", "GB313181148"
+        ws["A11"], ws["B11"] = "EORI号", "GB313181148000"
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp) / "欧克"
             d.mkdir()
@@ -128,3 +128,14 @@ class UploadFormTest(SimpleTestCase):
         self.assertTrue(payload["file"].startswith(
             "data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,"))
         self.assertEqual(base64.b64decode(payload["file"].split(",", 1)[1]), b"PK\x03\x04fake")
+
+
+class ParseFailClosedTest(TestCase):
+    def test_broken_structure_raises(self) -> None:
+        from . import portal
+        with self.assertRaises(RuntimeError):
+            portal.parse_shipments({})
+        rows = portal.parse_shipments({"components": {"gridView": {"table": {
+            "dataSource": [{"shipment_number": "YDT1", "shipment_id": "<br>YDT1<br>XB-1",
+                            "to_address_country": "", "last_tracking": ""}]}}}})
+        self.assertEqual(rows[0]["FBA货件号"], "")  # 非 FBA 不当 FBA 兜底

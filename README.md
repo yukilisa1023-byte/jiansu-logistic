@@ -350,6 +350,8 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 会话/账密沿用 `D:\Claude\meayll-kol`(`YDT_HOME` 可改);登录用装了 playwright 的全局 Python。货代域名强制直连,不走 SOCKS。
 
+货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);上传网络异常返回「状态未知,先 fw_query 核实」;平台拒绝取消返回原因不抛裸异常;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
+
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
