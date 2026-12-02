@@ -23,6 +23,7 @@ class Command(BaseCommand):
             total += rep["written"]
             self.stdout.write(
                 f"{f}: 解析={rep['parser']} 渠道={rep['channels']} "
-                f"Quote行={rep['written']} 源行={rep['rows']} 跳过={rep['skipped']}")
+                f"Quote行={rep['written']} 源行={rep['rows']} 跳过={rep['skipped']} "
+                f"非欧忽略={rep.get('non_europe', 0)}")
         self.stdout.write(self.style.SUCCESS(
             f"共写入 {total} 条报价(源行>解析行说明有漏读,见上)"))

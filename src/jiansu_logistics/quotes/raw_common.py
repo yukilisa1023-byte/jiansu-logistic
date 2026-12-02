@@ -16,6 +16,7 @@ COUNTRY_TOKENS = {
     "斯洛伐克": "SK", "斯洛文尼亚": "SI", "立陶宛": "LT", "爱沙尼亚": "EE",
     "拉脱维亚": "LV", "卢森堡": "LU", "克罗地亚": "HR", "美国": "US",
     "日本": "JP", "加拿大": "CA", "澳大利亚": "AU", "墨西哥": "MX",
+    "瑞士": "CH", "挪威": "NO", "马耳他": "MT", "塞浦路斯": "CY",
 }
 # 城市 / 区域 / 仓群 → 国家
 CITY_TOKENS = {
@@ -29,6 +30,18 @@ CITY_TOKENS = {
     "马德里": "ES", "巴塞罗那": "ES", "瓦伦西亚": "ES",
     "米兰": "IT", "罗马": "IT",
 }
+# 业务只做欧洲(EU + 英国/瑞士/挪威;美/加/日/澳/墨一律不要)
+EUROPE_CODES = frozenset({
+    "DE", "FR", "GB", "ES", "IT", "PL", "NL", "BE", "AT", "DK", "SE", "FI",
+    "IE", "PT", "GR", "HU", "RO", "BG", "SK", "SI", "LT", "EE", "LV", "LU",
+    "HR", "CZ", "CH", "NO", "MT", "CY",
+})
+
+
+def is_europe(code: str) -> bool:
+    return (code or "").upper() in EUROPE_CODES
+
+
 MODE_WORDS = (("空运", "air"), ("空派", "air"), ("海运", "sea"), ("海派", "sea"),
               ("铁路", "rail"), ("快铁", "rail"), ("陆运", "rail"),
               ("卡航", "truck"), ("卡车", "truck"), ("快递", "express"))

@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.db.models import Q
 
 from .models import Quote
+from .raw_common import EUROPE_CODES
 
 GAP = 2
 CROSS_SPAN = 8
@@ -115,7 +116,8 @@ def tier_rows(country: str, product: str) -> list[dict]:
     无时效的渠道保留,time 标「未知时效」,不再整行丢弃。
     """
     grouped: dict[tuple, dict] = {}
-    qs = Quote.objects.filter(country=country.upper(), price__isnull=False)         .select_related("carrier")
+    qs = Quote.objects.filter(country=country.upper(), price__isnull=False,
+                              country__in=EUROPE_CODES).select_related("carrier")
     qs = qs.filter(product="") if product in ("", "通用") else qs.filter(product=product)
     for q in qs:
         key = (q.carrier.name, q.channel, q.channel_original, q.mode)
@@ -155,6 +157,7 @@ def candidates(country: str, weight: float, mode: str = "",
     w = Decimal(str(weight))
     qs = Quote.objects.filter(
         country=(country or "").upper(), price__isnull=False, weight_min__lte=w,
+        country__in=EUROPE_CODES,
     ).filter(Q(weight_max__isnull=True) | Q(weight_max__gte=w))
     if mode:
         qs = qs.filter(mode=mode)

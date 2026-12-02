@@ -468,3 +468,33 @@ class NextslsParserTest(TestCase):
         self.assertTrue(rows)
         self.assertEqual({r["country"] for r in rows}, {"DE", "FR"})
         self.assertTrue(any("包税" in r["channel"] for r in rows))
+
+
+class EuropeOnlyTest(TestCase):
+    def _us_book(self):
+        import openpyxl, tempfile
+        from pathlib import Path
+        wb = openpyxl.Workbook(); ws = wb.active; ws.title = "01测试 — 美国 经济性排名"
+        ws.append(["物流商", "渠道路径（领星命名）", "时效", "20KG元/KG"])
+        ws.append(["某货代", "美国空派", "8-10天", 50])
+        p = Path(tempfile.mkdtemp()) / "美国测试.xlsx"
+        wb.save(p)
+        return p
+
+    def test_non_europe_import_rejected(self):
+        from jiansu_logistics.quotes.importers import import_workbook
+        with self.assertRaises(ValueError):
+            import_workbook(self._us_book(), "US")
+
+    def test_prune_command(self):
+        from django.core.management import call_command
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c = Carrier.objects.create(name="某货代")
+        src = QuoteSource.objects.create(kind="excel", ref="p")
+        for cty in ("DE", "US", "JP"):
+            Quote.objects.create(carrier=c, source=src, channel="X", channel_original="X",
+                                 country=cty, price=10, weight_min=20, weight_max=100)
+        call_command("quotes_prune_non_europe", "--write", "--confirm", "2",
+                     stdout=type("W", (), {"write": lambda *a: None})())
+        self.assertEqual(sorted(Quote.objects.values_list("country", flat=True)), ["DE"])

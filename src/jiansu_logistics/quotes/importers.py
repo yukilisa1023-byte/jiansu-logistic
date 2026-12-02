@@ -16,6 +16,7 @@ from jiansu_logistics.carriers.models import Carrier
 from jiansu_logistics.products.extraction import country_from_name
 
 from .models import Quote, QuoteSource
+from .raw_common import is_europe
 
 MODE_WORDS = (("空运", "air"), ("海运", "sea"), ("铁路", "rail"),
               ("卡航", "truck"), ("快递", "express"))
@@ -244,8 +245,11 @@ def import_workbook(path: Path, country: str = "", kind: str = "excel",
         rows = parse_raw_quote(path)
         parser = "货代源表"
         stats = {"sheets": 0, "rows": len(rows), "skipped": 0}
+    dropped = [r for r in rows if not is_europe(r.get("country"))]
+    rows = [r for r in rows if is_europe(r.get("country"))]
+    stats["non_europe"] = len(dropped)
     if not rows:
-        raise ValueError(f"没解析到报价行: {path}")
+        raise ValueError(f"没解析到欧洲报价行(非欧国家已忽略): {path}")
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     src, _ = QuoteSource.objects.update_or_create(
         ref=ref or str(path.resolve()),
