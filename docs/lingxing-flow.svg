@@ -4994,13 +4994,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <path data-edge-from="sta" data-edge-to="pack" data-edge-key="2" data-composition-points="300,217;300,166;300,166;300,145" d="M 300 217 L 300 166 L 300 166 L 300 145" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="pack" data-edge-to="place" data-edge-key="3" data-composition-points="346,119;384,119" d="M 346 119 L 384 119" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="place" data-edge-to="forms" data-edge-key="4" data-composition-points="430,145;430,243;454,243" d="M 430 145 L 430 243 L 454 243" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="forms" data-edge-to="order" data-edge-key="5" data-composition-points="500,217;500,119;579,119" d="M 500 217 L 500 119 L 579 119" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="forms" data-edge-to="order" data-edge-label="核对发票后" data-edge-key="5" data-composition-points="500,217;500,119;579,119" d="M 500 217 L 500 119 L 579 119" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="sta" data-edge-to="lx" data-edge-label="API" data-edge-key="6" data-composition-points="300,269;300,290;300,290;300,341" d="M 300 269 L 300 290 L 300 290 L 300 341" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="order" data-edge-to="fw" data-edge-label="下单" data-edge-key="7" data-composition-points="671,119;692,119;692,367;671,367" d="M 671 119 L 692 119 L 692 367 L 671 367" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="forms" data-edge-to="fs" data-edge-key="8" data-composition-points="500,269;500,290;500,290;500,341" d="M 500 269 L 500 290 L 500 290 L 500 341" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="sync" data-edge-to="db" data-edge-key="9" data-composition-points="88,269;88,352;88,352;88,465" d="M 88 269 L 88 352 L 88 352 L 88 465" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
-        <path data-edge-from="place" data-edge-to="block" data-edge-label="异常停" data-edge-key="10" data-composition-points="430,145;430,352;430,352;430,581" d="M 430 145 L 430 352 L 430 352 L 430 581" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
-        <path data-edge-from="order" data-edge-to="flow2" data-edge-key="11" data-composition-points="625,145;625,166;625,166;625,217" d="M 625 145 L 625 166 L 625 166 L 625 217" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+        <path data-edge-from="order" data-edge-to="fw" data-edge-key="7" data-composition-points="671,119;692,119;692,367;671,367" d="M 671 119 L 692 119 L 692 367 L 671 367" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="sync" data-edge-to="db" data-edge-key="8" data-composition-points="88,269;88,352;88,352;88,465" d="M 88 269 L 88 352 L 88 352 L 88 465" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="place" data-edge-to="block" data-edge-label="异常停" data-edge-key="9" data-composition-points="430,145;430,352;430,352;430,581" d="M 430 145 L 430 352 L 430 352 L 430 581" class="a-security" stroke-width="1.4" marker-end="url(#arrowhead-security)"/>
+        <path data-edge-from="order" data-edge-to="flow2" data-edge-label="次日" data-edge-key="10" data-composition-points="625,145;625,166;625,166;625,217" d="M 625 145 L 625 166 L 625 166 L 625 217" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
 
         <!-- Nodes -->
         <g id="node-preview" data-node-id="preview" data-node-label="⓪物流预览" tabindex="0" role="button" aria-label="聚焦⓪物流预览，预览→建计划, 人工（运营/采购）" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="预览→建计划" data-node-context="人工（运营/采购）">
@@ -5067,19 +5066,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="430" y="131" class="t-muted" font-size="8" text-anchor="middle">placement 页</text>
         </g>
 
-        <g id="node-forms" data-node-id="forms" data-node-label="④箱唛表单" tabindex="0" role="button" aria-label="聚焦④箱唛表单，labels·form_build, 工具命令" aria-pressed="false" data-node-kind="backend" data-node-sublabel="labels·form_build" data-node-context="工具命令">
-          <title>④箱唛表单 · labels·form_build · 工具命令</title>
+        <g id="node-forms" data-node-id="forms" data-node-label="④箱唛+发票" tabindex="0" role="button" aria-label="聚焦④箱唛+发票，labels·form_build, 工具命令" aria-pressed="false" data-node-kind="backend" data-node-sublabel="labels·form_build" data-node-context="工具命令">
+          <title>④箱唛+发票 · labels·form_build · 工具命令</title>
           <rect x="454" y="217" width="92" height="52" rx="6" class="c-mask"/>
           <rect x="454" y="217" width="92" height="52" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(460 223) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="500" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">④箱唛表单</text>
+          <text data-node-label="" data-detail-anchor="" x="500" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">④箱唛+发票</text>
           <text data-detail="context" x="500" y="255" class="t-muted" font-size="8" text-anchor="middle">labels·form_build</text>
         </g>
 
-        <g id="node-order" data-node-id="order" data-node-label="⑦货代下单" tabindex="0" role="button" aria-label="聚焦⑦货代下单，核对后 fw_import, 人工（运营/采购）" aria-pressed="false" data-node-kind="external" data-node-sublabel="核对后 fw_import" data-node-context="人工（运营/采购）">
-          <title>⑦货代下单 · 核对后 fw_import · 人工（运营/采购）</title>
+        <g id="node-order" data-node-id="order" data-node-label="⑦货代下单" tabindex="0" role="button" aria-label="聚焦⑦货代下单，核对发票后 fw_import, 人工（运营/采购）" aria-pressed="false" data-node-kind="external" data-node-sublabel="核对发票后 fw_import" data-node-context="人工（运营/采购）">
+          <title>⑦货代下单 · 核对发票后 fw_import · 人工（运营/采购）</title>
           <rect x="579" y="93" width="92" height="52" rx="6" class="c-mask"/>
           <rect x="579" y="93" width="92" height="52" rx="6" class="c-external" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(585 99) scale(0.6875)">
@@ -5087,7 +5086,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="625" y="114" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">⑦货代下单</text>
-          <text data-detail="context" x="625" y="131" class="t-muted" font-size="8" text-anchor="middle">核对后 fw_import</text>
+          <text data-detail="context" x="625" y="131" class="t-muted" font-size="7" text-anchor="middle">核对发票后 fw_import</text>
         </g>
 
         <g id="node-lx" data-node-id="lx" data-node-label="领星接口" tabindex="0" role="button" aria-label="聚焦领星接口，SOCKS 隧道, 外部平台" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="SOCKS 隧道" data-node-context="外部平台">
@@ -5110,17 +5109,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="625" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">货代平台×5</text>
           <text data-detail="context" x="625" y="379" class="t-muted" font-size="8" text-anchor="middle">Playwright 会话</text>
-        </g>
-
-        <g id="node-fs" data-node-id="fs" data-node-label="飞书打包群" tabindex="0" role="button" aria-label="聚焦飞书打包群，箱唛+货唛 PDF, 外部平台" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="箱唛+货唛 PDF" data-node-context="外部平台">
-          <title>飞书打包群 · 箱唛+货唛 PDF · 外部平台</title>
-          <rect x="454" y="341" width="92" height="52" rx="6" class="c-mask"/>
-          <rect x="454" y="341" width="92" height="52" rx="6" class="c-cloud" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(460 347) scale(0.6875)">
-            <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="500" y="362" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">飞书打包群</text>
-          <text data-detail="context" x="500" y="379" class="t-muted" font-size="8" text-anchor="middle">箱唛+货唛 PDF</text>
         </g>
 
         <g id="node-db" data-node-id="db" data-node-label="SQLite+data" tabindex="0" role="button" aria-label="聚焦SQLite+data，缓存/唯一副本, 本地数据" aria-pressed="false" data-node-kind="database" data-node-sublabel="缓存/唯一副本" data-node-context="本地数据">
@@ -5148,15 +5136,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="430" y="637" class="t-security" font-size="7" text-anchor="middle">护栏</text>
         </g>
 
-        <g id="node-flow2" data-node-id="flow2" data-node-label="⑤追踪→⑩发货" tabindex="0" role="button" aria-label="聚焦⑤追踪→⑩发货，track·sp·send, 工具命令" aria-pressed="false" data-node-kind="backend" data-node-sublabel="track·sp·send" data-node-context="工具命令">
-          <title>⑤追踪→⑩发货 · track·sp·send · 工具命令</title>
+        <g id="node-flow2" data-node-id="flow2" data-node-label="⑤追踪→发货" tabindex="0" role="button" aria-label="聚焦⑤追踪→发货，labels·sp·send, 工具命令" aria-pressed="false" data-node-kind="backend" data-node-sublabel="labels·sp·send" data-node-context="工具命令">
+          <title>⑤追踪→发货 · labels·sp·send · 工具命令</title>
           <rect x="579" y="217" width="92" height="52" rx="6" class="c-mask"/>
           <rect x="579" y="217" width="92" height="52" rx="6" class="c-backend" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(585 223) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="625" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">⑤追踪→⑩发货</text>
-          <text data-detail="context" x="625" y="255" class="t-muted" font-size="8" text-anchor="middle">track·sp·send</text>
+          <text data-node-label="" data-detail-anchor="" x="625" y="238" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">⑤追踪→发货</text>
+          <text data-detail="context" x="625" y="255" class="t-muted" font-size="8" text-anchor="middle">labels·sp·send</text>
         </g>
 
         <!-- Edge labels -->
@@ -5165,22 +5153,24 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 
-
+        <g data-detail="context" data-edge-from="forms" data-edge-to="order" data-edge-label="核对发票后" data-edge-key="5">
+          <rect x="471" y="158" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="500" y="168" class="t-backend" font-size="8" text-anchor="middle">核对发票后</text>
+        </g>
         <g data-detail="context" data-edge-from="sta" data-edge-to="lx" data-edge-label="API" data-edge-key="6">
           <rect x="285" y="270" width="30" height="14" rx="3" class="c-mask"/>
           <text x="300" y="280" class="t-database" font-size="8" text-anchor="middle">API</text>
         </g>
-        <g data-detail="context" data-edge-from="order" data-edge-to="fw" data-edge-label="下单" data-edge-key="7">
-          <rect x="677" y="223" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="692" y="233" class="t-database" font-size="8" text-anchor="middle">下单</text>
-        </g>
 
 
-        <g data-detail="context" data-edge-from="place" data-edge-to="block" data-edge-label="异常停" data-edge-key="10">
+        <g data-detail="context" data-edge-from="place" data-edge-to="block" data-edge-label="异常停" data-edge-key="9">
           <rect x="410.6" y="332" width="38.8" height="14" rx="3" class="c-mask"/>
           <text x="430" y="342" class="t-security" font-size="8" text-anchor="middle">异常停</text>
         </g>
-
+        <g data-detail="context" data-edge-from="order" data-edge-to="flow2" data-edge-label="次日" data-edge-key="10">
+          <rect x="610" y="146" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="625" y="156" class="t-backend" font-size="8" text-anchor="middle">次日</text>
+        </g>
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">

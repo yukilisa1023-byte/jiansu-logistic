@@ -103,3 +103,5 @@ class Command(BaseCommand):
             }], ensure_ascii=False, indent=2), encoding="utf-8")
             self.stdout.write(self.style.SUCCESS(f"FBA 箱唛: {fba_label_path}"))
         self.stdout.write(f"完成 {done}/{len(fbas)} 票")
+        self.stdout.write(f"下一步: 发打包群 → feishu_send_labels --plan {plan};"
+                          f"次日追踪 → pipeline_track --plan {plan}")

@@ -51,3 +51,5 @@ class Command(BaseCommand):
         if not ok:
             raise CommandError("下单失败(平台未接受)")
         self.stdout.write(self.style.SUCCESS(f"已下单: {order_no}。要撤: fw_cancel --site {site} --sn <运单号>"))
+        self.stdout.write("下一步: 下载货唛并发打包群 → pipeline_labels --plan <批次号> "
+                          "→ feishu_send_labels --plan <批次号>;次日追踪 pipeline_track --plan <批次号>")

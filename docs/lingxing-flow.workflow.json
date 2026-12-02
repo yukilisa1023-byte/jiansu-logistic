@@ -86,7 +86,7 @@
       "lane": "tool",
       "col": 4,
       "type": "backend",
-      "label": "④箱唛表单",
+      "label": "④箱唛+发票",
       "sublabel": "labels·form_build"
     },
     {
@@ -95,7 +95,7 @@
       "col": 5,
       "type": "external",
       "label": "⑦货代下单",
-      "sublabel": "核对后 fw_import"
+      "sublabel": "核对发票后 fw_import"
     },
     {
       "id": "lx",
@@ -112,14 +112,6 @@
       "type": "cloud",
       "label": "货代平台×5",
       "sublabel": "Playwright 会话"
-    },
-    {
-      "id": "fs",
-      "lane": "ext",
-      "col": 4,
-      "type": "cloud",
-      "label": "飞书打包群",
-      "sublabel": "箱唛+货唛 PDF"
     },
     {
       "id": "db",
@@ -143,8 +135,8 @@
       "lane": "tool",
       "col": 5,
       "type": "backend",
-      "label": "⑤追踪→⑩发货",
-      "sublabel": "track·sp·send"
+      "label": "⑤追踪→发货",
+      "sublabel": "labels·sp·send"
     }
   ],
   "edges": [
@@ -178,7 +170,8 @@
     {
       "from": "forms",
       "to": "order",
-      "variant": "emphasis"
+      "variant": "emphasis",
+      "label": "核对发票后"
     },
     {
       "from": "sta",
@@ -195,16 +188,7 @@
       "variant": "dashed",
       "route": "outside-right",
       "fromSide": "right",
-      "toSide": "right",
-      "label": "下单"
-    },
-    {
-      "from": "forms",
-      "to": "fs",
-      "variant": "dashed",
-      "route": "drop",
-      "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "right"
     },
     {
       "from": "sync",
@@ -229,7 +213,8 @@
       "variant": "emphasis",
       "route": "drop",
       "fromSide": "bottom",
-      "toSide": "top"
+      "toSide": "top",
+      "label": "次日"
     }
   ],
   "cards": [

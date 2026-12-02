@@ -579,7 +579,10 @@ class LogisticsPreviewInteractiveTest(TestCase):
         self.assertIn("1000.00", text)
 
     def test_missing_args_non_interactive_errors(self):
+        import io as _io
+        from unittest.mock import patch
         from django.core.management import call_command
         from django.core.management.base import CommandError
-        with self.assertRaises(CommandError):
-            call_command("logistics_preview")
+        with patch("sys.stdin", _io.StringIO()):  # 强制非 TTY,避免交互挂起
+            with self.assertRaises(CommandError):
+                call_command("logistics_preview")
