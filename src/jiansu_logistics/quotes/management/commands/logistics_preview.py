@@ -14,6 +14,8 @@ from django.core.management.base import BaseCommand, CommandError
 from jiansu_logistics.carriers.models import Carrier
 from jiansu_logistics.carriers.services import name_variants, trust_score
 from jiansu_logistics.lingxing.models import Shipment
+from jiansu_logistics.lingxing.warehouses import (find_country_of_warehouse,
+                                                  warehouses_by_country)
 from jiansu_logistics.quotes.analysis import candidates, tax_of
 from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS, EUROPE_CODES
 
@@ -47,6 +49,8 @@ class Command(BaseCommand):
         parser.add_argument("--mode", default="", choices=["", *MODES],
                             help="运输方式偏好;不填=全方式比较")
         parser.add_argument("--product", default="", help="品类/产品关键词")
+        parser.add_argument("--warehouse", default="",
+                            help="目标仓库(可多选,逗号分隔,如 DTM2,BER8);空=不限")
         parser.add_argument("--tax", default="", help="税制偏好: 包税 / 自税递延")
         parser.add_argument("--top", type=int, default=5, help="展示前 N 个渠道")
         parser.add_argument("--interactive", action="store_true",
@@ -147,6 +151,92 @@ class Command(BaseCommand):
                             default=str(default + 1))
             return int(raw) - 1 if raw.isdigit() else default
 
+    def _multi(self, prompt: str, options: list[str], default: list[int] | None = None) -> list[int]:
+        """终端多选:空格勾选/取消,↑↓移动,回车确认,a 全选,Esc 清空。非交互退化为逗号序号。"""
+        import sys
+        esc = chr(27)
+        chosen = set(default or [])
+        if not sys.stdin.isatty():
+            listing = "  ".join(f"{i + 1}){lbl}" for i, lbl in enumerate(options))
+            raw = self._ask(f"{prompt}(可多选,逗号分隔;空=不限)({listing})", default="")
+            if not raw:
+                return []
+            picked = []
+            for tok in raw.replace("，", ",").split(","):
+                tok = tok.strip()
+                if not tok:
+                    continue
+                if tok.isdigit() and 1 <= int(tok) <= len(options):
+                    picked.append(int(tok) - 1)
+                else:
+                    up = tok.upper()
+                    for i, lbl in enumerate(options):
+                        if up == lbl.upper():
+                            picked.append(i)
+            return sorted(set(picked))
+        try:
+            import ctypes
+            import msvcrt
+            handle = ctypes.windll.kernel32.GetStdHandle(-11)
+            mode = ctypes.c_uint()
+            ctypes.windll.kernel32.GetConsoleMode(handle, ctypes.byref(mode))
+            ctypes.windll.kernel32.SetConsoleMode(handle, mode.value | 0x0004)
+
+            def draw(cur: int, first: bool) -> None:
+                if not first:
+                    print(f"{esc}[{len(options)}A", end="")
+                for i, lbl in enumerate(options):
+                    box = "x" if i in chosen else " "
+                    if i == cur:
+                        print(f"{esc}[K{esc}[7m> [{box}] {lbl}{esc}[0m")
+                    else:
+                        print(f"{esc}[K  [{box}] {lbl}")
+
+            self.stdout.write(prompt + "(空格勾选,↑/↓移动,回车确认,a 全选,Esc 清空)")
+            draw(0, True)
+            cur = 0
+            up, down = chr(0), chr(224)
+            enter = (chr(13), chr(10))
+            while True:
+                ch = msvcrt.getwch()
+                if ch in (up, down):
+                    k = msvcrt.getwch()
+                    if k == "H":
+                        cur = (cur - 1) % len(options)
+                    elif k == "P":
+                        cur = (cur + 1) % len(options)
+                    else:
+                        continue
+                    draw(cur, False)
+                elif ch == " ":
+                    if cur in chosen:
+                        chosen.discard(cur)
+                    else:
+                        chosen.add(cur)
+                    draw(cur, False)
+                elif ch in enter:
+                    return sorted(chosen)
+                elif ch == esc:
+                    return []
+                elif ch in "aA":
+                    chosen = set(range(len(options)))
+                    draw(cur, False)
+                elif ch in "jk":
+                    cur = (cur - 1) % len(options) if ch == "k" else (cur + 1) % len(options)
+                    draw(cur, False)
+        except Exception:
+            listing = "  ".join(f"{i + 1}){lbl}" for i, lbl in enumerate(options))
+            raw = self._ask(f"{prompt}(可多选,逗号分隔;空=不限)({listing})", default="")
+            return []
+
+    def _ask_warehouses(self, country: str) -> list[str]:
+        codes = warehouses_by_country().get(country, [])
+        if not codes:
+            raw = self._ask("目标仓库(该国家暂无仓库库,可手输代码,空=不限)")
+            return [raw.upper()] if raw else []
+        idx = self._multi(f"目标仓库 {country}", codes)
+        return [codes[i] for i in idx]
+
     def _ask_mode(self) -> str:
         idx = self._select("运输方式", [lbl for _, lbl in MODE_MENU], default=0)
         return MODE_MENU[idx][0]
@@ -160,6 +250,8 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             "\n== 物流预览(第0步)== 按提示填写;回车用方括号默认值"))
         args["country"] = args.get("country") or self._ask_country()
+        if not args.get("warehouse"):
+            args["warehouse"] = ",".join(self._ask_warehouses(args["country"]))
         args["product"] = args.get("product") or self._ask("货物/品类关键词(可空)")
         if not args.get("weight"):
             args["weight"] = self._ask(
@@ -179,13 +271,29 @@ class Command(BaseCommand):
 
     # ---------------- 推荐 ----------------
     def _run(self, country: str, weight: float, days: int, mode: str,
-             product: str, tax: str, top: int = 5, **_) -> list[dict]:
+             product: str, tax: str, top: int = 5, warehouse: str = "", **_) -> list[dict]:
         ctry = country.upper()
         if ctry not in EUROPE_CODES:
             raise CommandError(f"{ctry} 不在欧洲业务范围(只做欧洲)")
         if weight <= 0:
             raise CommandError("--weight 必须大于 0")
+        whs = [w.strip().upper() for w in (warehouse or "").replace("，", ",").split(",")
+               if w.strip()]
+        for w in whs:
+            owner = find_country_of_warehouse(w)
+            if owner and owner != ctry:
+                self.stdout.write(self.style.WARNING(
+                    f"  目标仓 {w} 属于 {owner},与所选国家 {ctry} 不一致(仍按输入继续)"))
         rows = candidates(ctry, weight, mode=mode, product=product, top=500)
+        wh_note = ""
+        if whs:
+            hit = [q for q in rows
+                   if any(w in str(q.destination or "").upper() for w in whs)]
+            if hit:
+                rows = hit
+                wh_note = "(已按目标仓过滤报价行)"
+            else:
+                wh_note = "(报价表无目标仓明细,按该国家通用价)"
         if not rows:
             raise CommandError(f"{ctry} {weight:g}KG 没有匹配报价;先导入报价表或换国家/方式")
         need_tax = "递延" in tax or "自税" in tax
@@ -235,7 +343,8 @@ class Command(BaseCommand):
         picked.sort(key=lambda x: (x["freight"], x["score"] * -1))
         self.stdout.write(self.style.SUCCESS(
             f"\n{ctry} {weight:g}KG 时效≤{days or '不限'}天 税制={tax or '不限'} "
-            f"方式={MODES.get(mode, '全部')} 品类={product or '全部'}"))
+            f"方式={MODES.get(mode, '全部')} 品类={product or '全部'} "
+            f"目标仓={','.join(whs) or '不限'}{wh_note}"))
         self.stdout.write(f"{'#':<3}{'物流商':<10}{'渠道':<34}{'方式':<5}{'税制':<10}"
                           f"{'时效':<10}{'元/KG':>8}{'预估运费':>10}{'信用':>5}")
         for i, r in enumerate(picked[:max(1, top)], 1):
@@ -246,26 +355,29 @@ class Command(BaseCommand):
         best = picked[0]
         self.stdout.write(self.style.SUCCESS(
             f"建议:{best['carrier']} · {best['channel']}({best['tax']},{best['transit']}),"
-            f"约 {float(best['freight']):.2f} 元/{weight:g}KG;下单前再核报关行与最新报价。"))
+            f"约 {float(best['freight']):.2f} 元/{weight:g}KG"
+            f"{';目标仓 ' + ','.join(whs) if whs else ''};下单前再核报关行与最新报价。"))
         self.stdout.write("提示:价格不含偏远/超材积/单票最低计费;实际以下单当日报价为准。")
         return picked
 
     def handle(self, *args, country: str, weight: float, days: int, mode: str,
-               product: str, tax: str, top: int, interactive: bool, **opts):
+               product: str, tax: str, top: int, warehouse: str,
+               interactive: bool, **opts):
         if interactive or not (country and weight):
             import sys
             if not interactive and not sys.stdin.isatty():
                 raise CommandError("非交互环境请给全参数: --country --weight [--days …]")
             args = {"country": country, "weight": weight, "days": days,
-                    "mode": mode, "product": product, "tax": tax, "top": top}
+                    "mode": mode, "product": product, "tax": tax,
+                    "warehouse": warehouse, "top": top}
             while True:
                 try:
                     if not self._interactive(args):
                         break
                     args = {"country": "", "weight": 0, "days": 0, "mode": "",
-                            "product": "", "tax": "", "top": top}
+                            "product": "", "tax": "", "warehouse": "", "top": top}
                 except CommandError as e:
                     self.stdout.write(self.style.ERROR(f"  {e}"))
         else:
             self._run(country=country, weight=weight, days=days, mode=mode,
-                      product=product, tax=tax, top=top)
+                      product=product, tax=tax, warehouse=warehouse, top=top)

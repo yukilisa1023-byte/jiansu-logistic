@@ -525,6 +525,28 @@ class LogisticsPreviewTest(TestCase):
         self.assertNotIn("慢线货代 ·", text)
         self.assertIn("400.00", text)
 
+    def test_warehouse_filter(self):
+        from django.core.management import call_command
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c = Carrier.objects.create(name="法线货代")
+        src = QuoteSource.objects.create(kind="excel", ref="pf")
+        Quote.objects.create(carrier=c, source=src, channel="法线包税CDG7",
+                             channel_original="法线包税CDG7", country="FR", product="",
+                             destination="CDG7", price=18, weight_min=20,
+                             weight_max=99, transit_min=10, transit_max=12, mode="truck")
+        Quote.objects.create(carrier=c, source=src, channel="法线包税XOR1",
+                             channel_original="法线包税XOR1", country="FR", product="",
+                             destination="XOR1", price=10, weight_min=20,
+                             weight_max=99, transit_min=10, transit_max=12, mode="truck")
+        out = []
+        call_command("logistics_preview", "--country", "FR", "--weight", "20",
+                     "--warehouse", "CDG7", stdout=type("W", (), {"write": out.append})())
+        text = "".join(out)
+        self.assertIn("目标仓=CDG7", text)
+        self.assertIn("18.00", text)
+        self.assertNotIn("10.00", text)
+
     def test_cheapest_without_days(self):
         from django.core.management import call_command
         out = []
@@ -547,7 +569,7 @@ class LogisticsPreviewInteractiveTest(TestCase):
     def test_interactive_prompts_and_recommends(self):
         from unittest.mock import patch
         from django.core.management import call_command
-        inputs = iter(["DE", "耳塞", "50", "3", "30", "1", "n"])
+        inputs = iter(["DE", "", "耳塞", "50", "3", "30", "1", "n"])
         out = []
         with patch("builtins.input", side_effect=lambda *_: next(inputs)):
             call_command("logistics_preview", "--interactive",

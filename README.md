@@ -267,11 +267,11 @@ uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
 
 ```bash
 uv run python manage.py logistics_preview          # 交互式:按提示逐项填(推荐运营用)
-uv run python manage.py logistics_preview --country DE --weight 50 --days 30   # 参数式(脚本)
+uv run python manage.py logistics_preview --country DE --weight 50 --days 30 --warehouse DTM2,BER8   # 参数式(仓库可多选)
 uv run python manage.py logistics_preview --country GB --weight 20 --days 15 --mode air --product 耳塞 --tax 包税
 ```
 
-交互式输入流程:国家 → 货物/品类(可空) → 总重 kg → **运输方式(↑/↓ 下拉选择,方向键+回车;数字直选也可)** → 时效要求天数(可空) → **税制(↑/↓ 下拉:不限/包税/自税递延)**;出建议后问「再查一票?」。非交互环境(管道/脚本)自动退化为数字输入,缺参会直接报错。
+交互式输入流程:国家 → **目标仓库(按国家联动,多选:空格勾选/a全选/回车确认;空=不限)** → 货物/品类(可空) → 总重 kg → **运输方式(↑/↓ 下拉选择,方向键+回车;数字直选也可)** → 时效要求天数(可空) → **税制(↑/↓ 下拉:不限/包税/自税递延)**;出建议后问「再查一票?」。仓库给了会优先按报价行 destination 过滤(报价表无分仓明细时用通用价并提示)。非交互环境(管道/脚本)自动退化为数字/逗号序号输入,缺参会直接报错。
 
 - 渠道按「该重量预估运费」低到高；同渠道多产品行自动去重取最低价
 - `--days` 给了就**只算时效已知且 ≤N 天**的渠道（时效未标注的不算满足，会提示条数）
