@@ -103,7 +103,7 @@ class Command(BaseCommand):
                 produced.append((fba, provider, out, "已存在,跳过"))
                 continue
             try:
-                call_command("invoice_build", fba=fba, plan=plan, out=str(out))
+                call_command("invoice_build", fba=fba, plan=plan, out=str(out), overwrite=overwrite)
                 produced.append((fba, provider, out, "新生成"))
             except Exception as e:  # 单票失败不影响其他票
                 errors.append(f"{fba}: {e}")
@@ -116,6 +116,11 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS("\n下一步:人工核对货单/发票后下单"))
         for fba, provider, path, _ in produced:
+            from pathlib import Path as _P
+            if _P(str(path) + ".UNVERIFIED").exists():
+                self.stdout.write(
+                    f"  {path}: 先核验 → invoice_verify --file \"{path}\" --by <核对人>")
+                continue
             self.stdout.write(
                 f"  fw_import --site {provider} --file \"{path}\" --confirm {fba}")
         if errors:

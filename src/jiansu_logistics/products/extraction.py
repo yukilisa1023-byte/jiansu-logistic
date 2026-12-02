@@ -63,7 +63,7 @@ def cell_from_raw(raw: dict, keys: tuple[str, ...]) -> str:
     data = raw.get("data") or []
     for i, h in enumerate(header):
         if any(k in str(h) for k in keys):
-            return str(data[i]).strip() if i < len(data) else ""
+            return str(data[i]).strip() if i < len(data) and data[i] is not None else ""
     return ""
 
 
@@ -74,7 +74,7 @@ def en_name_from_raw(raw: dict) -> str:
     for i, h in enumerate(header):
         hu = str(h).upper()
         if ("英文" in str(h) or "ENGLISH" in hu) and ("品名" in str(h) or "NAME" in hu):
-            return str(data[i]).strip() if i < len(data) else ""
+            return str(data[i]).strip() if i < len(data) and data[i] is not None else ""
     return ""
 
 

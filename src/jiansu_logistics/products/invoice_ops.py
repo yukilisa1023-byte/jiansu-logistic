@@ -1,17 +1,22 @@
 """物流下单发票:按 FBA 货件出一张货代发票(一箱一行)。
 
-移植自 meayll-kol/influencers/invoice.py,数据源改本项目:
+数据源:
 - 箱/箱内 SKU:领星 listShipmentBoxes(自带 productList/图片 URL)
-- 报关字段:products.Customs(SKU × 货代 × 国家),英文名从 raw_json 表头取
+- 报关字段:products.Customs(SKU × 货代 × 国家,必须精确命中)
 - 采购价/净重/描述:lingxing.Product
-规则(沿用):
-- 混装箱(一箱多 SKU)不自动拆,报出来人工处理
-- 产品图片要嵌图,不是填 URL
-- 只填模板带 * 的列
+
+规则(2026-12 收紧,宁可报错不出错票):
+- 缺任何必填字段 → 整单失败,不落盘;绝不继承模板样例值
+- 混装箱/空箱 → 整单失败,列出来人工处理
+- 收件人地址按 FBA 从已确认分仓方案精确取,取不到失败(不落模板样例地址)
+- 头部报关方式/交税方式必须显式给;自税/递延必须 VAT+EORI
+- 生成后写 .UNVERIFIED 标记,人工 invoice_verify 后才可下单
 """
 import hashlib
+import io as _io
 import re
 import urllib.request
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import openpyxl
@@ -20,28 +25,39 @@ from openpyxl.drawing.image import Image as XLImage
 
 from jiansu_logistics.lingxing import client
 from jiansu_logistics.lingxing.models import Channel, PlanItem, Product, Shipment
-from jiansu_logistics.lingxing.placement_ops import placement_options
 from .extraction import en_name_from_raw
 from .models import Customs, Listing
 
 BOXES_PATH = "/amzStaServer/openapi/inbound-shipment/listShipmentBoxes"
 OUT_DIR = Path(settings.BASE_DIR) / "data" / "forms"
 IMG_DIR = Path(settings.BASE_DIR) / "data" / "img_cache"
+TPL_DIR = Path(settings.BASE_DIR) / "data" / "templates"
 
 NATION_CODE = {
     "德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT", "西班牙": "ES",
     "波兰": "PL", "荷兰": "NL", "比利时": "BE", "瑞典": "SE", "美国": "US",
+    "加拿大": "CA", "日本": "JP", "澳大利亚": "AU", "墨西哥": "MX",
 }
+
+
+def _tpl(rel: str, fallback: Path) -> Path:
+    """模板优先用仓库内 data/templates,其次桌面(历史路径)。"""
+    p = TPL_DIR / rel
+    return p if p.exists() else fallback
+
 
 LAYOUTS = {
     "开源通达": {
-        "template": Path.home() / "Desktop" / "货件信息" / "开源通达" / "开源通达滑雪镜德国.xlsx",
+        "template": _tpl("开源通达发票模板.xlsx",
+                         Path.home() / "Desktop" / "货件信息" / "开源通达" / "开源通达滑雪镜德国.xlsx"),
         "sheet": "发票模板",
         "head": {"order": "B1", "channel": "B2", "warehouse": "B3", "contact": "B4",
                  "company": "B5", "addr1": "B6", "city": "B7", "state": "B8",
                  "zip": "B9", "country": "B10", "phone": "B11", "email": "B12",
-                 "tax": "B13", "box_count": "B14", "customs": "B15", "clearance": "B16"},
-        "flags": {"currency": "F10"},
+                 "tax": "B13", "box_count": "B14", "customs": "B15", "clearance": "B16",
+                 "vat": "F10", "eori": "F11", "reg_company": "F12", "reg_addr": "F13",
+                 "insurance_amount": "F14", "shop_link": "F16"},
+        "flags": {"currency": "F9"},
         "detail_start": 18,
         "cols": {"box": "A", "box_qty": "B", "bw": "C", "bl": "D", "bd": "E", "bh": "F",
                  "cn": "G", "en": "H", "price": "I", "qty": "J", "material": "K",
@@ -53,11 +69,13 @@ LAYOUTS = {
         "box_format": "{box}-{qty}",
     },
     "通用": {
-        "template": Path.home() / "Desktop" / "货件信息" / "物流下单发票-资料填写 - 海外仓.xlsx",
+        "template": _tpl("物流下单发票-海外仓模板.xlsx",
+                         Path.home() / "Desktop" / "货件信息" / "物流下单发票-资料填写 - 海外仓.xlsx"),
         "head": {"order": "B2", "channel": "B3", "addr_type": "B4", "warehouse": "B5",
                  "contact": "B6", "company": "B7", "addr1": "B8", "addr2": "B9",
                  "city": "B10", "state": "B11", "zip": "B12", "country": "B13",
-                 "phone": "B14", "email": "B15", "box_count": "B17"},
+                 "phone": "B14", "email": "B15", "box_count": "B17",
+                 "customs": "F10", "tax": "F11", "vat": "F12", "currency": "F14"},
         "flags": {"currency": "F14"},
         "detail_start": 19,
         "cols": {"box": "A", "box_ref": "B", "bw": "C", "bl": "D", "bd": "E", "bh": "F",
@@ -76,6 +94,10 @@ PROVIDER_ALIASES = ("开源通达", "欧克", "百易", "第一卡航", "运达�
                     "英美跨境", "顺利速运", "嘀嗒嘀", "六陆", "天美通", "胜云",
                     "纽酷", "新启天", "乐天", "鸿泰辉", "艾诞", "诺派星云")
 
+CURRENCY_BY_COUNTRY = {"GB": "GBP", "US": "USD", "CA": "CAD", "JP": "JPY",
+                       "AU": "AUD", "MX": "MXN"}
+SRC_RANK = {"lingxing": 0, "form": 1, "manual": 2, "template": 3}
+
 
 def norm_provider(name: str) -> str:
     for key in PROVIDER_ALIASES:
@@ -89,17 +111,16 @@ def en_from_raw(raw: dict) -> str:
 
 
 def resolve_customs(sku: str, provider: str, country: str):
-    """SKU × 货代 × 国家优先,逐级放宽;都不中返回 None。"""
-    qs = Customs.objects.filter(sku=sku)
-    if not qs.exists():
+    """报关行必须精确命中 (SKU × 规范货代名 × 国家);查不到返回 None,绝不放宽串用别家/别国。"""
+    p, c = norm_provider(provider), (country or "").upper()
+    if not (sku and p and c):
         return None
-    p = norm_provider(provider)
-    for flt in ({"provider": p, "country": country},
-                {"provider": p}, {"country": country}, {}):
-        row = qs.filter(**flt).order_by("-updated_at").first()
-        if row:
-            return row
-    return None
+    rows = [r for r in Customs.objects.filter(sku=sku, country=c)
+            if norm_provider(r.provider) == p and r.checked != "rejected"]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: SRC_RANK.get(r.src, 9))
+    return rows[0]
 
 
 def product_pic(product: Product | None, fallback: str = "") -> str:
@@ -112,32 +133,39 @@ def product_pic(product: Product | None, fallback: str = "") -> str:
 
 
 def _download_pic(url: str) -> Path | None:
+    """下载并校验是真图片(PIL 能解码)才落缓存;失败返回 None。"""
     if not url:
         return None
     IMG_DIR.mkdir(parents=True, exist_ok=True)
-    ext = Path(url.split("?")[0]).suffix.lower() or ".jpg"
-    dst = IMG_DIR / (hashlib.md5(url.encode()).hexdigest()[:16] + ext)
-    if dst.exists() and dst.stat().st_size > 0:
-        return dst
+    key = hashlib.md5(url.encode()).hexdigest()[:16]
+    for ext in (".jpg", ".png", ".jpeg", ".webp"):
+        p = IMG_DIR / (key + ext)
+        if p.exists() and p.stat().st_size > 200:
+            return p
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        # 图片走直连:SOCKS 代理只有 requests 能识别,urllib 碰到 socks5h 会直接失败
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         data = opener.open(req, timeout=30).read()
         if len(data) < 200:
             return None
+        from PIL import Image as PILImage
+        im = PILImage.open(_io.BytesIO(data))
+        im.verify()
+        ext = "." + (im.format or "JPEG").lower().replace("jpeg", "jpg")
+        dst = IMG_DIR / (key + ext)
         dst.write_bytes(data)
         return dst
     except Exception:
         return None
 
 
-def _clear_detail(ws, start: int, keep_rows: int = 300):
-    for r in range(start, start + keep_rows):
+def _clear_detail(ws, start: int):
+    """清空明细区(样例行+残留),从 start 到表尾。"""
+    for r in range(start, ws.max_row + 1):
         for c in range(1, ws.max_column + 1):
-            ws.cell(row=r, column=c).value = None
-        if r > start and ws.cell(row=r, column=1).value in (None, ""):
-            break
+            cell = ws.cell(row=r, column=c)
+            cell.value = None
+            cell.hyperlink = None
 
 
 _DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
@@ -145,7 +173,6 @@ _verified: dict[tuple[str, str], bool] = {}
 
 
 def _shipment_has_fba(ship, fba: str) -> bool:
-    """本地 raw 只当线索;必须用实时发货单详情确认这张 FBA 还在单里。"""
     key = (ship.shipment_sn, fba)
     if key in _verified:
         return _verified[key]
@@ -162,7 +189,6 @@ def _shipment_has_fba(ship, fba: str) -> bool:
 
 
 def shipment_for_fba(fba: str):
-    """本地 raw 找到候选后再实时核验;防止重建 STA 后的旧映射误挂。"""
     for s in Shipment.objects.only("shipment_sn", "logistics_channel_name",
                                    "logistics_provider_name",
                                    "destination_fulfillment_center_id", "raw_json"):
@@ -194,36 +220,55 @@ def plan_context(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     }, None
 
 
-def stamp_address(plan_seq: str, target_wh: str = "") -> dict:
-    """已确认分仓方案的地址;按目标仓选货件,拿不到返回空 dict(不阻塞出发票)。"""
-    view, err = placement_options(plan_seq)
-    if err or not view:
-        return {}
-    for opt in view.get("options") or []:
-        if str(opt.get("status")).upper() != "ACCEPTED":
-            continue
-        ships = opt.get("shipments") or []
-        if not ships:
-            continue
-        pick = next((s for s in ships if s.get("wh") == target_wh), ships[0])
-        a = pick.get("address") or {}
-        return {
-            "warehouse": pick.get("wh") or "",
-            "contact": a.get("name") or a.get("shipperName") or "",
-            "company": a.get("company") or a.get("companyName") or "",
-            "addr1": a.get("addressLine1") or "",
-            "addr2": a.get("addressLine2") or "",
-            "city": a.get("city") or "",
-            "state": a.get("stateOrProvinceCode") or "",
-            "zip": a.get("postalCode") or "",
-            "country": a.get("countryCode") or "",
-            "phone": a.get("phoneNumber") or "",
-        }
-    return {}
+ADDR_REQUIRED = ("(name|contact)", "company", "addr1", "city", "zip", "country")
+
+
+def address_for_fba(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
+    """已确认分仓方案里与这个 FBA 精确对应的货件地址;取不到报错,不落模板样例。"""
+    from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops
+    from jiansu_logistics.lingxing.util import is_accepted
+
+    link, err = packing_ops.sta_link_for_fba(plan_seq, fba)
+    if err:
+        return None, err
+    view, err = placement_ops.placement_options(plan_seq, fba)
+    if err:
+        return None, err
+    accepted = [o for o in view.get("options") or [] if is_accepted(o.get("status"))]
+    if not accepted:
+        return None, "分仓还没确认,不能出发票"
+    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+    if err:
+        return None, f"读 STA 详情失败: {err}"
+    shid_to_fba = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+                   for s in (detail or {}).get("shipmentList") or []}
+    for opt in accepted:
+        for s in opt.get("shipments") or []:
+            if shid_to_fba.get(s.get("shipment_id")) != fba:
+                continue
+            a = s.get("address") or {}
+            addr = {
+                "warehouse": s.get("wh") or "",
+                "contact": a.get("name") or a.get("shipperName") or "",
+                "company": a.get("company") or a.get("companyName") or "",
+                "addr1": a.get("addressLine1") or "",
+                "addr2": a.get("addressLine2") or "",
+                "city": a.get("city") or "",
+                "state": a.get("stateOrProvinceCode") or "",
+                "zip": a.get("postalCode") or "",
+                "country": a.get("countryCode") or "",
+                "phone": a.get("phoneNumber") or "",
+                "email": a.get("email") or "",
+            }
+            lack = [k for k in ("contact", "company", "addr1", "city", "zip", "country")
+                    if not addr[k]]
+            if lack:
+                return None, f"已确认分仓地址缺字段 {lack}(FBA {fba}),不出发票"
+            return addr, None
+    return None, f"已确认分仓方案里找不到 {fba} 的货件地址"
 
 
 def qty_totals(rows: list[dict]) -> dict[str, int]:
-    """同一 SKU 跨箱合计(模板「总数量*」列)。"""
     totals: dict[str, int] = {}
     for row in rows:
         totals[row["sku"]] = totals.get(row["sku"], 0) + int(row["qty"] or 0)
@@ -241,101 +286,186 @@ def fetch_boxes(sid: int, fba: str) -> tuple[list[dict], str | None]:
     return out, (None if out else f"STA 没回箱子({fba})")
 
 
-def build_rows(ctx: dict, boxes: list[dict]) -> tuple[list[dict], list[dict], list[dict]]:
+def _dec(v):
+    try:
+        return Decimal(str(v))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+
+
+def build_rows(ctx: dict, boxes: list[dict], lay: dict | None = None
+               ) -> tuple[list[dict], list[dict], list[dict]]:
+    """逐箱校验并生成行。任何缺字段/混箱都进 missing/mixed,由 build() 统一判失败。"""
+    lay = lay or LAYOUTS["通用"]
+    need = set(lay.get("required") or ())
     rows, mixed, missing = [], [], []
+    target_cur = CURRENCY_BY_COUNTRY.get((ctx.get("country") or "").upper(), "EUR")
+
+    def sku_for(p: dict) -> str:
+        sku = (p.get("sku") or "").strip()
+        if sku:
+            return sku
+        msku = (p.get("msku") or "").strip()
+        if not msku:
+            return ""
+        hits = list(Listing.objects.filter(msku=msku, sku__gt=""))
+        if ctx.get("sid"):
+            hits = [h for h in hits if not h.sid or str(h.sid) == str(ctx["sid"])]
+        skus = {h.sku for h in hits}
+        return skus.pop() if len(skus) == 1 else ""
+
     for b in boxes:
+        box_id = b.get("boxId")
         prods = b.get("productList") or []
-        if len(prods) > 1:
-            mixed.append({"箱号": b.get("boxId"),
-                          "内容": " + ".join(f"{p.get('sku') or p.get('msku')}×{p.get('quantityInBox')}"
-                                            for p in prods)})
-            continue
         if not prods:
-            missing.append({"箱号": b.get("boxId"), "原因": "领星这箱没有产品明细"})
+            missing.append({"箱号": box_id, "原因": "领星这箱没有产品明细"})
+            continue
+        if len(prods) > 1:
+            mixed.append({"箱号": box_id,
+                          "内容": " + ".join(f"{p.get('sku') or p.get('msku')}"
+                                            f"×{p.get('quantityInBox')}" for p in prods)})
             continue
         p0 = prods[0]
-        sku = p0.get("sku") or ""
+        sku = sku_for(p0)
         if not sku:
-            hit = Listing.objects.filter(msku=p0.get("msku")).first()
-            sku = hit.sku if hit else ""
-        if not sku:
-            missing.append({"箱号": b.get("boxId"),
-                            "原因": f"msku {p0.get('msku')} 换算不出本地 SKU"})
+            missing.append({"箱号": box_id,
+                            "原因": f"msku {p0.get('msku') or '?'} 换算不出唯一本地 SKU"})
             continue
-        cus = resolve_customs(sku, ctx["provider"], ctx["country"])
+        cus = resolve_customs(sku, ctx.get("provider") or "", ctx.get("country") or "")
         prod = Product.objects.filter(sku=sku).first()
         en = en_from_raw(cus.raw_json) if cus else ""
-        lack = [k for k, v in (("cn", cus.name_cn if cus else ""),
-                               ("en", en),
-                               ("hs", cus.hs_code if cus else ""),
-                               ("price", cus.price if cus else "")) if not v]
-        if lack:
-            missing.append({"箱号": b.get("boxId"), "sku": sku,
-                            "原因": "报关行缺 " + "/".join(lack) +
-                                    f"(货代={ctx['provider']} 国家={ctx['country']})"})
-        qty = p0.get("quantityInBox") or b.get("total") or 0
-        rows.append({
-            "box": b.get("boxId"), "box_ref": "",
+        qty = p0.get("quantityInBox")
+        try:
+            qty = int(qty)
+        except (TypeError, ValueError):
+            qty = 0
+        row = {
+            "box": box_id, "box_ref": "",
             "bw": b.get("weight"), "bl": b.get("length"),
             "bd": b.get("width"), "bh": b.get("height"),
             "en": en, "cn": cus.name_cn if cus else "",
-            "price": cus.price if cus else "", "cg_price": prod.cg_price if prod else "",
+            "price": cus.price if cus else None,
+            "cg_price": prod.cg_price if prod else None,
             "qty": qty, "qty_total": qty, "sku": sku,
             "hs": cus.hs_code if cus else "", "brand": cus.brand if cus else "",
             "model": cus.model if cus else "", "material": cus.material if cus else "",
             "use": cus.usage if cus else "",
-            "url": (cus.link if cus else "") or p0.get("url") or "",
+            "url": (cus.link if cus else "") or "",
             "pic": product_pic(prod, p0.get("url") or ""),
-            "unit_kg": (round(float(prod.net_g) / 1000.0, 4)
-                        if prod and prod.net_g else ""),
+            "unit_kg": (float(Decimal(str(prod.net_g)) / 1000) if prod and prod.net_g else ""),
             "descr": (prod.description if prod else "")[:200],
-        })
+        }
+        if qty <= 0:
+            missing.append({"箱号": box_id, "sku": sku, "原因": f"箱内数量无效: {p0.get('quantityInBox')}"})
+            continue
+        if cus is None:
+            missing.append({"箱号": box_id, "sku": sku,
+                            "原因": f"没有精确报关行(SKU×{ctx.get('provider')}×{ctx.get('country')})"})
+            continue
+        if cus.currency and cus.currency.upper() != target_cur:
+            missing.append({"箱号": box_id, "sku": sku,
+                            "原因": f"报关币种 {cus.currency} ≠ 发票币种 {target_cur}"})
+            continue
+        lack = [k for k in need if row.get(k) in (None, "")]
+        if lack:
+            missing.append({"箱号": box_id, "sku": sku,
+                            "原因": "缺 " + "/".join(sorted(lack))})
+            continue
+        rows.append(row)
+    if not missing and not mixed and len(rows) != len(boxes):
+        missing.append({"箱号": "-", "原因": f"明细行数 {len(rows)} ≠ 箱数 {len(boxes)}"})
     return rows, mixed, missing
 
 
+def derive_tax(channel: str) -> str:
+    text = channel or ""
+    if "自税" in text or "递延" in text or "VAT" in text.upper() or "PVA" in text:
+        return "自税递延"
+    if "包税" in text:
+        return "包税"
+    return ""
+
+
 def build(fba: str, plan_seq: str, layout: str | None = None,
-          out: str | None = None, images: bool = True) -> tuple[dict | None, str | None]:
+          out: str | None = None, images: bool = True, *,
+          tax: str = "", customs_mode: str = "买单报关", clearance: str = "",
+          vat: str = "", eori: str = "", reg_company: str = "", reg_addr: str = "",
+          shop_link: str = "", insurance_amount: str = "",
+          overwrite: bool = False) -> tuple[dict | None, str | None]:
     ctx, err = plan_context(plan_seq, fba)
     if err:
         return None, err
+    if not (ctx.get("provider") and ctx.get("country")):
+        return None, (f"批次 {plan_seq} 货代/国家解析失败"
+                      f"(provider={ctx.get('provider') or '空'} country={ctx.get('country') or '空'}),"
+                      "先补主数据,不出发票")
     key = layout or "通用"
     lay = LAYOUTS.get(key)
     if not lay:
         return None, f"没有 {key} 的发票模板(现有: {' / '.join(LAYOUTS)})"
-    if not lay["template"].exists():
+    if not Path(lay["template"]).exists():
         return None, f"模板不在了: {lay['template']}"
     if not ctx["sid"]:
         return None, f"批次 {plan_seq} 没有店铺 sid"
 
+    tax = tax or derive_tax(ctx.get("channel") or "")
+    if not tax:
+        return None, "无法从渠道名推断交税方式:给 --tax(包税/自税递延)"
+    need_tax_id = layout_has(lay, "vat") and ("自税" in tax or "递延" in tax)
+    if need_tax_id and not (vat and eori):
+        return None, f"交税方式「{tax}」必须给 --vat 和 --eori,不落模板样例"
+
     boxes, err = fetch_boxes(ctx["sid"], fba)
     if err:
         return None, err
-    rows, mixed, missing = build_rows(ctx, boxes)
-    if not rows:
-        return {"fba": fba, "path": None, "rows": 0, "images": 0,
-                "boxes": len(boxes), "mixed": mixed, "missing": missing}, None
+    rows, mixed, missing = build_rows(ctx, boxes, lay)
+    rep = {"fba": fba, "path": None, "rows": len(rows), "images": 0,
+           "boxes": len(boxes), "mixed": mixed, "missing": missing}
+    if mixed or missing:
+        tips = [f"混装箱 {m['箱号']} {m['内容']}" for m in mixed]
+        tips += [f"{m.get('箱号')} {m.get('sku', '')}: {m['原因']}" for m in missing]
+        return rep, "发票不能生成(整单失败,不落盘):\n  " + "\n  ".join(tips)
 
-    # 总数量 = 同一 SKU 跨箱合计(模板「总数量*」列);同 SKU 每行都用同一个总数
+    addr, err = address_for_fba(plan_seq, fba)
+    if err:
+        return rep, err
+
+    # 图片先全部验证,缺一张就失败
+    pics: dict[str, Path | None] = {}
+    if images and lay.get("cols", {}).get("pic"):
+        for row in rows:
+            if row["sku"] not in pics:
+                pics[row["sku"]] = _download_pic(row.get("pic") or "")
+            if not pics[row["sku"]]:
+                missing.append({"箱号": row["box"], "sku": row["sku"],
+                                "原因": "产品图片没拿到/解码失败"})
+    if missing:
+        tips = [f"{m.get('箱号')} {m.get('sku', '')}: {m['原因']}" for m in missing]
+        return rep, "发票不能生成(整单失败,不落盘):\n  " + "\n  ".join(tips)
+
     totals = qty_totals(rows)
     for row in rows:
         row["qty_total"] = totals[row["sku"]]
 
-    addr = stamp_address(plan_seq, ctx.get("wh") or "")
     wb = openpyxl.load_workbook(lay["template"])
     ws = wb[lay["sheet"]] if lay.get("sheet") in wb.sheetnames else wb[wb.sheetnames[0]]
     _clear_detail(ws, lay["detail_start"])
     ws._images = []
 
+    currency = CURRENCY_BY_COUNTRY.get(ctx["country"], "EUR")
     vals = {"order": fba, "channel": ctx["channel"], "addr_type": "FBA仓库",
-            "box_count": len(boxes), **addr}
+            "box_count": len(rows), "customs": customs_mode, "tax": tax,
+            "clearance": clearance, "vat": vat, "eori": eori,
+            "reg_company": reg_company, "reg_addr": reg_addr,
+            "shop_link": shop_link, "insurance_amount": insurance_amount,
+            **addr}
+    # 头部全部显式写:有值写值,没值清空模板样例(绝不继承样例报关/税/地址)
     for k, cell in lay["head"].items():
-        if vals.get(k) not in (None, ""):
-            ws[cell] = vals[k]
+        v = currency if k == "currency" else vals.get(k)
+        ws[cell] = v if v not in (None, "") else None
     if lay.get("flags", {}).get("currency"):
-        ws[lay["flags"]["currency"]] = {"GB": "GBP", "US": "USD"}.get(
-            ctx.get("country"), "EUR")
+        ws[lay["flags"]["currency"]] = currency
 
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
     r = lay["detail_start"]
     n_img = 0
     for row in rows:
@@ -343,30 +473,43 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
         if lay.get("box_format"):
             row["box"] = lay["box_format"].format(box=row.get("box"), qty=row.get("qty"))
         for k, col in lay["cols"].items():
-            if k not in lay["required"] or k == "pic":
+            if k == "pic":
                 continue
             v = row.get(k)
             if v in (None, ""):
                 continue
-            ws[f"{col}{r}"] = float(v) if k in lay["numeric"] else v
-        if images:
-            pic = _download_pic(row.get("pic"))
-            if not pic:
-                missing.append({"箱号": row.get("box"), "sku": row.get("sku"),
-                                "原因": "产品图片没拿到(URL 空的或下载失败)"})
-            else:
+            if k in lay["numeric"]:
+                d = _dec(v)
+                v = int(d) if d is not None and d == d.to_integral_value() else (
+                    float(d) if d is not None else v)
+            ws[f"{col}{r}"] = v
+        if images and lay.get("cols", {}).get("pic"):
+            pic = pics.get(row["sku"])
+            if pic:
                 try:
                     im = XLImage(str(pic))
-                    im.width, im.height = 72, 72
+                    ratio = im.height / im.width if im.width else 1
+                    im.width = 72
+                    im.height = int(72 * ratio)
                     ws.add_image(im, f"{lay['cols']['pic']}{r}")
-                    ws.row_dimensions[r].height = 1.9 / 0.0353
                     n_img += 1
                 except Exception:
-                    missing.append({"箱号": row.get("box"), "sku": row.get("sku"),
-                                    "原因": "图片嵌表失败"})
+                    return rep, f"{row['sku']} 图片嵌表失败"
         r += 1
 
-    out = out or str(OUT_DIR / f"{key}发票_{fba}.xlsx")
-    wb.save(out)
-    return {"fba": fba, "path": out, "rows": len(rows), "images": n_img,
-            "boxes": len(boxes), "mixed": mixed, "missing": missing}, None
+    safe = re.sub(r'[\\/:*?"<>|\s]+', "", f"{key}发票_{fba}")
+    out_path = Path(out) if out else OUT_DIR / f"{safe}.xlsx"
+    if out_path.exists() and not overwrite:
+        return rep, f"目标文件已存在: {out_path}(确认覆盖加 --overwrite)"
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_suffix(".tmp")
+    wb.save(tmp)
+    tmp.replace(out_path)
+
+    rep.update({"path": str(out_path), "images": n_img,
+                "sha256": hashlib.sha256(Path(out_path).read_bytes()).hexdigest()})
+    return rep, None
+
+
+def layout_has(lay: dict, key: str) -> bool:
+    return key in (lay.get("head") or {})

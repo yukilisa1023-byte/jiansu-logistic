@@ -288,7 +288,7 @@ uv run python manage.py invoice_analyze --file "C:\Users\admin\Desktop\货件信
 uv run python manage.py invoice_analyze --file 账单.xlsx --json --out result.json
 ```
 
-- 自动认两种表头:
+- 自动认两种表头(2026-12 加固:空行不再截断明细;数量列优先级 申报数量>数量>单箱数量;合计行币种缺失回退明细币种对账;多币种按 (币种,费用项) 分组不相加;公式无缓存/金额缺失显式告警;欧式小数 1.234,56 正确解析)
   - 物流下单发票(中文):`中文品名 + 申报单价 + 数量`,金额=单价×数量,读服务/订单号/币种
   - 货代账单(英文/中文):`Description + Line Total/金额`
 - 输出:订单、渠道、箱数、明细行数、各币种合计、按费用项汇总
@@ -323,7 +323,20 @@ uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数�
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
 实测 2026-12-02:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 113 行(未挂 8 条全为海外仓单,留专项;FBA 票全部挂上)。
 
-## 物流发票
+## 物流发票(2026-12 收紧,生成 ≠ 可下单)
+
+```bash
+uv run python manage.py invoice_build --fba FBA… --plan RP… --tax 自税递延 --vat FR… --eori FR…
+uv run python manage.py invoice_verify --file "data/forms/…xlsx" --by 张三
+```
+
+- **缺任何必填字段 → 整单失败不落盘**:报关行必须精确命中 (SKU×规范货代×国家),查不到不再放宽串用别家/别国;混装箱/空箱/缺图片/币种不符全部报错列出
+- 收件人地址按 FBA 从已确认分仓方案精确取,取不到失败,绝不落模板样例地址
+- 头部报关方式/交税方式必须明确;自税递延必须 `--vat/--eori`;模板样例(包税/12000rmb 保险/样例地址)一律清空覆盖
+- 开源通达模板坐标修正:申报币种 F9、VAT F10、EORI F11、注册公司 F12、注册地址 F13、保险金额 F14、店铺链接 F16
+- 模板放 `data/templates/`(桌面旧路径兜底)
+- **生成后写 `.UNVERIFIED` 标记;必须人工核对品名/HS/单价/税号/地址/金额,跑 `invoice_verify --file … --by 核对人`(记 sha256)后才能 `fw_import`**,pipeline_run 在未核验前只给 invoice_verify 提示,不给下单命令
+
 
 ```bash
 uv run python manage.py invoice_build --fba FBA… --plan RP…                  # 通用模板

@@ -35,14 +35,18 @@ class Command(BaseCommand):
 
     def handle(self, *args, file: list[str], provider: str, confirm: str,
                json_out: bool, out: str, **opts):
-        reports = []
+        reports, errors = [], []
         for f in file:
             try:
                 rep = analyze_file(Path(f), provider)
-            except ValueError as e:
-                raise CommandError(str(e))
+            except Exception as e:  # 坏文件/格式错不中断整批,逐文件汇总
+                errors.append(f"{f}: {e}")
+                continue
             rep["token"] = review_token(Path(f), rep)
             reports.append(rep)
+        if errors:
+            for e in errors:
+                self.stdout.write(self.style.ERROR(f"!! {e}"))
 
         reviews = self._load_reviews()
         wanted = {c.strip() for c in confirm.replace("，", ",").split(",") if c.strip()}
@@ -59,12 +63,15 @@ class Command(BaseCommand):
             self._save_reviews(reviews)
 
         if json_out or out:
-            payload = json.dumps(reports, ensure_ascii=False, indent=2)
+            payload = json.dumps(reports + ([{"errors": errors}] if errors else []),
+                                 ensure_ascii=False, indent=2)
             if out:
                 Path(out).write_text(payload, encoding="utf-8")
                 self.stdout.write(self.style.SUCCESS(f"结果已写 {out}"))
             else:
                 self.stdout.write(payload)
+            if errors:
+                raise CommandError(f"{len(errors)} 个文件解析失败(见载荷 errors)")
             return
 
         for rep in reports:
@@ -87,3 +94,5 @@ class Command(BaseCommand):
             else:
                 self.stdout.write(self.style.WARNING(
                     f"  人工核对: 待确认 —— 核完加 --confirm {rep['token']}"))
+        if errors:
+            raise CommandError(f"{len(errors)} 个文件解析失败(见上)")

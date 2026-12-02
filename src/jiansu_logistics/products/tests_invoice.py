@@ -63,3 +63,54 @@ class InvoiceDbTests(TestCase):
             {"provider": "欧克国际", "country": "DE"}, [box])
         self.assertEqual(rows, [])
         self.assertEqual(len(mixed), 1)
+
+
+class InvoiceFailClosedTest(TestCase):
+    def setUp(self):
+        Product.objects.create(lingxing_id=9, sku="SKU1", cg_price="12.50",
+                               net_g=250, description="desc")
+        Customs.objects.create(
+            sku="SKU1", provider="欧克", country="DE", name_cn="滑雪镜",
+            hs_code="9004909000", material="TPU", usage="护眼", brand="Meayll",
+            model="M1", price="5", currency="EUR", link="https://amazon.de/dp/X",
+            raw_json={"header": ["中文品名", "英文品名"], "data": ["滑雪镜", "Ski goggles"]})
+
+    def _box(self, sku="SKU1"):
+        return {"boxId": "FBA1U000001", "weight": 10, "length": 40, "width": 30,
+                "height": 20, "productList": [{"sku": sku, "quantityInBox": 5,
+                                               "url": "http://box/pic.jpg"}]}
+
+    def test_cross_provider_not_reused(self):
+        # 只有 欧克/DE 的报关行;查 开源通达/FR 必须 None,不能串用
+        self.assertIsNone(invoice_ops.resolve_customs("SKU1", "开源通达", "FR"))
+        self.assertIsNone(invoice_ops.resolve_customs("SKU1", "欧克", "FR"))
+        self.assertIsNotNone(invoice_ops.resolve_customs("SKU1", "欧克国际", "DE"))
+
+    def test_missing_customs_goes_to_missing(self):
+        rows, mixed, missing = invoice_ops.build_rows(
+            {"provider": "欧克", "country": "DE"}, [self._box("NO-SKU")])
+        self.assertEqual(rows, [])
+        self.assertTrue(missing)
+
+    def test_currency_mismatch_blocks(self):
+        Customs.objects.filter(sku="SKU1").update(currency="CNY")
+        rows, _mixed, missing = invoice_ops.build_rows(
+            {"provider": "欧克", "country": "DE"}, [self._box()])
+        self.assertEqual(rows, [])
+        self.assertIn("币种", missing[0]["原因"])
+
+
+class InvoiceVerifyTest(TestCase):
+    def test_verify_clears_marker(self):
+        import tempfile
+        from pathlib import Path
+        from django.core.management import call_command
+        from jiansu_logistics.products.management.commands.invoice_build import mark_unverified
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "发票.xlsx"
+            p.write_bytes(b"fake-xlsx")
+            marker = mark_unverified(p, "FBA1")
+            self.assertTrue(marker.exists())
+            call_command("invoice_verify", file=str(p), by="张三")
+            self.assertFalse(marker.exists())
+            self.assertTrue(Path(str(p) + ".verify.json").exists())

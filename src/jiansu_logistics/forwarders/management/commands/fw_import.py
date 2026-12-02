@@ -13,6 +13,10 @@ class Command(BaseCommand):
         parser.add_argument("--confirm", default="", help="确认闸:原样输文件里的 FBA 客户单号")
 
     def handle(self, *args, site: str, file: str, confirm: str, **opts):
+        from pathlib import Path
+        if Path(str(file) + ".UNVERIFIED").exists():
+            raise CommandError("发票还没人工核验:先核对后跑 invoice_verify --file "
+                               f"\"{file}\" --by <核对人>,再下单")
         order_no = portal.order_no_in_file(file)
         self.stdout.write(f"即将上传并下单: {file}")
         if order_no:

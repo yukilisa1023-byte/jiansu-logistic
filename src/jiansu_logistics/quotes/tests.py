@@ -330,3 +330,39 @@ class ChannelMatchTest(TestCase):
         # 跨运输方式不给建议:海运报价 vs 空运渠道 → 无候选
         name2, _, _ = best_channel(["英国 海运 普货 包税 快递派"], "百易", chs)
         self.assertEqual(name2, "")
+
+
+class InvoiceAnalysisHardeningTests(TestCase):
+    def _file(self, rows, name="bill.xlsx"):
+        import openpyxl, tempfile
+        wb = openpyxl.Workbook(); ws = wb.active; ws.title = "invoice"
+        for r in rows:
+            ws.append(r)
+        d = tempfile.mkdtemp()
+        from pathlib import Path
+        p = Path(d) / name
+        wb.save(p)
+        return p
+
+    def test_blank_line_does_not_truncate(self):
+        from jiansu_logistics.quotes import invoice_analysis
+        p = self._file([["Description", "Qty", "Unit Price", "Line Total"],
+                        ["A", 2, 5, 10], [], [None, None, None, None],
+                        ["B", 2, 5, 10]])
+        rep = invoice_analysis.analyze_file(p)
+        self.assertEqual(str(sum(__import__("decimal").Decimal(v)
+                                 for v in rep["totals"].values())), "20")
+
+    def test_european_decimal(self):
+        from jiansu_logistics.quotes.invoice_analysis import _num
+        self.assertEqual(str(_num("1.234,56")), "1234.56")
+        self.assertEqual(str(_num("5.00-")), "-5.00")
+
+    def test_by_desc_keeps_currency(self):
+        from jiansu_logistics.quotes import invoice_analysis
+        p = self._file([["Description", "币种", "Line Total"],
+                        ["卸货费", "EUR", 10], ["卸货费", "USD", 20]])
+        rep = invoice_analysis.analyze_file(p)
+        keys = set(rep["by_description"])
+        self.assertTrue(any(k.startswith("EUR ") for k in keys))
+        self.assertTrue(any(k.startswith("USD ") for k in keys))

@@ -33,12 +33,12 @@ def register(provider: str):
 def _sheets(path: Path) -> dict[str, list[list[str]]]:
     if path.suffix.lower() == ".xls":
         wb = xlrd.open_workbook(str(path))
-        return {
-            name: [[str(wb.sheet_by_name(name).cell_value(r, c)).strip()
-                    for c in range(wb.sheet_by_name(name).ncols)]
-                   for r in range(wb.sheet_by_name(name).nrows)]
-            for name in wb.sheet_names()
-        }
+        out = {}
+        for name in wb.sheet_names():
+            sh = wb.sheet_by_name(name)
+            out[name] = [[str(sh.cell_value(r, c)).strip() for c in range(sh.ncols)]
+                         for r in range(sh.nrows)]
+        return out
     wb = openpyxl.load_workbook(path, data_only=True)
     return {
         ws.title: [[str(v).strip() if v is not None else "" for v in row]
@@ -59,9 +59,9 @@ def _currency_of(text: str) -> str:
 
 def _infer_currency(name: str) -> str:
     n = (name or "").upper()
-    if "英国" in n or "UK" in n:
+    if "英国" in n or re.search(r"(?<![A-Z])UK(?![A-Z])", n):
         return "GBP"
-    if "美国" in n or "US" in n:
+    if "美国" in n or re.search(r"(?<![A-Z])US(?![A-Z])", n):
         return "USD"
     if any(k in n for k in ("德国", "法国", "欧洲", "意大利", "西班牙", "波兰")):
         return "EUR"
@@ -69,12 +69,23 @@ def _infer_currency(name: str) -> str:
 
 
 def _num(v) -> Decimal | None:
-    text = str(v or "").strip().replace(",", "").replace("￥", "").replace("$", "")
-    text = text.replace("£", "").replace("€", "")
+    if isinstance(v, (int, float, Decimal)):
+        return Decimal(str(v))
+    text = str(v or "").strip()
     if not text or text in ("-", "/", "—"):
         return None
     neg = text.startswith("(") and text.endswith(")")
-    text = text.strip("()")
+    if neg:
+        text = text.strip("()")
+    text = re.sub(r"[￥$£€\s]", "", text)
+    if re.search(r"-\s*$", text):  # 5.00- 尾负号
+        neg = True
+        text = re.sub(r"-\s*$", "", text)
+    # 欧式 1.234,56 → 1234.56;其它按半角逗号千分位
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+(?:,\d+)?", text):
+        text = text.replace(".", "").replace(",", ".")
+    else:
+        text = text.replace(",", "")
     m = re.search(r"-?\d+(?:\.\d+)?", text)
     if not m:
         return None
@@ -89,10 +100,10 @@ def _header_index(row: list[str]) -> dict:
     cols = {}
     for i, h in enumerate(row):
         hu = h.lower()
-        if "desc" not in cols and any(k in hu or k in h for k in DESC_KEYS):
-            cols["desc"] = i
-        elif "amount" not in cols and any(k in hu or k in h for k in AMOUNT_KEYS):
+        if "amount" not in cols and any(k in hu or k in h for k in AMOUNT_KEYS):
             cols["amount"] = i
+        elif "desc" not in cols and any(k in hu or k in h for k in DESC_KEYS):
+            cols["desc"] = i
         elif "qty" not in cols and any(k in hu or k in h for k in QTY_KEYS):
             cols["qty"] = i
         elif "unit" not in cols and any(k in hu or k in h for k in UNIT_KEYS):
@@ -100,6 +111,20 @@ def _header_index(row: list[str]) -> dict:
         elif "currency" not in cols and any(k in hu or k in h for k in CURRENCY_KEYS):
             cols["currency"] = i
     return cols
+
+
+def _is_total_desc(desc: str) -> bool:
+    """整格等于合计词(可带币种后缀,如 SubtotalGBP)才算合计行;
+    描述里带「合计」的真实费用行不能误杀。"""
+    t = re.sub(r"[\s:：*]+", "", desc or "").lower()
+    words = ("grandtotal", "subtotal", "amountdue", "total",
+             "合计", "总计", "小计", "总金额", "合计金额")
+    if t in words:
+        return True
+    for w in words:
+        if t.startswith(w) and t[len(w):] in {"gbp", "eur", "usd", "cny", "rmb"}:
+            return True
+    return False
 
 
 def _int(v) -> int:
@@ -125,21 +150,30 @@ def parse_customs_invoice(rows: list[list[str]]) -> dict | None:
                 cols["box"] = i
             elif "SKU" in h.upper():
                 cols["sku"] = i
+        # 数量列优先级:申报数量 > 裸「数量」> 单箱数量(有多个就按优先级取,不要最左乱选)
+        qty_cols = [(i, h) for i, h in enumerate(row) if "数量" in h and "总" not in h]
+        qty_cols.sort(key=lambda ih: (0 if "申报数量" in ih[1] else
+                                       1 if "单箱" not in ih[1] else 2, ih[0]))
+        if qty_cols:
+            cols["qty"] = qty_cols[0][0]
         if "desc" not in cols or "qty" not in cols:
             continue
         lines = []
         boxes = set()
-        for r in rows[hi + 1:hi + 1000]:
+        for r in rows[hi + 1:hi + 5000]:
             desc = r[cols["desc"]] if cols["desc"] < len(r) else ""
+            if not desc.strip() and not " ".join(r).strip():
+                continue  # 空行跳过,别截断后面的明细
             if not desc.strip():
-                if lines:
-                    break
                 continue
             qty = _int(r[cols["qty"]]) if cols["qty"] < len(r) else 0
             unit = _num(r[cols["unit"]]) if "unit" in cols and cols["unit"] < len(r) else None
             box = r[cols["box"]].strip() if "box" in cols and cols["box"] < len(r) else ""
             if box:
                 boxes.add(box)
+            if not box and qty == 0 and ("unit" not in cols or _num(
+                    r[cols["unit"]] if cols["unit"] < len(r) else "") is None):
+                continue  # 非明细行(备注/尾注)
             lines.append({
                 "description": desc.strip(),
                 "qty": qty,
@@ -176,13 +210,11 @@ def parse_generic(rows: list[list[str]]) -> dict | None:
         cols = _header_index(row)
         if "desc" in cols and "amount" in cols:
             lines = []
-            for r in rows[hi + 1:hi + 500]:
+            for r in rows[hi + 1:hi + 5000]:
                 desc = r[cols["desc"]] if cols["desc"] < len(r) else ""
                 amount = _num(r[cols["amount"]]) if cols["amount"] < len(r) else None
                 if not desc.strip() and amount is None:
-                    if lines:
-                        break
-                    continue
+                    continue  # 空行跳过,不能截断后续明细/合计行
                 if not desc.strip():
                     continue
                 lines.append({
@@ -192,7 +224,7 @@ def parse_generic(rows: list[list[str]]) -> dict | None:
                     "amount": amount,
                     "currency": (r[cols["currency"]].strip()
                                  if "currency" in cols and cols["currency"] < len(r) else ""),
-                    "is_total": any(w in desc.lower() for w in TOTAL_WORDS),
+                    "is_total": _is_total_desc(desc),
                 })
             return {"header_row": hi + 1, "lines": lines}
     return None
@@ -237,25 +269,41 @@ def analyze_file(path: Path, provider: str = "") -> dict:
             for ln in parsed["lines"]:
                 ln["currency"] = found
     totals = defaultdict(Decimal)
-    by_desc = defaultdict(Decimal)
+    by_desc = defaultdict(Decimal)  # key=(币种, 描述),不同币种不能相加
+    warnings = []
+    if provider and provider not in PROVIDER_PARSERS:
+        warnings.append(f"没有 {provider} 专用解析器,按通用版式解析(结果仅参考,版式未核对)")
     for ln in lines:
         if ln["amount"] is not None:
             totals[ln["currency"] or "?"] += ln["amount"]
-            by_desc[ln["description"]] += ln["amount"]
+            by_desc[(ln["currency"] or "?", ln["description"])] += ln["amount"]
+        elif ln["description"]:
+            warnings.append(f"明细「{ln['description']}」金额缺失(空值/公式未计算?),未计入合计")
+    if not lines:
+        warnings.append("没有读到任何明细行(只有合计行/版式未识别?)")
 
-    # 发票自带 Subtotal/合计 时对账;不一致明确告警,不静默
-    warnings = []
+    # 发票自带 Subtotal/合计 时对账;合计行没写币种时回退到明细唯一币种
     declared = defaultdict(Decimal)
     for ln in parsed["lines"]:
         if ln["is_total"] and ln["amount"] is not None:
             declared[ln["currency"] or "?"] += ln["amount"]
+    line_currencies = {c for c in totals if c != "?"}
     for cur, value in declared.items():
-        got = totals.get(cur)
+        key = cur
+        if cur == "?":
+            if len(line_currencies) == 1:
+                key = next(iter(line_currencies))
+            else:
+                warnings.append(f"发票合计 {value}(未标币种)无法与明细对账:"
+                                f"明细币种 {sorted(line_currencies) or '无'}")
+                continue
+        got = totals.get(key)
         if got is None:
+            warnings.append(f"发票合计币种 {key} 在明细里没有对应金额")
             continue
         if abs(got - value) > Decimal("0.01"):
             warnings.append(
-                f"{cur} 明细合计 {got} != 发票合计 {value}，差 {got - value}")
+                f"{key} 明细合计 {got} != 发票合计 {value}，差 {got - value}")
 
     return {
         "file": str(path), "provider": provider, "sheet": parsed.get("sheet"),
@@ -265,7 +313,8 @@ def analyze_file(path: Path, provider: str = "") -> dict:
         "lines": lines,
         "totals": {k: str(v) for k, v in totals.items()},
         "by_description": {
-            k: str(v) for k, v in sorted(by_desc.items(), key=lambda kv: kv[1],
+            f"{cur} {desc}": str(v)
+            for (cur, desc), v in sorted(by_desc.items(), key=lambda kv: kv[1],
                                          reverse=True)
         },
         "warnings": warnings,

@@ -2,7 +2,14 @@
 
 - 欧克/百易/第一卡航/运达通:发票=该家下单表,走 form_build 的内置模板
 - 开源通达:独立发票模板(嵌产品图)
+- 通用:data/templates 通用模板(显式 --layout 通用)
+
+2026-12 收紧:缺字段整单失败不落盘;生成后写 .UNVERIFIED 标记,
+必须人工核对后 `invoice_verify --file … --by 姓名` 才能进入下单。
 """
+import hashlib
+import json
+from datetime import datetime
 from pathlib import Path
 
 from django.conf import settings
@@ -13,8 +20,19 @@ from jiansu_logistics.forwarders import form_builder
 from jiansu_logistics.products import invoice_ops
 
 
+def mark_unverified(path: Path, fba: str) -> Path:
+    marker = Path(str(path) + ".UNVERIFIED")
+    marker.write_text(json.dumps({
+        "file": str(path), "fba": fba,
+        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+        "note": "生成后必须人工核对;核对完成跑 invoice_verify 清标记"},
+        ensure_ascii=False, indent=1), encoding="utf-8")
+    return marker
+
+
 class Command(BaseCommand):
-    help = "按 FBA 货件出物流发票;自动按货代选模板"
+    help = "按 FBA 货件出物流发票;缺字段整单失败,生成后必须人工核验"
 
     def add_arguments(self, parser):
         parser.add_argument("--fba", required=True, help="FBA 货件号")
@@ -24,43 +42,63 @@ class Command(BaseCommand):
                             help="auto=按货代自动选;手动指定仅调试用")
         parser.add_argument("--out", default="", help="输出路径(默认 data/forms/)")
         parser.add_argument("--no-images", action="store_true", help="开源通达:不下载/嵌图")
+        parser.add_argument("--tax", default="", help="交税方式: 包税 / 自税递延(默认按渠道名推断)")
+        parser.add_argument("--customs-mode", default="买单报关", help="报关方式(默认 买单报关)")
+        parser.add_argument("--clearance", default="", help="清关方式(可选)")
+        parser.add_argument("--vat", default="", help="VAT号(自税递延必填)")
+        parser.add_argument("--eori", default="", help="EORI号(自税递延必填)")
+        parser.add_argument("--reg-company", default="", help="注册公司(自税递延)")
+        parser.add_argument("--reg-addr", default="", help="注册地址(自税递延)")
+        parser.add_argument("--shop-link", default="", help="店铺链接(开源通达必填)")
+        parser.add_argument("--insurance-amount", default="", help="保险金额(默认清空模板样例)")
+        parser.add_argument("--overwrite", action="store_true", help="覆盖已存在的发票文件")
 
     def handle(self, *args, **opts):
         layout = opts["layout"]
+        ctx, ctx_err = invoice_ops.plan_context(opts["plan"], opts["fba"])
+        if ctx_err:
+            raise CommandError(ctx_err)
         if layout == "auto":
-            ctx, err = invoice_ops.plan_context(opts["plan"], opts["fba"])
-            if err:
-                raise CommandError(err)
-            provider = invoice_ops.norm_provider(ctx["provider"])
+            provider = invoice_ops.norm_provider(ctx.get("provider") or "")
             if provider in form_builder.LAYOUTS:
-                out = opts["out"] or str(
-                    Path(settings.BASE_DIR) / "data" / "forms" / f"{provider}_{opts['fba']}.xlsx")
+                out = Path(opts["out"] or (Path(settings.BASE_DIR) / "data" / "forms"
+                                           / f"{provider}_{opts['fba']}.xlsx"))
+                if out.exists() and not opts["overwrite"]:
+                    raise CommandError(f"目标文件已存在: {out}(确认覆盖加 --overwrite)")
                 call_command("form_build", plan=opts["plan"], fba=opts["fba"],
-                             provider=provider, out=out)
+                             provider=provider, out=str(out),
+                             vat=opts["vat"], eori=opts["eori"])
+                mark_unverified(out, opts["fba"])
                 self.stdout.write(self.style.SUCCESS(f"{provider} 发票已出: {out}"))
+                self._verify_notice(out)
                 return
             if provider == "开源通达":
                 layout = "开源通达"
             else:
                 raise CommandError(f"{provider or '未知货代'} 没有对应发票模板;"
-                                   f"现有: {'/'.join(form_builder.LAYOUTS)}/开源通达")
+                                   f"现有: {'/'.join(form_builder.LAYOUTS)}/开源通达/通用")
 
         rep, err = invoice_ops.build(
             opts["fba"], opts["plan"], layout=layout,
-            out=opts["out"] or None, images=not opts["no_images"])
+            out=opts["out"] or None, images=not opts["no_images"],
+            tax=opts["tax"], customs_mode=opts["customs_mode"],
+            clearance=opts["clearance"], vat=opts["vat"], eori=opts["eori"],
+            reg_company=opts["reg_company"], reg_addr=opts["reg_addr"],
+            shop_link=opts["shop_link"], insurance_amount=opts["insurance_amount"],
+            overwrite=opts["overwrite"])
         if err:
             raise CommandError(err)
-        if not rep["rows"]:
-            for m in rep["mixed"]:
-                self.stdout.write(self.style.WARNING(f"混装箱(人工): {m['箱号']} {m['内容']}"))
-            for m in rep["missing"]:
-                self.stdout.write(self.style.WARNING(f"{m.get('箱号')}: {m['原因']}"))
-            raise CommandError("这条 FBA 没有能自动写的箱")
+        path = rep.get("path")
+        if not path:
+            raise CommandError("发票没有产出(检查明细)")
+        mark_unverified(Path(path), opts["fba"])
+        self.stdout.write(self.style.SUCCESS(f"发票已出: {path}"))
+        self.stdout.write(f"明细 {rep['rows']} 行 | 图片 {rep['images']} 张 | "
+                          f"箱 {rep['boxes']} 个 | sha256 {rep.get('sha256', '')[:12]}…")
+        self._verify_notice(path)
 
-        self.stdout.write(self.style.SUCCESS(f"发票已出: {rep['path']}"))
-        self.stdout.write(f"明细 {rep['rows']} 行 | 图片 {rep['images']} 张 | 箱 {rep['boxes']} 个")
-        for m in rep["mixed"]:
-            self.stdout.write(self.style.WARNING(f"混装箱(没写,人工处理): {m['箱号']} {m['内容']}"))
-        for m in rep["missing"]:
-            self.stdout.write(self.style.WARNING(
-                f"{m.get('箱号')} {m.get('sku', '')}: {m['原因']}"))
+    def _verify_notice(self, path) -> None:
+        self.stdout.write(self.style.WARNING(
+            "⚠ 生成 ≠ 可下单:必须人工核对发票与货单(品名/HS/单价/税号/地址/金额),"
+            "核对无误后执行:"))
+        self.stdout.write(f"  invoice_verify --file \"{path}\" --by <核对人>")
