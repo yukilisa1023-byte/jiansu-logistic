@@ -40,3 +40,4 @@ class Command(BaseCommand):
         if err:
             raise CommandError(err)
         call_command("sp_create", spec=str(spec), confirm=confirm)
+        self.stdout.write("下一步: 采购 lockStock 配货完成后 → pipeline_send --sn <SP单号>")

@@ -69,6 +69,7 @@ class Command(BaseCommand):
         if not write:
             self.stdout.write(self.style.WARNING(
                 f"dry-run。写入加 --write --confirm {plan}"))
+            self.stdout.write(f"回填后生成发货单: pipeline_sp --plan {plan}")
             return
         err = sp_ops.require_confirm(confirm, {plan})
         if err:
@@ -80,6 +81,7 @@ class Command(BaseCommand):
                 raise CommandError(f"{t['fba']} 回填失败: {err}")
             self.stdout.write(self.style.SUCCESS(f"{t['fba']} 已回填;返回 {data}"))
         self.stdout.write("注意:开放接口读不回追踪码,去领星页面人工核一次")
+        self.stdout.write(f"下一步: 生成发货单 → pipeline_sp --plan {plan}")
 
     def _provider(self, plan: str, fba: str) -> str:
         ctx, _ = plan_context(plan, fba)
