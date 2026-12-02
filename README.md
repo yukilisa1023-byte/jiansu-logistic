@@ -236,6 +236,8 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 - 配置在 `.env`(不入库)：`TRILIUM_BASE/TRILIUM_TOKEN/TRILIUM_PARENT_ID/TRILIUM_JOURNAL_ID`
 - 幂等:表格按标题复用子笔记;流程图按 sha256 跳过未变化;ETAPI 上传附件接口此版本不可用,图片走 data URI(Trilium 自动转附件/直接渲染)
 
+**交互版 HTML(手动一次)**:Trilium 编辑器里把 `docs/lingxing-flow.html` 拖进笔记 → 运行 `python tools/trilium_attach_link.py` 自动补「打开交互流程图」链接(ETAPI 附件上传接口这版不可用,只能网页端手动拖)。
+
 ## 物流商信用（事故档案）
 
 丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`。
