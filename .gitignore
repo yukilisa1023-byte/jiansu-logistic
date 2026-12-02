@@ -23,3 +23,4 @@ data/
 *.key
 backups/
 docs/*.visual-check*
+docs/_svg_preview.png

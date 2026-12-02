@@ -136,13 +136,14 @@ def main():
         journal = env.get("TRILIUM_JOURNAL_ID")
         if not journal:
             sys.exit("缺 TRILIUM_JOURNAL_ID(流程图挂在哪个笔记下)")
-        png = Path(args.diagram)
-        raw = png.read_bytes()
+        diagram = Path(args.diagram)
+        raw = diagram.read_bytes()
         b64 = base64.b64encode(raw).decode()
+        mime = "image/svg+xml" if diagram.suffix.lower() == ".svg" else "image/png"
         import hashlib
         digest = hashlib.sha256(raw).hexdigest()[:16]
         mark = "见素物流 · 领星流程图"
-        block = (f'<h2>{mark}</h2><!--diagram:{digest}--><p><img src="data:image/png;base64,{b64}" '
+        block = (f'<h2>{mark}</h2><!--diagram:{digest}--><p><img src="data:{mime};base64,{b64}" '
                  f'alt="领星全流程" style="max-width:100%"></p>')
         cur = requests.get(f"{base}/etapi/notes/{journal}/content",
                            headers=H, timeout=10).text

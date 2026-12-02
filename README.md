@@ -229,6 +229,13 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
 只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
 
+## 笔记同步（Trilium）
+
+- 流程表 + 流程图同步脚本：`python tools/trilium_sync.py --diagram docs/lingxing-flow.svg`
+- 子笔记：流程表(HTML 表)；原笔记「领星端」后：流程图(当前 SVG 矢量,PNG 可换)
+- 配置在 `.env`(不入库)：`TRILIUM_BASE/TRILIUM_TOKEN/TRILIUM_PARENT_ID/TRILIUM_JOURNAL_ID`
+- 幂等:表格按标题复用子笔记;流程图按 sha256 跳过未变化;ETAPI 上传附件接口此版本不可用,图片走 data URI(Trilium 自动转附件/直接渲染)
+
 ## 物流商信用（事故档案）
 
 丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`。
