@@ -42,3 +42,11 @@ class IncidentLinkTest(TestCase):
         out2 = []
         call_command("carrier_incident_link", stdout=type("W", (), {"write": out2.append})())
         self.assertIn("物流商不一致", "".join(out2))
+
+
+class TrustScoreTest(TestCase):
+    def test_score_and_grade(self) -> None:
+        from .services import trust_score
+        self.assertEqual(trust_score(1000, 1, 0, 0, 0), (99.0, "A"))
+        self.assertEqual(trust_score(1000, 2, 1, 1, 0)[1], "B")
+        self.assertEqual(trust_score(0, 3, 0, 2, 3)[1], "D")

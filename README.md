@@ -237,6 +237,8 @@ uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
 
 丢货率 = 丢货事故数 ÷ 领星发货票数（按物流商名匹配，匹配不上只报事故数）。理赔状态:未报/已报/已赔/拒赔。
 
+信用分(运营参考,权重在 `carriers/services.py` 顶部):100 起扣——丢货率每 1% 扣 10(上限 40)、延误率每 1% 扣 5(上限 20)、每条拒赔扣 8、每条丢货未报扣 5;A≥90 / B≥75 / C≥60 / D。
+
 事故填了运单/FBA/计划号后，后台保存时自动关联领星发货单；存量批量回填 `carrier_incident_link`（dry-run → `--write --confirm <条数>`），物流商与发货单不一致会报警。
 
 ## 报价

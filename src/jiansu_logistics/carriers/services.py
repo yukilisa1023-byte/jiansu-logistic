@@ -26,3 +26,27 @@ def check_incident(incident) -> tuple[str, Shipment | None]:
     if incident.carrier.name not in (ship.logistics_provider_name or ""):
         return f"{MISMATCH}: 事故={incident.carrier.name} 发货单={ship.logistics_provider_name}", ship
     return "ok", ship
+
+
+# 信用分权重(运营参考口径,可按需调)
+W_LOSS = 10.0      # 每 1% 丢货率扣分
+CAP_LOSS = 40.0
+W_DELAY = 5.0      # 每 1% 延误率扣分
+CAP_DELAY = 20.0
+P_REJECTED = 8.0   # 每条拒赔
+P_UNCLAIMED = 5.0  # 每条丢货未报
+
+
+def trust_score(ships: int, lost: int, delayed: int,
+                rejected: int, unclaimed_lost: int) -> tuple[float, str]:
+    """信用分 100 起扣:丢货率、延误率、拒赔、丢货未报。等级 A≥90 B≥75 C≥60 D。"""
+    if ships:
+        loss_pts = min(CAP_LOSS, W_LOSS * lost / ships * 100)
+        delay_pts = min(CAP_DELAY, W_DELAY * delayed / ships * 100)
+    else:
+        loss_pts = min(CAP_LOSS, lost * P_UNCLAIMED)
+        delay_pts = min(CAP_DELAY, delayed * 3.0)
+    score = max(0.0, 100 - loss_pts - delay_pts
+                - rejected * P_REJECTED - unclaimed_lost * P_UNCLAIMED)
+    grade = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D"
+    return round(score, 1), grade
