@@ -225,6 +225,18 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
 只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
 
+## 物流商信用（事故档案）
+
+丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`，后台录入：`/admin/carriers/carrierincident/`（按物流商/类型/理赔状态筛选，日期层级）。
+
+```bash
+uv run python manage.py carrier_trust            # 汇总:发货票数/丢货/破损/延误/丢货率/理赔合计
+uv run python manage.py carrier_trust --demo     # 无数据时插 DEMO 样例
+uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
+```
+
+丢货率 = 丢货事故数 ÷ 领星发货票数（按物流商名匹配，匹配不上只报事故数）。理赔状态:未报/已报/已赔/拒赔。
+
 ## 报价
 
 导入「物流渠道产品经济性排名」工作簿(每产品一个 sheet,每重量档一条 Quote):

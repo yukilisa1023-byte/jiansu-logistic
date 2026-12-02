@@ -13,3 +13,33 @@ class Carrier(models.Model):
 
     def __str__(self) -> str:
         return self.name
+
+
+class CarrierIncident(models.Model):
+    """物流商事故记录(丢货/破损/延误/理赔)。物流信任档案的数据源。"""
+
+    KIND_CHOICES = [("lost", "丢货"), ("damaged", "破损"),
+                    ("delayed", "延误"), ("other", "其他")]
+    CLAIM_CHOICES = [("none", "未报"), ("filed", "已报"),
+                     ("paid", "已赔"), ("rejected", "拒赔")]
+
+    carrier = models.ForeignKey(Carrier, on_delete=models.CASCADE,
+                                related_name="incidents", verbose_name="物流商")
+    kind = models.CharField("类型", max_length=8, choices=KIND_CHOICES, default="lost")
+    occurred_on = models.DateField("发生日期")
+    reference = models.CharField("运单/FBA/计划号", max_length=128, blank=True, default="")
+    sku = models.CharField("SKU", max_length=64, blank=True, default="")
+    qty = models.PositiveIntegerField("件数", default=0)
+    amount = models.DecimalField("货值", max_digits=12, decimal_places=2, null=True, blank=True)
+    claim_amount = models.DecimalField("理赔金额", max_digits=12, decimal_places=2, null=True, blank=True)
+    claim_status = models.CharField("理赔状态", max_length=8, choices=CLAIM_CHOICES, default="none")
+    description = models.TextField("经过", blank=True, default="")
+    created_at = models.DateTimeField("记录时间", auto_now_add=True)
+
+    class Meta:
+        verbose_name = "物流商事故"
+        verbose_name_plural = "物流商事故"
+        indexes = [models.Index(fields=["carrier", "kind"])]
+
+    def __str__(self) -> str:
+        return f"{self.carrier} {self.get_kind_display()} {self.occurred_on}"
