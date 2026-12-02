@@ -22,3 +22,4 @@ data/
 *.pem
 *.key
 backups/
+docs/*.visual-check*

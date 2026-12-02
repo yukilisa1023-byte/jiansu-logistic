@@ -1,0 +1,264 @@
+{
+  "schema_version": 1,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "见素物流 · 领星全流程",
+    "locale": "zh-CN",
+    "output": "lingxing-flow.html",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "ops",
+      "label": "人工（运营/采购）"
+    },
+    {
+      "id": "tool",
+      "label": "工具命令"
+    },
+    {
+      "id": "ext",
+      "label": "外部平台"
+    },
+    {
+      "id": "data",
+      "label": "本地数据"
+    },
+    {
+      "id": "stop",
+      "label": "停机报人",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "plan",
+    "sync",
+    "sta",
+    "pack",
+    "place",
+    "forms",
+    "order",
+    "flow2"
+  ],
+  "nodes": [
+    {
+      "id": "plan",
+      "lane": "ops",
+      "col": 0,
+      "type": "external",
+      "label": "建发货计划",
+      "sublabel": "领星后台(线外)"
+    },
+    {
+      "id": "sync",
+      "lane": "tool",
+      "col": 0,
+      "type": "backend",
+      "label": "主数据同步",
+      "sublabel": "sync_master"
+    },
+    {
+      "id": "sta",
+      "lane": "tool",
+      "col": 1,
+      "type": "backend",
+      "label": "①建 STA",
+      "sublabel": "pipeline_run"
+    },
+    {
+      "id": "pack",
+      "lane": "ops",
+      "col": 2,
+      "type": "frontend",
+      "label": "②装箱",
+      "sublabel": "packing 页(人工)"
+    },
+    {
+      "id": "place",
+      "lane": "ops",
+      "col": 3,
+      "type": "frontend",
+      "label": "③分仓确认",
+      "sublabel": "placement 页"
+    },
+    {
+      "id": "forms",
+      "lane": "tool",
+      "col": 4,
+      "type": "backend",
+      "label": "④箱唛表单",
+      "sublabel": "labels·form_build"
+    },
+    {
+      "id": "order",
+      "lane": "ops",
+      "col": 5,
+      "type": "external",
+      "label": "⑦货代下单",
+      "sublabel": "核对后 fw_import"
+    },
+    {
+      "id": "lx",
+      "lane": "ext",
+      "col": 1,
+      "type": "cloud",
+      "label": "领星接口",
+      "sublabel": "SOCKS 隧道"
+    },
+    {
+      "id": "fw",
+      "lane": "ext",
+      "col": 5,
+      "type": "cloud",
+      "label": "货代平台×5",
+      "sublabel": "Playwright 会话"
+    },
+    {
+      "id": "fs",
+      "lane": "ext",
+      "col": 4,
+      "type": "cloud",
+      "label": "飞书打包群",
+      "sublabel": "箱唛+货唛 PDF"
+    },
+    {
+      "id": "db",
+      "lane": "data",
+      "col": 0,
+      "type": "database",
+      "label": "SQLite+data",
+      "sublabel": "缓存/唯一副本"
+    },
+    {
+      "id": "block",
+      "lane": "stop",
+      "col": 3,
+      "type": "security",
+      "label": "异常停机",
+      "sublabel": "缺货/混票/品名",
+      "tag": "护栏"
+    },
+    {
+      "id": "flow2",
+      "lane": "tool",
+      "col": 5,
+      "type": "backend",
+      "label": "⑤追踪→⑩发货",
+      "sublabel": "track·sp·send"
+    }
+  ],
+  "edges": [
+    {
+      "from": "plan",
+      "to": "sync",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "sync",
+      "to": "sta",
+      "variant": "emphasis"
+    },
+    {
+      "from": "sta",
+      "to": "pack",
+      "variant": "emphasis"
+    },
+    {
+      "from": "pack",
+      "to": "place",
+      "variant": "emphasis"
+    },
+    {
+      "from": "place",
+      "to": "forms",
+      "variant": "emphasis"
+    },
+    {
+      "from": "forms",
+      "to": "order",
+      "variant": "emphasis"
+    },
+    {
+      "from": "sta",
+      "to": "lx",
+      "variant": "dashed",
+      "label": "API",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "order",
+      "to": "fw",
+      "variant": "dashed",
+      "route": "outside-right",
+      "fromSide": "right",
+      "toSide": "right",
+      "label": "下单"
+    },
+    {
+      "from": "forms",
+      "to": "fs",
+      "variant": "dashed",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "sync",
+      "to": "db",
+      "variant": "dashed",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "place",
+      "to": "block",
+      "variant": "security",
+      "label": "异常停",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "from": "order",
+      "to": "flow2",
+      "variant": "emphasis",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "人工只碰两页",
+      "items": [
+        "装箱、分仓在页面操作",
+        "货代下单前人工核对货单/发票",
+        "其余命令自动推进"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "停机报人",
+      "items": [
+        "库存不足 / 混装箱 / 品名对不上 → 停机",
+        "多 STA 混票拒绝执行",
+        "确认闸必须原样列全单号"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "数据口径",
+      "items": [
+        "领星派生数据是 7 天工作缓存（只清终态）",
+        "报价是唯一副本，备份 = 复制 db 文件",
+        "发票生成后必须 invoice_verify 人工核验"
+      ]
+    }
+  ]
+}
