@@ -3,7 +3,8 @@
 - 本地:出处里的 FBA 号 → 计划明细 PlanItem 反查 SKU
 - 在线(--online):本地对不上时,按 FBA 打领星 listShipmentBoxes 逐店铺查箱子
 
-唯一命中才挂;一票多 SKU / 查不到 → 只报告,等人工 products_verdict。
+唯一命中才挂;同父体兄弟款(同款不同色/码)按 scan 口径每款各挂一条;
+跨品类混装 / 查不到 → 只报告,等人工 products_verdict(一行的品名/HS/单价套不到别类)。
 """
 import difflib
 from pathlib import Path
@@ -13,7 +14,8 @@ from django.core.management.base import BaseCommand, CommandError
 from jiansu_logistics.lingxing import track_ops
 from jiansu_logistics.lingxing.models import Product, Seller
 from jiansu_logistics.products.models import Customs, Unclaimed
-from jiansu_logistics.products.sync import _skus_for_fba, find_fbas, is_vine_file
+from jiansu_logistics.products.sync import (
+    _same_parent, _skus_for_fba, find_fbas, is_vine_file)
 
 
 def online_skus(fba: str) -> tuple[set[str], str]:
@@ -96,11 +98,12 @@ class Command(BaseCommand):
                     self.stdout.write(
                         f"[疑] {tag} 计划只有 {sku}({p.product_name}),品名对不上,不自动挂")
                     continue
-                dup = Customs.objects.filter(
-                    src_file=c.src_file, sku=sku, provider=c.provider,
-                    country=c.country).exclude(pk=c.pk).first()
-                attach.append((c, sku, dup))
-                self.stdout.write(f"[{'并' if dup else '挂'}] {tag} → {sku}  ({Path(c.src_file).name})")
+                attach.append((c, [sku]))
+                self.stdout.write(f"[挂] {tag} → {sku}  ({Path(c.src_file).name})")
+            elif skus and all(_same_parent(sorted(skus)[0], s) for s in sorted(skus)[1:]):
+                attach.append((c, sorted(skus)))
+                self.stdout.write(f"[展] {tag} → {len(skus)} 个同父体款: {sorted(skus)}"
+                                  f"  ({Path(c.src_file).name})")
             elif skus:
                 self.stdout.write(f"[多] {tag} 命中 {len(skus)} 个 SKU: {sorted(skus)}")
             elif fbas:
@@ -114,12 +117,18 @@ class Command(BaseCommand):
             return
         if confirm != str(len(attach)):
             raise CommandError(f"--confirm 应原样输入可挂条数 {len(attach)},收到 {confirm!r}")
-        for c, sku, dup in attach:
-            if dup:
-                merge_into(dup, c)
-                Customs.objects.filter(pk=c.pk).delete()
-            else:
-                Customs.objects.filter(pk=c.pk).update(sku=sku)
+        for c, skus in attach:
+            for sku in skus:
+                dup = Customs.objects.filter(
+                    src_file=c.src_file, sku=sku, provider=c.provider,
+                    country=c.country).exclude(pk=c.pk).first()
+                if dup:
+                    merge_into(dup, c)
+                else:
+                    Customs.objects.create(
+                        sku=sku, provider=c.provider, country=c.country,
+                        **{f: getattr(c, f) for f in MERGE_FIELDS})
+            Customs.objects.filter(pk=c.pk).delete()
             Unclaimed.objects.filter(
                 key=f"customs:{Path(c.src_file).name}:{c.country}").delete()
         left = Customs.objects.filter(sku="").count()

@@ -119,3 +119,18 @@ class LooksLikeTest(SimpleTestCase):
         self.assertTrue(looks_like("跑步灯", "反光跑步马甲灯-1"))
         self.assertTrue(looks_like("扭矩扳手", "扭力扳手-15件套"))
         self.assertTrue(looks_like("", "随便"))
+
+
+class AttachCommandTest(TestCase):
+    def test_parent_expand_writes_each_sku(self) -> None:
+        from django.core.management import call_command
+        upsert_plan({"ispg_id": 9, "seq": "RP-AT",
+                     "list": [{"isp_id": 1, "sku": "WIN-BUN-011P", "msku": "M1"},
+                              {"isp_id": 2, "sku": "WIN-BUN-012P", "msku": "M2"}]})
+        PlanItem.objects.update(raw_json={"mws_relate": [{"shipment_mws_sn": "FBA15ABC1234"}]})
+        Customs.objects.create(sku="", provider="欧克", country="DE", name_cn="拇趾矫正套",
+                               src_file=r"D:\货件信息\欧克\脚趾DE FBA15ABC1234.xls",
+                               raw_json={"data": ["FBA15ABC1234"]})
+        call_command("customs_attach", "--write", "--confirm", "1", verbosity=0)
+        rows = sorted(Customs.objects.values_list("sku", flat=True))
+        self.assertEqual(rows, ["WIN-BUN-011P", "WIN-BUN-012P"])
