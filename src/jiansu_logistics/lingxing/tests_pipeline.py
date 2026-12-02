@@ -10,6 +10,7 @@ from .management.commands.pipeline_run import provider_of
 from .management.commands.pipeline_track import ready_pairs
 from .models import Shipment
 from .status import stage_of
+from .sync import upsert_plan
 
 
 class PipelineTests(TestCase):
@@ -59,3 +60,19 @@ class PipelineTests(TestCase):
         buf = io.StringIO()
         call_command("pipeline_run", plan="RP-T", stdout=buf)
         self.assertIn("人工装箱", buf.getvalue())
+
+
+class PlanIssuesTest(TestCase):
+    def test_flags_mixed_country_and_missing_fields(self):
+        from jiansu_logistics.lingxing.status import plan_stages
+        upsert_plan({"ispg_id": 88, "seq": "RP-ISSUE", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国",
+             "sta_inbound_plan_id": "wf-a"},
+            {"isp_id": 2, "sku": "", "msku": "M2", "nation": "法国",
+             "fnsku": "", "sta_inbound_plan_id": "wf-b"},
+        ]})
+        row = [r for r in plan_stages(100) if r["plan"] == "RP-ISSUE"][0]
+        self.assertIn("混国家", row["issues"])
+        self.assertIn("多STA", row["issues"])
+        self.assertIn("缺FNSKU", row["issues"])
+        self.assertIn("缺SKU映射", row["issues"])

@@ -14,7 +14,8 @@ class Command(BaseCommand):
         if not rows:
             self.stdout.write("没有计划")
             return
-        self.stdout.write(f"{'计划':<12} {'国家':<6} {'阶段':<10} 下一步")
+        self.stdout.write(f"{'计划':<12} {'国家':<6} {'阶段':<10} {'异常':<18} 下一步")
         for r in rows:
             self.stdout.write(
-                f"{r['plan']:<12} {r['nation'] or '-':<6} {r['stage']:<10} {r['next']}")
+                f"{r['plan']:<12} {r['nation'] or '-':<6} {r['stage']:<10} "
+                f"{r.get('issues') or '-':<18} {r['next']}")

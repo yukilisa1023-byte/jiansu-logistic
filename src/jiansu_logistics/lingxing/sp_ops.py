@@ -94,7 +94,8 @@ def prepare_spec(plan_seq: str):
         for it in s.get("items_raw") or []:
             plan_item = by_msku.get(it["msku"])
             if not plan_item:
-                return None, f"货件明细 MSKU {it['msku']} 在计划行里找不到"
+                return None, (f"异常:货件明细 MSKU {it['msku']} 在计划行里找不到"
+                              "(计划可能换过物流商/待重建,需人工核对)")
             if not plan_item.fnsku:
                 return None, f"计划行 {it['msku']} 缺 FNSKU,不能生成发货单"
             rows.append({

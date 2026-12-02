@@ -87,8 +87,20 @@ def plan_stages(limit: int = 50) -> list[dict]:
         accepted = True if first.plan.placement_accepted_at else None
         stage, nxt = stage_of(has_sta, box_archive(seq), bool(fbas),
                               agg_status(fbas), accepted)
+        issues = []
+        nations = sorted({it.nation for it in items if it.nation})
+        if len(nations) > 1:
+            issues.append("混国家:" + "/".join(nations))
+        stas = {it.sta_inbound_plan_id for it in items if it.sta_inbound_plan_id}
+        if len(stas) > 1:
+            issues.append(f"多STA:{len(stas)}")
+        if any(not it.fnsku for it in items):
+            issues.append("缺FNSKU")
+        if any(not it.sku for it in items):
+            issues.append("缺SKU映射")
         out.append({
             "plan": seq, "nation": first.nation, "channel": first.logistics_name,
             "stage": stage, "next": nxt.format(plan=seq), "fba": ",".join(fbas),
+            "issues": ",".join(issues),
         })
     return out

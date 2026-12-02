@@ -131,6 +131,8 @@ uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
 
 只发 `status=0`(待发货);已发货/待配货跳过,不混发。
 
+阶段总览(`pipeline_status`)带「异常」列:混国家、多 STA、缺 FNSKU、缺 SKU 映射会直接标出;货件装箱明细 MSKU 不在计划行(常见于换物流商/待重建的计划)在生成发货单时报「异常」并停止,这类计划等重建即可,不必手工补。
+
 阶段总览:
 
 ```bash
