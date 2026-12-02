@@ -1,0 +1,201 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "见素物流板块 · 后端业务层模块完成度",
+    "locale": "zh-CN",
+    "output": "backend-modules.html",
+    "quality_profile": "showcase"
+  },
+  "components": [
+    {
+      "id": "externals",
+      "type": "external",
+      "label": "外部系统",
+      "sublabel": "领星开放接口 · 货代平台 ×6 · 飞书 · AstrBot 微信",
+      "pos": [
+        60,
+        40
+      ],
+      "size": [
+        1250,
+        70
+      ]
+    },
+    {
+      "id": "app-lingxing",
+      "type": "backend",
+      "label": "lingxing",
+      "sublabel": "领星全链路 31 命令",
+      "tag": "✅ 同步·STA·装箱·分仓·追踪·发货单·费用预估",
+      "pos": [
+        60,
+        210
+      ],
+      "size": [
+        210,
+        84
+      ]
+    },
+    {
+      "id": "app-forwarders",
+      "type": "backend",
+      "label": "forwarders",
+      "sublabel": "货代平台 9 命令",
+      "tag": "✅ 登录·表单·下单·货唛·查询·取消·飞书发送",
+      "pos": [
+        330,
+        210
+      ],
+      "size": [
+        210,
+        84
+      ]
+    },
+    {
+      "id": "app-products",
+      "type": "backend",
+      "label": "products",
+      "sublabel": "商品库/报关 9 命令",
+      "tag": "✅ 产品·映射·报关行·补挂·relabel·判定·发票",
+      "pos": [
+        600,
+        210
+      ],
+      "size": [
+        210,
+        84
+      ]
+    },
+    {
+      "id": "app-quotes",
+      "type": "backend",
+      "label": "quotes",
+      "sublabel": "报价 3 命令 + webhook",
+      "tag": "✅ 入库存档·比价·bot 报价·发票分析",
+      "pos": [
+        870,
+        210
+      ],
+      "size": [
+        210,
+        84
+      ]
+    },
+    {
+      "id": "app-carriers",
+      "type": "backend",
+      "label": "carriers",
+      "sublabel": "物流商骨架",
+      "tag": "⬜ 空壳:仅 models/admin,业务全在 forwarders",
+      "pos": [
+        1140,
+        210
+      ],
+      "size": [
+        170,
+        84
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "SQLite + data/ 文件",
+      "sublabel": "data/db.sqlite3(WAL) · labels/forms/packing/sp_specs/img_cache",
+      "pos": [
+        60,
+        450
+      ],
+      "size": [
+        1250,
+        70
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "lingxing-ext",
+      "from": "app-lingxing",
+      "to": "externals",
+      "label": "开放接口 (SSH -D 1080)",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "forwarders-ext",
+      "from": "app-forwarders",
+      "to": "externals",
+      "label": "Playwright / 飞书 API",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "quotes-ext",
+      "from": "app-quotes",
+      "to": "externals",
+      "label": "微信 webhook",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "lingxing-db",
+      "from": "app-lingxing",
+      "to": "db",
+      "label": "ORM",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "forwarders-db",
+      "from": "app-forwarders",
+      "to": "db",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "products-db",
+      "from": "app-products",
+      "to": "db",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "quotes-db",
+      "from": "app-quotes",
+      "to": "db",
+      "fromSide": "bottom",
+      "toSide": "top"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "lingxing 已落地",
+      "items": [
+        "同步:sync_master(渠道/产品/库存/计划)· sync_shipments · 自检页 /lingxing/",
+        "管线:pipeline_run/track/sp/send · sta_create · packing · placement(含刷仓) · delivery · labels · track",
+        "发货单:sp_prepare/precheck/create/send · 费用预估 estimate_fees · 管线总览 pipeline_status"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "其他 app 已落地",
+      "items": [
+        "forwarders:fw_login/query/import/label/cancel · form_build(四家坐标) · template_scan · feishu_send_labels",
+        "products:sync_master products · products_detail/link/show/gaps · customs_scan/attach/relabel · products_verdict · invoice_build",
+        "quotes:quotes_import/compare · /quotes/bot/ webhook · invoice_analyze(发票/账单解析)"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "缺口",
+      "items": [
+        "carriers 空壳:物流商主数据可并入 lingxing.Channel 或补齐",
+        "报价四国时效/经济对比表仍由外部脚本生成(meayll-kol/tools),未内建为 quotes 命令",
+        "20 人部署/账号(team_user 已有命令)未上线"
+      ]
+    }
+  ]
+}
