@@ -4,7 +4,9 @@ from datetime import date, datetime
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.carriers.models import Carrier, CarrierIncident
-from jiansu_logistics.carriers.services import check_incident
+from decimal import Decimal, InvalidOperation
+
+from jiansu_logistics.carriers.services import carrier_for_name, check_incident
 
 
 class Command(BaseCommand):
@@ -26,9 +28,15 @@ class Command(BaseCommand):
 
     def handle(self, *args, carrier, kind, date, ref, sku, qty, amount,
                claim_status, claim_amount, desc, **opts):
-        c = Carrier.objects.filter(name=carrier).first()
+        c = carrier_for_name(carrier)
         if not c:
-            raise CommandError(f"物流商不存在: {carrier}(先建 Carrier)")
+            raise CommandError(f"物流商不存在: {carrier}(先建 Carrier 或 carrier_sync)")
+        for label, v in (("--amount", amount), ("--claim-amount", claim_amount)):
+            if v:
+                try:
+                    Decimal(str(v))
+                except InvalidOperation:
+                    raise CommandError(f"{label} 不是数字: {v}")
         try:
             occurred = datetime.strptime(date, "%Y-%m-%d").date() if date else __import__("datetime").date.today()
         except ValueError:
@@ -41,6 +49,7 @@ class Command(BaseCommand):
         status, ship = check_incident(inc)
         if ship:
             inc.shipment = ship
+            inc.shipment_sn = ship.shipment_sn
         inc.save()
         msg = f"已记录 #{inc.pk}: {c.name} {inc.get_kind_display()} {occurred}"
         if ship:

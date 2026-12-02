@@ -11,7 +11,7 @@ from django.core.management.base import BaseCommand
 from django.db.models import Count, Q, Sum
 
 from jiansu_logistics.carriers.models import Carrier, CarrierIncident
-from jiansu_logistics.carriers.services import trust_score
+from jiansu_logistics.carriers.services import name_variants, trust_score
 from jiansu_logistics.lingxing.models import Shipment
 
 
@@ -63,8 +63,10 @@ class Command(BaseCommand):
         self.stdout.write(f"{'物流商':<10}{'发货票':>6}{'丢货':>5}{'破损':>5}{'延误':>5}"
                           f"{'丢货率':>8}{'拒赔':>5}{'信用分':>7}{'级':>3}{'理赔合计':>10}")
         for c in rows:
-            ships = Shipment.objects.filter(
-                logistics_provider_name__contains=c.name).count()
+            q = Q()
+            for v in name_variants(c):
+                q |= Q(logistics_provider_name__contains=v)
+            ships = Shipment.objects.filter(q).count()
             rate = f"{c.lost / ships:.1%}" if ships else "-"
             score, grade = trust_score(ships, c.lost, c.delayed, c.rejected, c.unclaimed)
             self.stdout.write(f"{c.name:<10}{ships:>6}{c.lost:>5}{c.damaged:>5}"

@@ -3,6 +3,8 @@ from django.db import models
 
 class Carrier(models.Model):
     name = models.CharField("名称", max_length=64, unique=True)
+    aliases = models.CharField("别名", max_length=256, blank=True, default="",
+                               help_text="逗号分隔(如 领星/报价表里的不同叫法)")
     contact = models.CharField("联系方式", max_length=128, blank=True, default="")
     notes = models.TextField("备注", blank=True, default="")
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
@@ -28,6 +30,8 @@ class CarrierIncident(models.Model):
     kind = models.CharField("类型", max_length=8, choices=KIND_CHOICES, default="lost")
     occurred_on = models.DateField("发生日期")
     reference = models.CharField("运单/FBA/计划号", max_length=128, blank=True, default="")
+    shipment_sn = models.CharField("发货单号(快照)", max_length=32, blank=True, default="",
+                                   help_text="发货单 7 天缓存清掉后仍可追溯")
     shipment = models.ForeignKey("lingxing.Shipment", null=True, blank=True,
                                  on_delete=models.SET_NULL, related_name="incidents",
                                  verbose_name="关联发货单")

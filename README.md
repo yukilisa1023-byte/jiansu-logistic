@@ -247,6 +247,11 @@ uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
 
 事故填了运单/FBA/计划号后，后台保存时自动关联领星发货单；存量批量回填 `carrier_incident_link`（dry-run → `--write --confirm <条数>`），物流商与发货单不一致会报警。
 
+**物流商骨架（2026-12 审计修复）**：
+- `Carrier.aliases` 别名：报价表/领星叫法不同（欧克 vs 欧克国际、运达通 vs 运达通卡航、百易 vs 百易卡航、智谷 vs 智谷供应链），事故录入/关联/信用分分母均按别名匹配
+- `carrier_sync`：规范名+别名、合并重复物流商（报价/事故转过去再删）、按领星发货单补齐缺失物流商骨架；只做欧洲，日本/美国/自提/海外仓不建；dry-run → `--write --confirm <条数>`
+- 事故保存时快照 `shipment_sn`（发货单 7 天缓存清掉后仍可追溯）
+
 ## 报价（2026-12 解析重做：按货代分家）
 
 - **只做欧洲**：DE/FR/GB/ES/IT/PL/NL/BE/AT/DK/SE/FI/IE/PT/GR/HU/RO/BG/SK/SI/LT/EE/LV/LU/HR/CZ/CH/NO/MT/CY 白名单；美/加/日/澳/墨等在入库与比价/时效分析时一律剔除（导入统计显示「非欧忽略」）；`quotes_prune_non_europe` 可清历史非欧行

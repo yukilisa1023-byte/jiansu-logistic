@@ -28,5 +28,6 @@ class Command(BaseCommand):
         if confirm != str(len(todo)):
             raise CommandError(f"--confirm 应原样输入可关联条数 {len(todo)},收到 {confirm!r}")
         for inc, ship in todo:
-            CarrierIncident.objects.filter(pk=inc.pk).update(shipment=ship)
+            CarrierIncident.objects.filter(pk=inc.pk).update(
+                shipment=ship, shipment_sn=ship.shipment_sn)
         self.stdout.write(self.style.SUCCESS(f"已关联 {len(todo)} 条"))

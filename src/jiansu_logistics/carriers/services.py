@@ -1,7 +1,34 @@
-"""物流事故 → 领星发货单 自动关联。"""
+"""物流事故 → 领星发货单 自动关联 + 物流商别名解析。"""
 from jiansu_logistics.lingxing.models import Shipment
 
 MISMATCH = "物流商不一致"
+
+
+def name_variants(carrier) -> list[str]:
+    """物流商名 + 别名(报价表/领星写法不同:欧克 vs 欧克国际…)。"""
+    out = [carrier.name]
+    out += [a.strip() for a in (carrier.aliases or "").split(",") if a.strip()]
+    return out
+
+
+def carrier_for_name(name: str):
+    """按名称或别名反查 Carrier(精确优先)。"""
+    from .models import Carrier
+    name = (name or "").strip()
+    if not name:
+        return None
+    hit = Carrier.objects.filter(name=name).first()
+    if hit:
+        return hit
+    for c in Carrier.objects.all():
+        if name in name_variants(c):
+            return c
+    return None
+
+
+def provider_matches(ship_provider: str, carrier) -> bool:
+    prov = ship_provider or ""
+    return any(v and v in prov for v in name_variants(carrier))
 
 
 def resolve_shipment(reference: str) -> Shipment | None:
@@ -23,7 +50,7 @@ def check_incident(incident) -> tuple[str, Shipment | None]:
     ship = resolve_shipment(incident.reference)
     if not ship:
         return "未找到", None
-    if incident.carrier.name not in (ship.logistics_provider_name or ""):
+    if not provider_matches(ship.logistics_provider_name, incident.carrier):
         return f"{MISMATCH}: 事故={incident.carrier.name} 发货单={ship.logistics_provider_name}", ship
     return "ok", ship
 

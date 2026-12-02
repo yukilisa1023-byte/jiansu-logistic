@@ -64,3 +64,26 @@ class IncidentAddCommandTest(TestCase):
                      "--desc", "测试")
         inc = CarrierIncident.objects.get(description="测试")
         self.assertEqual(inc.shipment_id, ship.pk)
+
+
+class CarrierAliasTest(TestCase):
+    def test_alias_resolution_and_provider_match(self):
+        from .services import carrier_for_name, provider_matches
+        c = Carrier.objects.create(name="欧克国际", aliases="欧克")
+        self.assertEqual(carrier_for_name("欧克"), c)
+        self.assertEqual(carrier_for_name("欧克国际"), c)
+        self.assertTrue(provider_matches("欧克国际", c))
+        self.assertFalse(provider_matches("百易卡航", c))
+
+    def test_incident_add_uses_alias_and_snapshot(self):
+        from datetime import date
+        from django.core.management import call_command
+        from jiansu_logistics.lingxing.models import Shipment
+        c = Carrier.objects.create(name="运达通卡航", aliases="运达通")
+        Shipment.objects.create(lingxing_id=77, shipment_sn="SP-ALIAS",
+                                logistics_provider_name="运达通卡航")
+        call_command("carrier_incident_add", "--carrier", "运达通", "--ref", "SP-ALIAS",
+                     "--desc", "别名录入", stdout=type("W", (), {"write": lambda *a: None})())
+        inc = CarrierIncident.objects.get(description="别名录入")
+        self.assertEqual(inc.carrier_id, c.pk)
+        self.assertEqual(inc.shipment_sn, "SP-ALIAS")
