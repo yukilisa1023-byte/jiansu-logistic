@@ -150,8 +150,14 @@ def main():
         if f"<!--diagram:{digest}-->" in cur:
             print("流程图未变化,跳过(避免重复附件)")
             return
-        if mark in cur:
-            cur = re.sub(rf"<h2>{re.escape(mark)}</h2>.*?(?=<h2>|$)", block, cur, flags=re.S)
+        idx = cur.find(mark)
+        if idx >= 0:
+            # 手工编辑后标题可能带 <span>/样式,按位置替换整段,不用死板正则
+            start = cur.rfind("<h2", 0, idx)
+            end_h2 = cur.find("</h2>", idx)
+            nxt = cur.find("<h2", end_h2 + 5) if end_h2 >= 0 else -1
+            end = nxt if nxt >= 0 else len(cur)
+            cur = cur[:start] + block + cur[end:]
             verb = "更新"
         else:
             cur = cur.rstrip() + chr(10) + block
