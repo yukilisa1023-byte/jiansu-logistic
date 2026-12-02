@@ -17,3 +17,28 @@ class CarrierTrustTest(TestCase):
         text = "".join(out)
         self.assertIn("运达通", text)
         self.assertIn("丢货", text)
+
+
+class IncidentLinkTest(TestCase):
+    def test_link_by_shipment_sn_and_provider_mismatch(self) -> None:
+        from datetime import date
+        from jiansu_logistics.lingxing.models import Shipment
+        from .models import Carrier, CarrierIncident
+        ship = Shipment.objects.create(lingxing_id=1, shipment_sn="SP-T1",
+                                       logistics_provider_name="运达通")
+        c = Carrier.objects.create(name="运达通")
+        inc = CarrierIncident.objects.create(carrier=c, kind="lost",
+                                             occurred_on=date.today(), reference="SP-T1")
+        from django.core.management import call_command
+        out = []
+        call_command("carrier_incident_link", "--write", "--confirm", "1",
+                     stdout=type("W", (), {"write": out.append})())
+        inc.refresh_from_db()
+        self.assertEqual(inc.shipment_id, ship.pk)
+        # 物流商不一致要报
+        c2 = Carrier.objects.create(name="欧克")
+        CarrierIncident.objects.create(carrier=c2, kind="lost",
+                                       occurred_on=date.today(), reference="SP-T1")
+        out2 = []
+        call_command("carrier_incident_link", stdout=type("W", (), {"write": out2.append})())
+        self.assertIn("物流商不一致", "".join(out2))

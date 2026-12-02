@@ -28,6 +28,9 @@ class CarrierIncident(models.Model):
     kind = models.CharField("类型", max_length=8, choices=KIND_CHOICES, default="lost")
     occurred_on = models.DateField("发生日期")
     reference = models.CharField("运单/FBA/计划号", max_length=128, blank=True, default="")
+    shipment = models.ForeignKey("lingxing.Shipment", null=True, blank=True,
+                                 on_delete=models.SET_NULL, related_name="incidents",
+                                 verbose_name="关联发货单")
     sku = models.CharField("SKU", max_length=64, blank=True, default="")
     qty = models.PositiveIntegerField("件数", default=0)
     amount = models.DecimalField("货值", max_digits=12, decimal_places=2, null=True, blank=True)
