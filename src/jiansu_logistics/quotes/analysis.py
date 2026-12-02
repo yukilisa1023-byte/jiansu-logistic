@@ -84,11 +84,39 @@ def _ranks(vals):
     return {v: i + 1 for i, v in enumerate(uniq)}
 
 
+def _band_price(bands: list[tuple], target: int):
+    """重量档→20/50/100KG 价格。
+
+    口径(见 README):21-50 档=20KG、51-100 档=50KG、101+ 档=100KG。
+    规则:区间内部优先取本档;正好卡在上界(如 50==hi 且存在 51 起下一档)交给下一档;
+    目标低于所有档下限(20 vs 21)取最近上档。
+    """
+    if not bands:
+        return None
+    starts = {b[0] for b in bands if b[0] is not None}
+    ordered = sorted(bands, key=lambda b: (b[0] is None, b[0]))
+    for lo, hi, price in ordered:
+        lo = lo or 0
+        if lo <= target and (hi is None or target < hi):
+            return price
+        if hi is not None and target == hi and (hi + 1) not in starts:
+            return price
+    ceils = [b for b in ordered if b[0] is not None and b[0] >= target]
+    if ceils:
+        return min(ceils, key=lambda b: b[0])[2]
+    return ordered[-1][2]
+
+
 def tier_rows(country: str, product: str) -> list[dict]:
-    """产品下按 (物流商,渠道,方式) 合并 20/50/100 档 → 一行。"""
+    """产品下按 (物流商,渠道,方式) 合并档位 → 一行。
+
+    2026-12:product 传空/「通用」= 原始货代表(无产品维度)的通用渠道;
+    重量按区间映射到 20/50/100(不再只认 weight_min 恰等于 20/50/100);
+    无时效的渠道保留,time 标「未知时效」,不再整行丢弃。
+    """
     grouped: dict[tuple, dict] = {}
-    qs = Quote.objects.filter(country=country.upper(), product=product,
-                              price__isnull=False).select_related("carrier")
+    qs = Quote.objects.filter(country=country.upper(), price__isnull=False)         .select_related("carrier")
+    qs = qs.filter(product="") if product in ("", "通用") else qs.filter(product=product)
     for q in qs:
         key = (q.carrier.name, q.channel, q.channel_original, q.mode)
         row = grouped.setdefault(key, {
@@ -97,23 +125,33 @@ def tier_rows(country: str, product: str) -> list[dict]:
             "channel_lx": q.channel if q.channel_original else "",
             "time": "", "lo": None, "hi": None,
             "p20": None, "p50": None, "p100": None,
-            "tax": tax_of(q.channel),
+            "tax": tax_of(q.channel), "bands": [],
         })
         if q.transit_min is not None:
             row["lo"] = q.transit_min if row["lo"] is None else min(row["lo"], q.transit_min)
             row["hi"] = q.transit_max if row["hi"] is None else max(row["hi"], q.transit_max)
-            row["time"] = (f"{row['lo']}天" if row["lo"] == row["hi"]
-                           else f"{row['lo']}-{row['hi']}天")
-        w = int(q.weight_min) if q.weight_min is not None else None
-        if w in WEIGHTS:
-            row[f"p{w}"] = float(q.price)
-    return [r for r in grouped.values() if r["lo"] is not None]
-
+        if q.weight_min is not None and q.price is not None:
+            row["bands"].append((float(q.weight_min),
+                                 float(q.weight_max) if q.weight_max is not None else None,
+                                 float(q.price)))
+    out = []
+    for row in grouped.values():
+        for w in WEIGHTS:
+            row[f"p{w}"] = _band_price(row["bands"], w)
+        row["time"] = ((f"{row['lo']}天" if row["lo"] == row["hi"]
+                        else f"{row['lo']}-{row['hi']}天") if row["lo"] is not None
+                       else "未知时效")
+        row.pop("bands", None)
+        out.append(row)
+    return out
 
 
 def candidates(country: str, weight: float, mode: str = "",
                product: str = "", top: int = 50):
-    """按国家+计费重取报价,低到高。"""
+    """按国家+计费重取报价,低到高;**按渠道去重**(同渠道多产品行只留最低价)。
+
+    top 语义 = 渠道数,不是行数。product 为空 = 全部(含原始货代表无产品行)。
+    """
     w = Decimal(str(weight))
     qs = Quote.objects.filter(
         country=(country or "").upper(), price__isnull=False, weight_min__lte=w,
@@ -121,5 +159,11 @@ def candidates(country: str, weight: float, mode: str = "",
     if mode:
         qs = qs.filter(mode=mode)
     if product:
-        qs = qs.filter(product__icontains=product)
-    return qs.select_related("carrier").order_by("price")[:max(1, top)]
+        qs = qs.filter(Q(product__icontains=product) | Q(product=""))
+    best: dict[tuple, Quote] = {}
+    for q in qs.select_related("carrier")[:8000]:
+        key = (q.carrier_id, q.channel, q.channel_original, q.mode)
+        old = best.get(key)
+        if old is None or (q.price or 10 ** 9) < (old.price or 10 ** 9):
+            best[key] = q
+    return sorted(best.values(), key=lambda q: q.price or 10 ** 9)[:max(1, top)]

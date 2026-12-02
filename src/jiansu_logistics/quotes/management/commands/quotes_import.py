@@ -17,9 +17,12 @@ class Command(BaseCommand):
         total = 0
         for f in file:
             try:
-                n = import_workbook(Path(f), country)
+                rep = import_workbook(Path(f), country)
             except ValueError as e:
                 raise CommandError(str(e))
-            total += n
-            self.stdout.write(f"{f}: {n} 条")
-        self.stdout.write(self.style.SUCCESS(f"共写入 {total} 条报价"))
+            total += rep["written"]
+            self.stdout.write(
+                f"{f}: 解析={rep['parser']} 渠道={rep['channels']} "
+                f"Quote行={rep['written']} 源行={rep['rows']} 跳过={rep['skipped']}")
+        self.stdout.write(self.style.SUCCESS(
+            f"共写入 {total} 条报价(源行>解析行说明有漏读,见上)"))

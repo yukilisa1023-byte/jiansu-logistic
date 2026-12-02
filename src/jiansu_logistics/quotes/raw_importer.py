@@ -9,6 +9,9 @@ from pathlib import Path
 import openpyxl
 import xlrd
 
+from .raw_common import (CITY_TOKENS, country_of, currency_of,
+                         is_weight_header_row, parse_weight_header)
+
 WEIGHT_RE = re.compile(r"(\d+)\s*-\s*(\d+)\s*KG", re.I)
 CODE_RE = re.compile(r"(FBA-[A-Z0-9]+|ZG-[A-Z0-9]+)", re.I)
 TRANSIT_RE = re.compile(r"(\d+)\s*(?:-\s*(\d+))?")
@@ -55,6 +58,9 @@ def _transit(text: str):
 
 def _countries(text: str) -> list[str]:
     found = [code for name, code in COUNTRY_NAMES.items() if name in text]
+    for name, code in CITY_TOKENS.items():
+        if name in text and code not in found:
+            found.append(code)
     return found
 
 
@@ -99,10 +105,9 @@ def _code_map(sheets: dict[str, list[list[str]]]) -> dict[str, str]:
 
 def _header_cols(row: list[str]) -> dict | None:
     weights = {}
-    for i, h in enumerate(row):
-        m = WEIGHT_RE.search(h)
-        if m:
-            weights[i] = (int(m.group(1)), int(m.group(2)))
+    for i in range(len(row)):
+        pass
+    weights = is_weight_header_row(row, need=1)
     if not weights:
         return None
     cols = {"weights": weights}
@@ -150,6 +155,10 @@ def parse_zhigu(path: Path, carrier: str = "智谷供应链") -> list[dict]:
                 if 1 <= len(filled) <= 2 and not any(k in joined for k in ("特别提示", "温馨提示")):
                     service = filled[0]
                 continue
+            filled_title = [v for v in vals if v]
+            if len(filled_title) <= 2 and not _countries(joined):
+                service = filled_title[0] if filled_title else service
+                continue
             label = ""
             for key in ("label", 0, 1):
                 idx = cols.get(key) if isinstance(key, str) else key
@@ -178,7 +187,7 @@ def parse_zhigu(path: Path, carrier: str = "智谷供应链") -> list[dict]:
                 if price is None:
                     continue
                 for cty in country_codes:
-                    key = (carrier, channel, cty, lo, hi)
+                    key = (carrier, channel, cty, label, lo, hi)
                     if key in seen:
                         continue
                     seen.add(key)
@@ -193,7 +202,7 @@ def parse_zhigu(path: Path, carrier: str = "智谷供应链") -> list[dict]:
                         "weight_min": lo,
                         "weight_max": hi,
                         "price": price,
-                        "currency": "CNY",
+                        "currency": currency_of(sheet_name, joined, str(path)),
                         "transit_min": t_lo,
                         "transit_max": t_hi,
                         "raw_json": {"sheet": sheet_name, "service": service,
@@ -209,12 +218,22 @@ def parse_raw_quote(path: Path, carrier: str = "") -> list[dict]:
     except Exception:
         return []
     name = Path(path).name
-    if "智谷" in name and "下单渠道代码" in sheets:
+    if "智谷" in name:
         return parse_zhigu(path, "智谷供应链")
-    from . import raw_providers
+    from . import raw_nextsls, raw_providers
+    if "嘀嗒" in name:
+        return raw_nextsls.parse_didadi(path)
+    if "六陆" in name or "AAF" in name.upper() or "美通" in name:
+        return raw_nextsls.parse_liulu(path)
     if "第一卡航" in name:
         return raw_providers.parse_first_card(path)
     if "开源通达" in name:
         return raw_providers.parse_kaiyuan(path)
-    # 其他货代版式还没逐家核对,不猜;由调用方存档
+    # 认出货代但版式未登记 → 通用块解析兜底;仍读不到就返回空让调用方存档
+    known = {"顺丰": "顺丰", "纽酷": "纽酷国际", "乐天": "乐天集运",
+             "新启天": "新启天", "胜云": "胜云国际", "欧克": "欧克",
+             "百易": "百易"}
+    for token, carrier_name in known.items():
+        if token in name:
+            return raw_nextsls.parse_generic_blocks(path, carrier_name)
     return []

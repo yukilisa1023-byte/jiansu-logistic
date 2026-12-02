@@ -61,7 +61,7 @@ def _header_cols(row: list[str]) -> dict:
     cols = {"weights": {}}
     originals, lingxing = [], []
     for i, h in enumerate(row):
-        if "物流商" in h:
+        if any(k in h for k in ("物流商", "承运商", "货代名称", "物流服务商")):
             cols["carrier"] = i
         elif "渠道" in h:
             score = _channel_score(h)
@@ -71,6 +71,8 @@ def _header_cols(row: list[str]) -> dict:
         m = WEIGHT_RE.search(h)
         if m:
             cols["weights"][int(m.group(1))] = i
+        if any(k in h for k in ("币种", "currency")):
+            cols["currency"] = i
     if originals:
         best = max(s for s, _, _ in originals)
         top = [c for c in originals if c[0] == best]
@@ -84,53 +86,82 @@ def _header_cols(row: list[str]) -> dict:
     return cols
 
 
-def parse_workbook(path: Path, country: str) -> list[dict]:
-    """返回 Quote 字段 dict 列表。纯读,不写库。"""
+def _detect_currency(vals: list[str], sheet: str, country: str) -> str:
+    joined = " ".join(vals) + " " + sheet
+    for word, code in (("英镑", "GBP"), ("GBP", "GBP"), ("美元", "USD"),
+                       ("USD", "USD"), ("欧元", "EUR"), ("EUR", "EUR"),
+                       ("人民币", "CNY"), ("RMB", "CNY")):
+        if word in joined:
+            return code
+    return "CNY"
+
+
+def _original_from_channel(channel: str) -> str:
+    """渠道列只有领星命名时,从末尾括号里回抽货代原渠道名。"""
+    m = re.search(r"[（(]([^（）()]+)[）)]\s*$", channel or "")
+    return m.group(1).strip() if m else ""
+
+
+def parse_workbook(path: Path, country: str) -> tuple[list[dict], dict]:
+    """返回 (Quote 字段 dict 列表, 统计)。
+
+    2026-12:章节标题/承运商残缺行**不再清空表头**(原实现会把它后面的渠道整段丢掉);
+    跳过行计入 stats["skipped"],导入命令必须报出来。
+    """
     wb = openpyxl.load_workbook(path, data_only=True)
     out = []
+    stats = {"sheets": 0, "rows": 0, "skipped": 0, "sections": 0}
     for ws in wb.worksheets:
+        stats["sheets"] += 1
         mode = None
         header = None
         cols = None
+        currency = "CNY"
         for row in ws.iter_rows(values_only=True):
             vals = [str(v).strip() if v is not None else "" for v in row]
             joined = " ".join(vals).strip()
             if not joined:
-                header = None
-                cols = None
-                continue
-            if "物流商" in joined and "渠道" in joined:
-                header = vals
-                cols = _header_cols(header)
-                if cols.get("_channel_ambiguous"):
-                    raise ValueError(
-                        f"{ws.title} 有多个原渠道列 {cols['_channel_ambiguous']},"
-                        "不猜,请只保留一列或改成标准列名")
-                if not any(k in cols for k in ("carrier", "channel")):
-                    header = None
-                continue
+                continue  # 空行只跳过,不清表头
+            if "物流商" in joined or "承运商" in joined:
+                if "渠道" in joined:
+                    header = vals
+                    cols = _header_cols(header)
+                    if cols.get("_channel_ambiguous"):
+                        raise ValueError(
+                            f"{ws.title} 有多个原渠道列 {cols['_channel_ambiguous']},"
+                            "不猜,请只保留一列或改成标准列名")
+                    if not any(k in cols for k in ("carrier", "channel")):
+                        header, cols = None, None
+                        continue
+                    currency = _detect_currency(vals, ws.title, country)
+                    m = mode_of(joined)
+                    if m != "other":
+                        mode = m
+                    continue
             filled = [v for v in vals if v]
-            if len(filled) <= 2 and mode_of(joined) != "other" and "物流商" not in joined:
-                mode = mode_of(joined)
-                header = None
-                cols = None
-                continue
+            if len(filled) <= 2 and "物流商" not in joined:
+                m = mode_of(joined)
+                if m != "other":
+                    mode = m  # 章节标题:只切 mode,保留表头
+                stats["sections"] += 1
+                continue  # 承运商残缺行也走这里,只跳过本行
             if not header or not cols:
+                stats["skipped"] += 1
                 continue
             ci, chi = cols.get("carrier"), cols.get("channel")
             oi = cols.get("channel_original")
             if ci is None or chi is None or ci >= len(vals) or chi >= len(vals):
+                stats["skipped"] += 1
                 continue
             carrier, channel = vals[ci], vals[chi]
-            channel_original = vals[oi] if oi is not None and oi < len(vals) else ""
-            if not carrier or not channel:
-                header = None
-                cols = None
-                continue
-            if carrier == "物流商":
+            channel_original = (vals[oi] if oi is not None and oi < len(vals) else "") \
+                or _original_from_channel(channel)
+            if not carrier or not channel or carrier == "物流商":
+                stats["skipped"] += 1
                 continue
             t_lo, t_hi = _transit(vals[cols["transit"]] if "transit" in cols else "")
             weights = sorted(cols["weights"].items())
+            wrote = 0
             for idx, (w, col) in enumerate(weights):
                 if col >= len(vals):
                     continue
@@ -143,18 +174,23 @@ def parse_workbook(path: Path, country: str) -> list[dict]:
                     "product": ws.title,
                     "channel": channel,
                     "channel_original": channel_original,
-                    "mode": mode or "other",
+                    "mode": mode or mode_of(channel) or "other",
                     "country": country,
                     "weight_min": Decimal(w),
                     "weight_max": (Decimal(nxt) - Decimal("0.01")) if nxt else None,
                     "price": price,
-                    "currency": "CNY",
+                    "currency": currency,
                     "transit_min": t_lo,
                     "transit_max": t_hi,
                     "raw_json": {"sheet": ws.title, "header": header,
                                  "row": vals, "section": mode or ""},
                 })
-    return out
+                wrote += 1
+            if wrote:
+                stats["rows"] += 1
+            else:
+                stats["skipped"] += 1
+    return out, stats
 
 
 def retain_two_versions(carrier_names: set[str]) -> int:
@@ -166,14 +202,17 @@ def retain_two_versions(carrier_names: set[str]) -> int:
             continue
         pairs = (Quote.objects.filter(
             carrier=carrier, source__kind__in=("excel", "bot"),
-        ).values_list("channel", "channel_original").distinct())
-        groups: dict[str, list[tuple[str, str]]] = {}
-        for channel, original in pairs:
-            groups.setdefault(original or channel, []).append((channel, original))
+        ).values_list("country", "channel", "channel_original").distinct())
+        groups: dict[tuple, list[tuple[str, str]]] = {}
+        for cty, channel, original in pairs:
+            # 国家必须在键里:泛欧同名渠道(德/法/英/西各一份)不是"同渠道多版本"
+            groups.setdefault((cty or "", original or channel), []).append((channel, original))
         for key, members in groups.items():
-            cond = Q()
+            cty = key[0]
+            ch_cond = Q()
             for channel, original in members:
-                cond |= Q(channel=channel, channel_original=original or "")
+                ch_cond |= Q(channel=channel, channel_original=original or "")
+            cond = Q(country=cty) & ch_cond
             src_ids = list(Quote.objects.filter(
                 cond, carrier=carrier, source__kind__in=("excel", "bot"),
             ).values_list("source_id", flat=True).distinct())
@@ -189,19 +228,22 @@ def retain_two_versions(carrier_names: set[str]) -> int:
 
 
 def import_workbook(path: Path, country: str = "", kind: str = "excel",
-                    ref: str = "", note: str = "") -> int:
-    """导入一个文件;同 ref 重导会整体替换旧行。返回写入条数。"""
+                    ref: str = "", note: str = "") -> dict:
+    """导入一个文件;同 ref 重导整体替换旧行。返回统计(渠道数/行数/跳过数/解析来源)。"""
     path = Path(path)
     country = (country or country_from_name(path.name)).upper()
-    rows = []
+    rows, stats, parser = [], {"sheets": 0, "rows": 0, "skipped": 0}, ""
     if path.suffix.lower() == ".xlsx":
         try:
-            rows = parse_workbook(path, country)
+            rows, stats = parse_workbook(path, country)
+            parser = "排名表"
         except Exception:
             rows = []
     if not rows:
         from .raw_importer import parse_raw_quote
         rows = parse_raw_quote(path)
+        parser = "货代源表"
+        stats = {"sheets": 0, "rows": len(rows), "skipped": 0}
     if not rows:
         raise ValueError(f"没解析到报价行: {path}")
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -218,4 +260,6 @@ def import_workbook(path: Path, country: str = "", kind: str = "excel",
         objs.append(Quote(carrier=carrier, source=src, **r))
     Quote.objects.bulk_create(objs)
     retain_two_versions(set(carriers))
-    return len(objs)
+    return {"written": len(objs), "channels": len({(o.carrier_id, o.channel, o.channel_original, o.country)
+                                                   for o in objs}),
+            "parser": parser, **stats}

@@ -34,15 +34,19 @@ def index(request):
             with open(path, "wb") as out:
                 for chunk in f.chunks():
                     out.write(chunk)
+            import hashlib as _h
+            sha = _h.sha256(path.read_bytes()).hexdigest()
             try:
-                n = import_workbook(path, country)
-                message = f"{f.name}: 导入 {n} 条报价"
-            except Exception as e:  # xls 等暂不自动解析,先存档
+                rep = import_workbook(path, country, ref=f"upload:{sha}")
+                message = (f"{f.name}: 解析={rep['parser']} 渠道={rep['channels']} "
+                           f"报价行={rep['written']}(源行 {rep['rows']}, 跳过 {rep['skipped']})")
+            except Exception as e:  # 解析不了就存档,留 sha + 文件副本,可补解析
                 QuoteSource.objects.update_or_create(
-                    ref=str(path.resolve()),
-                    defaults={"kind": "excel", "note": f.name})
+                    ref=f"archive:{sha}",
+                    defaults={"kind": "excel", "sha256": sha,
+                              "note": f"{f.name} -> {path}"})
                 if path.suffix.lower() == ".xls":
-                    message = f"{f.name}: 已存档(xls 暂不自动解析)"
+                    message = f"{f.name}: 已存档(xls 暂不自动解析,sha {sha[:10]})"
                 else:
                     error = f"{f.name}: {e}"
     return render(request, "quotes/index.html", {
@@ -92,14 +96,20 @@ def tiers(request):
     products = list(Quote.objects.filter(country=country).exclude(product="")
                     .values_list("product", flat=True).distinct().order_by("product")
                     ) if country else []
+    has_generic = bool(country and Quote.objects.filter(country=country, product="").exists())
     clusters, cross = [], []
-    if country and product:
+    if country:
         rows = tier_rows(country, product)
-        clusters = _decorate(cluster(rows))
-        cross = _decorate(cross_clusters(rows))
+        known = [r for r in rows if r["lo"] is not None]
+        unknown = [r for r in rows if r["lo"] is None]
+        clusters = _decorate(cluster(known))
+        cross = _decorate(cross_clusters(known))
+        if unknown:
+            clusters = clusters + _decorate([
+                {"label": "未知时效(源表没写)", "rows": unknown}])
     return render(request, "quotes/tiers.html", {
         "country": country, "product": product, "products": products,
-        "clusters": clusters, "cross": cross,
+        "clusters": clusters, "cross": cross, "has_generic": has_generic,
     })
 
 
@@ -160,15 +170,19 @@ def bot(request):
     path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S}_{safe_mid or 'bot'}_{file_name}"
     path.write_bytes(raw)
     try:
-        n = import_workbook(path, country, kind="bot",
-                            ref=ref or str(path.resolve()),
-                            note=note or file_name)
-        return JsonResponse({"ok": True, "message": f"导入 {n} 条", "quotes": n,
-                             "path": str(path)})
+        sha = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
+        rep = import_workbook(path, country, kind="bot",
+                              ref=ref or f"bot:{mid}",
+                              note=note or file_name)
+        return JsonResponse({"ok": True,
+                             "message": f"解析={rep['parser']} 渠道={rep['channels']} "
+                                        f"报价行={rep['written']}",
+                             "quotes": rep["written"], "path": str(path)})
     except Exception as e:
+        sha = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
         QuoteSource.objects.update_or_create(
-            ref=ref or str(path.resolve()),
-            defaults={"kind": "bot", "note": note or file_name})
+            ref=ref or f"bot:{mid}",
+            defaults={"kind": "bot", "sha256": sha, "note": note or file_name})
         if ext == ".xls":
             return JsonResponse({"ok": True, "message": "xls 已存档", "quotes": 0,
                                  "path": str(path)})

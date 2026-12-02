@@ -6,6 +6,7 @@
 import re
 from pathlib import Path
 
+from .raw_common import parse_weight_header
 from .raw_importer import (
     _countries, _load_sheets, _mode, _num, _text, _transit,
 )
@@ -18,16 +19,7 @@ NOTE_WORDS = ("备注", "说明", "特别提示", "温馨提示", "报关费", "
 
 
 def _weight(text: str):
-    m = RANGE_RE.search(text)
-    if m:
-        return int(m.group(1)), int(m.group(2))
-    m = PLUS_RE.search(text)
-    if m:
-        return int(m.group(1)), None
-    m = re.search(r"^(\d+)\s*KG\s*$", text.strip(), re.I)
-    if m:
-        return int(m.group(1)), None
-    return None
+    return parse_weight_header(text)
 
 
 def _weights(row: list[str]):
@@ -104,7 +96,7 @@ def parse_first_card(path: Path) -> list[dict]:
                     if price is None:
                         continue
                     for cty in countries:
-                        key = (cty, channel_base, lo, hi_w)
+                        key = (cty, channel_base, label, lo, hi_w)
                         if key in seen:
                             continue
                         seen.add(key)
@@ -162,7 +154,7 @@ def parse_kaiyuan(path: Path) -> list[dict]:
                     if len(ch) > 100 or any(k in ch for k in NOTE_WORDS):
                         continue
                     for cty in countries:
-                        key = (cty, ch, lo, hi_w)
+                        key = (cty, ch, label, lo, hi_w)
                         if key in seen:
                             continue
                         seen.add(key)

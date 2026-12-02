@@ -80,10 +80,10 @@ class QuoteImportTest(TestCase):
 
     def test_parse_and_import(self) -> None:
         path = self._book()
-        rows = importers.parse_workbook(path, "DE")
+        rows, stats = importers.parse_workbook(path, "DE")
         self.assertEqual(len(rows), 9, "3 个渠道行 × 3 个重量档")
-        n = importers.import_workbook(path)
-        self.assertEqual(n, 9)
+        rep = importers.import_workbook(path)
+        self.assertEqual(rep["written"], 9)
         self.assertEqual(Quote.objects.count(), 9)
         air50 = Quote.objects.filter(
             country="DE", mode="air", weight_min=Decimal("50"))
@@ -105,7 +105,7 @@ class QuoteImportTest(TestCase):
         resp = self.client.post(reverse("quotes:index"), {"file": upload})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(Quote.objects.count(), 9)
-        self.assertContains(resp, "导入 9 条报价")
+        self.assertContains(resp, "报价行=9")
 
     def test_prefers_original_channel_name(self) -> None:
         import openpyxl
@@ -119,7 +119,7 @@ class QuoteImportTest(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "德国报价.xlsx"
             wb.save(path)
-            rows = importers.parse_workbook(path, "DE")
+            rows, _ = importers.parse_workbook(path, "DE")
         self.assertEqual(rows[0]["channel_original"], "BY16-中欧卡航包税-快卡")
         self.assertEqual(rows[0]["channel"], "德国 卡航 带电 包税 快递派（普卡）")
 
@@ -366,3 +366,105 @@ class InvoiceAnalysisHardeningTests(TestCase):
         keys = set(rep["by_description"])
         self.assertTrue(any(k.startswith("EUR ") for k in keys))
         self.assertTrue(any(k.startswith("USD ") for k in keys))
+
+
+class ImportCoverageRegressionTest(TestCase):
+    def _book(self):
+        import openpyxl, tempfile
+        from pathlib import Path
+        wb = openpyxl.Workbook(); ws = wb.active
+        ws.title = "01测试 — 德国 经济性排名"
+        head = ["物流商", "渠道路径（领星命名）", "时效", "20KG元/KG", "50KG元/KG", "100KG元/KG"]
+        ws.append(["空运（含新增报价）"]); ws.append(head)
+        ws.append(["第一卡航", "空运A", "10-15天", 40.7, 33, 30])
+        ws.append([])
+        # 承运商残缺行(只有名字):不能把表头清掉
+        ws.append(["欧克国际"])
+        ws.append(["开源通达", "空运C", "8-12天", 50, 45, 40])
+        # 承运商名带 mode 关键字,单独一行
+        ws.append(["第一卡航"])
+        ws.append(["百易卡航", "卡航D", "20-25天", 19.5, 17.5, 17])
+        tmp = Path(tempfile.mkdtemp()) / "德国测试.xlsx"
+        wb.save(tmp)
+        return tmp
+
+    def test_section_and_partial_rows_keep_header(self):
+        from jiansu_logistics.quotes import importers
+        rows, stats = importers.parse_workbook(self._book(), "DE")
+        carriers = {r["carrier"] for r in rows}
+        self.assertIn("开源通达", carriers)
+        self.assertIn("百易卡航", carriers)
+        self.assertEqual(len(rows), 9)
+
+
+class RetentionCrossCountryTest(TestCase):
+    def test_same_channel_across_countries_kept(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.importers import retain_two_versions
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c = Carrier.objects.create(name="纽酷国际")
+        now = timezone.now()
+        for i, cty in enumerate(("DE", "FR", "GB")):
+            src = QuoteSource.objects.create(kind="excel", ref=f"src{i}")
+            QuoteSource.objects.filter(pk=src.pk).update(captured_at=now - timedelta(days=3 - i))
+            Quote.objects.create(carrier=c, source=src, channel="欧盟海运快递专线",
+                                 channel_original="欧盟海运快递专线", country=cty,
+                                 price=10, weight_min=20, weight_max=100)
+        removed = retain_two_versions({"纽酷国际"})
+        self.assertEqual(removed, 0)  # 跨国同名不是"同渠道多版本"
+        self.assertEqual(Quote.objects.count(), 3)
+
+
+class TierMappingTest(TestCase):
+    def setUp(self):
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c = Carrier.objects.create(name="第一卡航")
+        src = QuoteSource.objects.create(kind="excel", ref="x")
+        for lo, hi, price in ((21, 50, 33), (51, 100, 30), (101, 300, 28)):
+            Quote.objects.create(carrier=c, source=src, channel="空派A", country="DE",
+                                 product="", mode="air", weight_min=lo,
+                                 weight_max=hi, price=price, transit_min=10, transit_max=15)
+
+    def test_bands_map_to_20_50_100(self):
+        from jiansu_logistics.quotes.analysis import tier_rows
+        rows = tier_rows("DE", "通用")
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]["p20"], rows[0]["p50"], rows[0]["p100"]), (33.0, 30.0, 28.0))
+        self.assertEqual(rows[0]["time"], "10-15天")
+
+    def test_candidates_dedupe_by_channel(self):
+        from jiansu_logistics.carriers.models import Carrier
+        from jiansu_logistics.quotes.analysis import candidates
+        from jiansu_logistics.quotes.models import Quote, QuoteSource
+        c2 = Carrier.objects.create(name="乐天集运")
+        src = QuoteSource.objects.create(kind="excel", ref="y")
+        for i in range(10):
+            Quote.objects.create(carrier=c2, source=src, channel="经济线",
+                                 channel_original="经济线", country="DE",
+                                 product=f"P{i}", mode="air", weight_min=20,
+                                 weight_max=49, price=50 + i, transit_min=9,
+                                 transit_max=12)
+        got = candidates("DE", 20, mode="air", top=5)
+        keys = {(q.carrier_id, q.channel) for q in got}
+        self.assertEqual(len(keys), len(got))  # 同渠道不重复占名额
+
+
+class NextslsParserTest(TestCase):
+    def test_didadi_blocks(self):
+        import openpyxl, tempfile
+        from pathlib import Path
+        from jiansu_logistics.quotes.raw_nextsls import parse_didadi
+        wb = openpyxl.Workbook(); ws = wb.active; ws.title = "欧卡航专线(BS)"
+        ws.append(["收货地", "目的区域", "仓库编码/派送区域", "(按KG计价)"])
+        ws.append(["", "", "", "≥21KG+", "≥51KG+"])
+        ws.append(["东莞", "德国", "WRO5/DTM2", 17, 16.5, "23-30天"])
+        ws.append(["", "法国", "CDG7", 20.5, 20, "23-30天"])
+        p = Path(tempfile.mkdtemp()) / "26-11-30 嘀嗒嘀最新欧英包税(BS)·报价表.xlsx"
+        wb.save(p)
+        rows = parse_didadi(p)
+        self.assertTrue(rows)
+        self.assertEqual({r["country"] for r in rows}, {"DE", "FR"})
+        self.assertTrue(any("包税" in r["channel"] for r in rows))
