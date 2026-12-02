@@ -305,7 +305,37 @@ def delivery_commit_view(request):
     err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
     if err:
         return JsonResponse({"ok": False, "error": err})
-    results = delivery_ops.delivery_commit(plan, body.get("selections") or [])
+    view, err = delivery_ops.delivery_view(plan)
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    if not view or not view.get("ready"):
+        return JsonResponse({"ok": False, "error": (view or {}).get("reason")
+                             or "分仓还没确认"})
+    by_sh = {str(s["shipment_id"]): s for s in view["shipments"]}
+    selections = []
+    for sel in body.get("selections") or []:
+        sid = str(sel.get("shipment_id") or "")
+        s = by_sh.get(sid)
+        if not s:
+            return JsonResponse({"ok": False,
+                                 "error": f"货件 {sid or '?'} 不在当前已确认方案里"},
+                                status=400)
+        want = sel.get("window_id") or s.get("auto_window")
+        w = next((x for x in s["windows"] if x["window_id"] == want), None) \
+            or next((x for x in s["windows"] if x["window_id"] == s.get("auto_window")), None)
+        if not w:
+            return JsonResponse({"ok": False, "error": f"{sid} 没有有效送达档位"},
+                                status=400)
+        opt = sel.get("option_id") or (s["spd"][0]["option_id"] if s["spd"] else "")
+        if not opt:
+            return JsonResponse({"ok": False, "error": f"{sid} 没有 SPD 承运选项"},
+                                status=400)
+        mode = sel.get("transport_mode") or s.get("transport_mode") or "陆运"
+        selections.append({"shipment_id": sid, "window_id": w["window_id"],
+                           "start": w["start"], "end": w["end"],
+                           "option_id": opt, "transport_mode": mode,
+                           "ship_date": view.get("ship_date") or ""})
+    results = delivery_ops.delivery_commit(plan, selections)
     ok = all(r.get("ok") for r in results) and bool(results)
     return JsonResponse({"ok": ok, "results": results})
 

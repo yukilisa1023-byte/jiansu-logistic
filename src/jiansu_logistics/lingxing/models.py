@@ -117,6 +117,8 @@ class ShipmentPlan(models.Model):
     remark = models.TextField("备注", blank=True, default="")
     lingxing_created_at = models.DateTimeField("领星创建时间", null=True, blank=True)
     raw_json = models.JSONField("原始行", default=dict, blank=True)
+    placement_accepted_at = models.DateTimeField("分仓确认时间", null=True, blank=True)
+    placement_option_id = models.CharField("分仓方案ID", max_length=64, blank=True, default="")
     synced_at = models.DateTimeField("同步时间", auto_now=True)
 
     class Meta:

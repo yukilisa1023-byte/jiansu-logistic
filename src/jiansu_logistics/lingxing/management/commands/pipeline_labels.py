@@ -25,18 +25,26 @@ class Command(BaseCommand):
         parser.add_argument("--fba", action="append", default=[], help="只下一票,可重复")
 
     def handle(self, *args, plan: str, fba: list[str], **opts):
+        sid_of: dict[str, int] = {}
         if fba:
-            link, err = packing_ops.sta_link_for_fba(plan, fba[0])
+            for code in fba:
+                link_i, err = packing_ops.sta_link_for_fba(plan, code)
+                if err:
+                    raise CommandError(f"{code}: {err}")
+                sid_of[code] = link_i["sid"]
+            fbas = list(fba)
         else:
             link, err = packing_ops.sta_link(plan)
-        if err:
-            raise CommandError(err)
-        detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-        if err:
-            raise CommandError(f"读 STA 详情: {err}")
-        fbas = fba or [s.get("shipmentConfirmationId")
-                       for s in (detail or {}).get("shipmentList") or []
-                       if s.get("shipmentConfirmationId")]
+            if err:
+                raise CommandError(err)
+            detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+            if err:
+                raise CommandError(f"读 STA 详情: {err}")
+            fbas = [s.get("shipmentConfirmationId")
+                    for s in (detail or {}).get("shipmentList") or []
+                    if s.get("shipmentConfirmationId")]
+            for code in fbas:
+                sid_of[code] = link["sid"]
         if not fbas:
             raise CommandError("计划里没有 FBA 货件")
 
@@ -65,7 +73,7 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(f"{code} @ {site}: 还没下单"))
                 continue
             ids = [r["_id"] for r in rows]
-            boxes, _ = track_ops.fetch_boxes(link["sid"], code)
+            boxes, _ = track_ops.fetch_boxes(sid_of.get(code, 0), code)
             skus = {p.get("sku") for b in boxes or [] for p in b.get("products") or []
                     if p.get("sku")}
             name_by_sku = {p.sku: p.product_name

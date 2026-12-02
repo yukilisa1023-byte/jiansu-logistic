@@ -86,6 +86,15 @@ def generate_placement(plan_seq: str):
     return link["inbound_plan_id"], err
 
 
+def _mark_accepted(plan_seq: str, option_id: str) -> None:
+    """确认生效后写本地标记,status/pipeline 判定用(领星 web 端确认的不会标记)。"""
+    from django.utils import timezone
+
+    from .models import ShipmentPlan
+    ShipmentPlan.objects.filter(seq=plan_seq).update(
+        placement_accepted_at=timezone.now(), placement_option_id=str(option_id or "")[:64])
+
+
 def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
     """确认分仓方案(写操作,调用方带人工闸)。
     报错后回查:已有 ACCEPTED 方案 = 其实确认成功,只捎带原因。"""
@@ -96,6 +105,7 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
     if not option:
         return None, f"方案 {str(option_id)[:8]}… 不存在(列表可能已刷新,重新进入页面)"
     if is_accepted(option["status"]):
+        _mark_accepted(plan_seq, option_id)
         return {"already": True,
                 "note": "该方案已是 ACCEPTED,无需重复确认"}, None
     if not shipment_ids:
@@ -115,9 +125,11 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
         accepted = [o for o in (view2 or {}).get("options") or []
                     if is_accepted(o["status"]) and o["id"] == option_id]
         if accepted:
+            _mark_accepted(plan_seq, option_id)
             return {"already": False,
                     "note": f"其实已确认生效(提交后等结果时报错: {err})"}, None
         return None, err
+    _mark_accepted(plan_seq, option_id)
     return {"inbound_plan_id": view["inbound_plan_id"], "note": ""}, None
 
 

@@ -171,6 +171,8 @@ uv run python manage.py placement_confirm --plan RP… --option <id> --ships sh1
 uv run python manage.py placement_rebuild --plan RP… --target-wh BER8 --confirm RP…   # 刷仓库:作废STA→重建→装箱照搬→重分仓→核对目标仓
 uv run python manage.py delivery_show --plan RP…         # 只读(transport_list 每货件 ~14s)
 uv run python manage.py delivery_commit --plan RP… --confirm RP…   # 自动选档+首个SPD+推断方式
+
+配送提交服务端重建档位:页面传的 window/时间不再直接采用,服务端按当前 ACCEPTED 方案重取有效档位,过期/伪造选择会被拒。
 ```
 
 确认分仓报错会回查真实状态:已 ACCEPTED 即视为成功,只捎带原因。

@@ -83,8 +83,8 @@ from django.db.backends.signals import connection_created
 def _sqlite_pragmas(sender, connection, **kwargs):
     if connection.vendor == "sqlite":
         with connection.cursor() as cur:
-            cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA busy_timeout=20000")
+            cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA synchronous=NORMAL")
 
 

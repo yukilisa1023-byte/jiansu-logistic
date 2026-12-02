@@ -360,6 +360,76 @@ class StaRequeryTest(TestCase):
             self.assertEqual(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"), "new")
 
 
+class AcceptedStageTest(TestCase):
+    def test_placement_stage(self) -> None:
+        from .status import stage_of
+        stage, nxt = stage_of(True, True, True, None, False)
+        self.assertEqual(stage, "待分仓确认")
+        self.assertIn("placement", nxt)
+        # 未知(领星网页确认的旧数据)维持旧判定
+        self.assertEqual(stage_of(True, True, True, None, None)[0], "待下单/待同步")
+        self.assertEqual(stage_of(True, True, True, None, True)[0], "待下单/待同步")
+
+    def test_mark_accepted(self) -> None:
+        from .placement_ops import _mark_accepted
+        upsert_plan({"ispg_id": 12, "seq": "RP-ACC", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1"}]})
+        _mark_accepted("RP-ACC", "opt-1")
+        plan = ShipmentPlan.objects.get(seq="RP-ACC")
+        self.assertIsNotNone(plan.placement_accepted_at)
+        self.assertEqual(plan.placement_option_id, "opt-1")
+
+
+class DeliveryRebuildTest(TestCase):
+    def setUp(self) -> None:
+        self.staff = _ops_user("_ops_deliv")
+        self.client.force_login(self.staff)
+
+    def test_server_rebuilds_window(self) -> None:
+        from jiansu_logistics.lingxing import views
+        ready = {"ready": True, "ship_date": "2026-12-03", "shipments": [{
+            "shipment_id": "sh1", "wh": "BER8",
+            "spd": [{"option_id": "spd1"}],
+            "windows": [{"window_id": "w1", "start": "2026-12-10", "end": "2026-12-12"}],
+            "auto_window": "w1", "transport_mode": "陆运"}]}
+        with patch.object(views.delivery_ops, "delivery_view", return_value=(ready, None)), \
+             patch.object(views.delivery_ops, "delivery_commit",
+                          return_value=[{"ok": True}]) as commit:
+            resp = self.client.post("/lingxing/delivery/commit/",
+                                    data=json.dumps({"plan": "RP9", "confirm": "RP9",
+                                                     "selections": [{
+                                                         "shipment_id": "sh1",
+                                                         "window_id": "STALE",
+                                                         "start": "2000-01-01",
+                                                         "end": "2000-01-02"}]}),
+                                    content_type="application/json")
+        self.assertTrue(resp.json()["ok"])
+        sel = commit.call_args[0][1][0]
+        self.assertEqual(sel["window_id"], "w1")   # 前端过期时段被服务端重建
+        self.assertEqual(sel["start"], "2026-12-10")
+
+    def test_unknown_shipment_rejected(self) -> None:
+        from jiansu_logistics.lingxing import views
+        ready = {"ready": True, "shipments": []}
+        with patch.object(views.delivery_ops, "delivery_view", return_value=(ready, None)):
+            resp = self.client.post("/lingxing/delivery/commit/",
+                                    data=json.dumps({"plan": "RP9", "confirm": "RP9",
+                                                     "selections": [{"shipment_id": "ghost"}]}),
+                                    content_type="application/json")
+        self.assertEqual(resp.status_code, 400)
+
+
+class SpFindTest(TestCase):
+    def test_find_prints_status(self) -> None:
+        from django.core.management import call_command
+        with patch("jiansu_logistics.lingxing.client.call",
+                   return_value=([{"process_status": 1, "order_sn": "SP-NEW"}], None)):
+            out = []
+            call_command("sp_find", "--flag", "abc",
+                         stdout=type("W", (), {"write": out.append})())
+        self.assertIn("SP-NEW", "".join(out))
+
+
 class ShipmentOpsTest(TestCase):
     def test_confirm_gate(self) -> None:
         self.assertIn("必须", sp_ops.require_confirm("", {"SP1"}))

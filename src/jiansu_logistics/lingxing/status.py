@@ -5,14 +5,18 @@ from django.conf import settings
 
 
 def stage_of(has_sta: bool, has_box_archive: bool, has_fba: bool,
-             ship_status: int | None) -> tuple[str, str]:
-    """返回 (阶段, 下一步命令提示)。ship_status=None 表示本地没有发货单。"""
+             ship_status: int | None, has_accepted: bool | None = None
+             ) -> tuple[str, str]:
+    """返回 (阶段, 下一步命令提示)。ship_status=None 表示本地没有发货单。
+    has_accepted: True=本工具确认过分仓;False=确认过但未生效;None=未知(领星网页确认的旧数据)。"""
     if not has_sta:
         return "待建STA", "pipeline_run --plan {plan} --confirm {plan}"
     if not has_fba:
         if not has_box_archive:
             return "待装箱", "http://127.0.0.1:8010/lingxing/packing/?plan={plan}"
         return "待分仓", "http://127.0.0.1:8010/lingxing/placement/?plan={plan}"
+    if has_accepted is False:
+        return "待分仓确认", "http://127.0.0.1:8010/lingxing/placement/?plan={plan}"
     if ship_status is None:
         return "待下单/待同步", "fw_import 或 sync_shipments"
     if ship_status == -1:
@@ -80,7 +84,9 @@ def plan_stages(limit: int = 50) -> list[dict]:
                 f = rel.get("shipment_mws_sn") or rel.get("shipment_id") or ""
                 if f and f not in fbas:
                     fbas.append(f)
-        stage, nxt = stage_of(has_sta, box_archive(seq), bool(fbas), agg_status(fbas))
+        accepted = True if first.plan.placement_accepted_at else None
+        stage, nxt = stage_of(has_sta, box_archive(seq), bool(fbas),
+                              agg_status(fbas), accepted)
         out.append({
             "plan": seq, "nation": first.nation, "channel": first.logistics_name,
             "stage": stage, "next": nxt.format(plan=seq), "fba": ",".join(fbas),
