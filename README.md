@@ -81,7 +81,7 @@ uv run python manage.py pipeline_labels --plan RP…              # 下单后从
 
 `pipeline_labels` 按计划里的 FBA 查货代运单，下载系统标签到 `data/fw_labels/<货代>/<计划>/`;会话失效先 `fw_login --site <货代>`。
 
-建 STA 防重复(2026-12-03):提交前先按 planName 回查领星,已有同名任务直接复用;提交前落 `data/sta_pending/` 标记,进程在回写 inboundPlanId 前死掉时重跑会被拦下,确认领星没建出来后删标记再重试。成功回写本地后标记自动清。
+建 STA 防重复(2026-12-03):提交前按 planName **完全相等**+sid 回查领星:唯一有效任务才复用,多个候选拒绝;提交前落 `data/sta_pending/` 标记,进程在回写 inboundPlanId 前死掉时重跑会被拦下,确认领星没建出来后删标记再重试。成功回写本地后标记自动清。
 
 发飞书给打包：
 
@@ -248,7 +248,7 @@ uv run python manage.py estimate_fees --sn SP… --rate SP…=21
 uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 ```
 
-计费重 = 逐箱 max(毛重, 长宽高/6000);底重按货代/国家配置(`estimate_fees.MIN_BOX_DEFAULT`,欧克欧洲 12kg/英国 10kg)。其他家待货代确认;临时改口径用 `ESTIMATE_MIN_BOX_JSON='{"百易":{"*":5},"欧克":{"GB":9}}'` 覆盖。
+国家只认本地 Seller 档案(country 字段),查不到就报错,不再从店铺名后缀猜。计费重 = 逐箱 max(毛重, 长宽高/6000);底重按货代/国家配置(`estimate_fees.MIN_BOX_DEFAULT`,欧克欧洲 12kg/英国 10kg)。其他家待货代确认;临时改口径用 `ESTIMATE_MIN_BOX_JSON='{"百易":{"*":5},"欧克":{"GB":9}}'` 覆盖。
 单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
 只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
 
@@ -412,6 +412,7 @@ uv run python manage.py invoice_verify --file "data/forms/…xlsx" --by 张三
 
 - **缺任何必填字段 → 整单失败不落盘**:报关行必须精确命中 (SKU×规范货代×国家),查不到不再放宽串用别家/别国;混装箱/空箱/缺图片/币种不符全部报错列出
 - 收件人地址按 FBA 从已确认分仓方案精确取,取不到失败,绝不落模板样例地址
+- 申报币种按国家映射(欧 EUR、GB GBP、CH CHF、NO NOK、DK DKK、SE SEK、PL PLN、CZ CZK、HU HUF、RO RON、BG BGN);没映射直接报错,不默认 EUR
 - 头部报关方式/交税方式必须明确;自税递延必须 `--vat/--eori`;模板样例(包税/12000rmb 保险/样例地址)一律清空覆盖
 - 开源通达模板坐标修正:申报币种 F9、VAT F10、EORI F11、注册公司 F12、注册地址 F13、保险金额 F14、店铺链接 F16
 - 模板放 `data/templates/`(桌面旧路径兜底)
@@ -433,7 +434,7 @@ uv run python manage.py invoice_build --fba FBA… --plan RP… --no-images     
 ## 货代平台
 
 ```bash
-uv run python manage.py form_build --plan RP… --fba FBA… --provider 欧克   # 生成货代单票导入单(不写任何外部)
+uv run python manage.py form_build --plan RP… --fba FBA… [--provider 欧克]   # 不传按计划渠道解析,解析不出报错
 uv run python manage.py fw_login --site 欧克        # Playwright 无头自动登(其余家失败转可见窗口)
 uv run python manage.py fw_query --site 欧克 --fba FBA…   # 运单 + 逐箱追踪码
 uv run python manage.py fw_import --site 欧克 --file 表单.xlsx --confirm <文件里抓到的FBA号>  # 下单(先查重)
@@ -444,7 +445,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 会话/账密沿用 `D:\Claude\meayll-kol`(`YDT_HOME` 可改);登录用装了 playwright 的全局 Python。`fw_login` 把站点 URL 一并传给登录子进程(`--site X --url …`),新增 nextsls 货代只改本项目 `sites.py`,不用同步改 meayll 的站点表。货代域名强制直连,不走 SOCKS。
 
-货代名到平台站点:显式映射优先,其次按站点名包含兜底(欧克国际/运达通卡航这类后缀不用逐个登记);未接入的新货代直接报已接入清单,先在 `forwarders/sites.py` 登记。配送预览 `delivery_view` 改为货件并发查 transport_list(原 14s/货件串行)。
+货代名到平台站点:只认 `sites.py` 显式映射,不做名字包含猜测;未登记直接报「未接入」,先补映射。配送预览 `delivery_view` 改为货件并发查 transport_list(原 14s/货件串行)。
 
 货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);上传网络异常返回「状态未知,先 fw_query 核实」;取消先拦已收货/转运等不可撤状态,接口接受后回查「已取消」页签才算成功——有些平台不支持接口取消,会明确要求去网页/联系货代,不假装成功;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
 

@@ -346,18 +346,19 @@ class StatusMultiFbaTest(TestCase):
 
 
 class StaRequeryTest(TestCase):
-    def test_skip_voided_and_pick_latest(self) -> None:
+    def test_skip_voided_and_refuse_ambiguous(self) -> None:
         records = [
-            {"planName": "RP-1-德国-C", "inboundPlanId": "old", "sid": 7,
-             "createTime": "2026-12-01 10:00"},
             {"planName": "RP-1-德国-C", "inboundPlanId": "voided", "sid": 7,
-             "status": "VOIDED", "createTime": "2026-12-02 10:00"},
-            {"planName": "RP-1-德国-C", "inboundPlanId": "new", "sid": 7,
-             "createTime": "2026-12-02 11:00"},
+             "status": "VOIDED"},
+            {"planName": "RP-1-德国-C", "inboundPlanId": "one", "sid": 7},
         ]
         with patch("jiansu_logistics.lingxing.client.call",
                    return_value=({"records": records}, None)):
-            self.assertEqual(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"), "new")
+            self.assertEqual(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"), "one")
+        records.append({"planName": "RP-1-德国-C", "inboundPlanId": "two", "sid": 7})
+        with patch("jiansu_logistics.lingxing.client.call",
+                   return_value=({"records": records}, None)):
+            self.assertIsNone(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"))
 
 
 class AcceptedStageTest(TestCase):

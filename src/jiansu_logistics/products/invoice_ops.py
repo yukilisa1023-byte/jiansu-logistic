@@ -94,8 +94,14 @@ PROVIDER_ALIASES = ("开源通达", "欧克", "百易", "第一卡航", "运达�
                     "英美跨境", "顺利速运", "嘀嗒嘀", "六陆", "天美通", "胜云",
                     "纽酷", "新启天", "乐天", "鸿泰辉", "艾诞", "诺派星云")
 
-CURRENCY_BY_COUNTRY = {"GB": "GBP", "US": "USD", "CA": "CAD", "JP": "JPY",
-                       "AU": "AUD", "MX": "MXN"}
+CURRENCY_BY_COUNTRY = {
+    **{c: "EUR" for c in ("DE", "FR", "IT", "ES", "NL", "BE", "AT", "IE", "PT",
+                          "FI", "GR", "LT", "LV", "EE", "SK", "SI", "LU", "CY", "MT",
+                          "HR")},
+    "GB": "GBP", "UK": "GBP", "CH": "CHF", "NO": "NOK", "DK": "DKK", "SE": "SEK",
+    "PL": "PLN", "CZ": "CZK", "HU": "HUF", "RO": "RON", "BG": "BGN",
+    "US": "USD", "CA": "CAD", "JP": "JPY", "AU": "AUD", "MX": "MXN",
+}
 SRC_RANK = {"lingxing": 0, "form": 1, "manual": 2, "template": 3}
 
 
@@ -318,7 +324,7 @@ def build_rows(ctx: dict, boxes: list[dict], lay: dict | None = None
     lay = lay or LAYOUTS["通用"]
     need = set(lay.get("required") or ())
     rows, mixed, missing = [], [], []
-    target_cur = CURRENCY_BY_COUNTRY.get((ctx.get("country") or "").upper(), "EUR")
+    target_cur = CURRENCY_BY_COUNTRY.get((ctx.get("country") or "").upper(), "")
 
     def sku_for(p: dict) -> str:
         sku = (p.get("sku") or "").strip()
@@ -434,6 +440,10 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     if need_tax_id and not (vat and eori):
         return None, f"交税方式「{tax}」必须给 --vat 和 --eori,不落模板样例"
 
+    country_up = (ctx.get("country") or "").upper()
+    if country_up not in CURRENCY_BY_COUNTRY:
+        return None, (f"没有 {ctx.get('country') or '空'} 的申报币种映射;"
+                      "先在 invoice_ops.CURRENCY_BY_COUNTRY 补,不默认 EUR")
     boxes, err = fetch_boxes(ctx["sid"], fba)
     if err:
         return None, err
@@ -471,7 +481,7 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     _clear_detail(ws, lay["detail_start"])
     ws._images = []
 
-    currency = CURRENCY_BY_COUNTRY.get(ctx["country"], "EUR")
+    currency = CURRENCY_BY_COUNTRY[country_up]
     vals = {"order": fba, "channel": ctx["channel"], "addr_type": "FBA仓库",
             "box_count": len(rows), "customs": customs_mode, "tax": tax,
             "clearance": clearance, "vat": vat, "eori": eori,

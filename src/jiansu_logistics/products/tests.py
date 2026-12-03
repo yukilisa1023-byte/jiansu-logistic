@@ -40,6 +40,12 @@ class ExtractionTest(SimpleTestCase):
         f = extraction.map_fields(header, data)
         self.assertEqual(str(f["price"]), "1.5")
 
+    def test_hs_never_scanned_from_other_cells(self) -> None:
+        header = ["中文品名", "海关编码", "申报单价"]
+        data = ["护膝", "见附件", "6307909000"]
+        f = extraction.map_fields(header, data)
+        self.assertEqual(f["hs_code"], "")
+
     def test_name_cn_skips_english_column(self) -> None:
         # 欧克模板「产品英文品名」在「产品中文品名」前面,不能把英文当中文名
         header = ["产品英文品名*", "产品中文品名*", "产品海关编码*", "产品申报单价*"]

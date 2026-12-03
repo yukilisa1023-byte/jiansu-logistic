@@ -116,6 +116,25 @@ class FormSkuSafetyTest(FormBuildTest):
             ws = openpyxl.load_workbook(p)["模板"]
         self.assertEqual(ws["G18"].value, "耳塞")
 
+    def test_msku_requires_shop_sid_when_duplicated(self) -> None:
+        from jiansu_logistics.products.models import Listing
+        self._customs()
+        Listing.objects.create(msku="M-OK", sid=1, sku="CP-CHF-EAR-SL4P")
+        Listing.objects.create(msku="M-OK", sid=2, sku="OTHER")
+        boxes = self._boxes()
+        boxes[0]["products"] = [{"sku": "", "msku": "M-OK", "quantity": 10}]
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                form_builder.build_form("欧克", "FBA15MZNTW5N", boxes,
+                                        {"countryCode": "DE"}, country="DE",
+                                        out=Path(tmp) / "o.xlsx", images=False)
+            self.assertIn("缺 SKU 映射", str(ctx.exception))
+            p = form_builder.build_form("欧克", "FBA15MZNTW5N", boxes,
+                                        {"countryCode": "DE"}, country="DE",
+                                        shop_sid=1, out=Path(tmp) / "ok.xlsx",
+                                        images=False)
+            self.assertTrue(p.exists())
+
     def test_missing_image_stops(self) -> None:
         self._customs()
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,9 +1,9 @@
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from jiansu_logistics.lingxing.management.commands.estimate_fees import (
     boxes_from_detail,
     chargeable_kg,
-    country_from_seller,
+    seller_country,
     min_box_kg,
     parse_box_count,
     pick_rate,
@@ -63,6 +63,13 @@ class EstimateFeesTests(SimpleTestCase):
             self.assertEqual(min_box_kg("欧克国际", "", country="GB"), 9.0)
             self.assertEqual(min_box_kg("欧克国际", "德国"), 12.0)
 
-    def test_country_from_seller(self):
-        self.assertEqual(country_from_seller("杭州复归科技有限公司-DE"), "DE")
-        self.assertEqual(country_from_seller("深圳市艾诞商贸有限公司-UK"), "GB")
+class SellerCountryTest(TestCase):
+    def test_requires_seller_profile(self):
+        code, err = seller_country("不存在的店铺")
+        self.assertEqual(code, "")
+        self.assertIn("店铺表没有", err)
+
+    def test_reads_seller_country(self):
+        from jiansu_logistics.lingxing.models import Seller
+        Seller.objects.create(sid=1, name="测试店", country="法国")
+        self.assertEqual(seller_country("测试店"), ("FR", None))

@@ -74,6 +74,7 @@ class PortalParseTest(SimpleTestCase):
         self.assertEqual(site_for_provider("运达通卡航"), "运达通")
         self.assertEqual(site_for_provider("欧克国际"), "欧克")
         self.assertEqual(site_for_provider(" 第一卡航 "), "第一卡航")
+        self.assertIsNone(site_for_provider("未知欧克货代"))   # 不再按包含猜站点
         self.assertIsNone(site_for_provider("不存在的货代"))
 
     def test_invoice_defaults_reuse_same_fba(self) -> None:
@@ -188,6 +189,16 @@ class PicSourceTest(SimpleTestCase):
             self.assertEqual(pic_from_dir(Path(tmp), "CP-X", ""), f)
             self.assertEqual(pic_from_dir(Path(tmp), "", "cp-x"), f)
             self.assertIsNone(pic_from_dir(Path(tmp), "OTHER", ""))
+
+
+class FormBuildProviderTest(TestCase):
+    def test_missing_provider_and_plan_channel_errors(self) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError) as ctx:
+            call_command("form_build", plan="RP-NO", fba="FBA15TEST001",
+                         stdout=io.StringIO())
+        self.assertIn("必须 --provider", str(ctx.exception))
 
 
 class FormBuildShopTaxTest(TestCase):

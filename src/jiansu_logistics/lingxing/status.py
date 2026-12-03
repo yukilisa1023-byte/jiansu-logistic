@@ -1,4 +1,5 @@
 """计划阶段判定(本地数据,不打接口)。"""
+import re
 from pathlib import Path
 
 from django.conf import settings
@@ -75,17 +76,9 @@ def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
 
     ship_status: dict[str, int] = {}
     for s in Shipment.objects.only("status", "raw_json"):
-        text = str(s.raw_json or "")
-        for token in ("FBA",):
-            start = 0
-            while True:
-                i = text.find(token, start)
-                if i < 0:
-                    break
-                fba = text[i:i + 12]
-                if len(fba) == 12 and fba[3:].isalnum():
-                    ship_status.setdefault(fba, s.status)
-                start = i + 3
+        text = str(s.raw_json or "").upper()
+        for fba in re.findall(r"FBA[0-9A-Z]{9}", text):   # 严格 12 位,不再截任意 FBA 串
+            ship_status.setdefault(fba, s.status)
 
     def agg_status(fbas: list[str]) -> int | None:
         """多 FBA 取最落后:任一未知→None;任一待配货→-1;任一待发货→0;全发货→1。"""

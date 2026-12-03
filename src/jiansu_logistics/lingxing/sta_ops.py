@@ -111,7 +111,8 @@ TASK_PAGE = "/amzStaServer/openapi/inbound-plan/page"
 
 
 def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
-    """异步建单成功但响应没带 inboundPlanId 时,按 planName 前缀回查(近 7 天任务)。"""
+    """异步建单回查:planName 必须**完全相等**,sid 必须匹配;
+    有效任务不止一个 → 不猜,返回 None(人工核对)。"""
     from datetime import date, timedelta
     if not plan_name:
         return None
@@ -122,21 +123,17 @@ def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
     if err:
         return None
     recs = [t for t in (data or {}).get("records") or []
-            if str(t.get("planName") or "").startswith(plan_name)]
+            if str(t.get("planName") or "") == plan_name]
     if sid:
-        same = [t for t in recs
+        recs = [t for t in recs
                 if str(t.get("sid") or t.get("shopId") or t.get("shop_id") or "") == str(sid)]
-        if same:
-            recs = same
-    # 同计划名可能残留作废任务,取最新创建的一条,跳过 VOIDED
-    recs.sort(key=lambda t: str(t.get("createTime") or t.get("updateTime")
-                                or t.get("gmtCreate") or ""), reverse=True)
+    ids = set()
     for t in recs:
         st = str(t.get("status") or t.get("planStatus") or "").upper()
-        if "VOID" in st:
-            continue
-        return t.get("inboundPlanId")
-    return None
+        pid = t.get("inboundPlanId")
+        if "VOID" not in st and pid:
+            ids.add(str(pid))
+    return ids.pop() if len(ids) == 1 else None
 
 
 def fetch_detail(sid: int, inbound_plan_id: str):

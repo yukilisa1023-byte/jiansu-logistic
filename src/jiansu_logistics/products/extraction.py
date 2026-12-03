@@ -126,17 +126,9 @@ def map_fields(header: list, data: list) -> dict:
             except InvalidOperation:
                 price = None
     out["price"] = price
-    # HS 规范化:Excel 数字单元格会带 ".0";统一取前 8-10 位数字
+    # HS 规范化:Excel 数字单元格会带 ".0";只从 HS 列取,不从别的单元格猜
     m = re.search(r"\d{8,10}", str(out["hs_code"]))
-    if m:
-        out["hs_code"] = m.group(0)
-    else:
-        out["hs_code"] = ""
-        for v in data:  # 兜底:数据行里 8-10 位纯数字
-            m = re.search(r"\d{8,10}", v)
-            if m:
-                out["hs_code"] = m.group(0)
-                break
+    out["hs_code"] = m.group(0) if m else ""
     return out
 
 

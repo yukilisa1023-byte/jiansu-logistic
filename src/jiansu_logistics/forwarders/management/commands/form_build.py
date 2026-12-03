@@ -4,6 +4,8 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import form_builder
+from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops, track_ops
+from jiansu_logistics.lingxing.util import is_accepted
 
 PIC_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
@@ -40,9 +42,6 @@ def ask_pic(sku: str, msku: str) -> Path | None:
             return None
         raw = input(f"[{label}] 缺图片,输入本地图片路径(回车跳过): ").strip()
         return Path(raw) if raw and Path(raw).exists() else None
-from jiansu_logistics.forwarders.sites import DEFAULT_SITE
-from jiansu_logistics.lingxing.util import is_accepted
-from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops, track_ops
 
 
 class Command(BaseCommand):
@@ -51,8 +50,8 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--fba", required=True, help="FBA 货件号")
-        parser.add_argument("--provider", default=DEFAULT_SITE,
-                            help="货代(决定模板坐标);用 --layout-file 时可随便填")
+        parser.add_argument("--provider", default="",
+                            help="货代(决定模板与报关行键);不填按计划渠道解析,解析不出报错")
         parser.add_argument("--layout-file", default="",
                             help="template_scan 生成的 layout JSON(新货代用这个)")
         parser.add_argument("--country", default="", help="报关国家码(DE/GB/FR…),不给我用分仓地址国家")
@@ -70,6 +69,16 @@ class Command(BaseCommand):
                channel: str, warehouse: str, template: str, out: str,
                no_images: bool, layout_file: str, vat: str, eori: str,
                pic_dir: str, **opts):
+        from jiansu_logistics.products.invoice_ops import norm_provider, plan_provider
+        if not provider:
+            if layout_file:
+                raise CommandError("--layout-file 必须显式 --provider(报关行键要用)")
+            provider = norm_provider(plan_provider(plan))
+            if not provider:
+                raise CommandError("计划渠道解析不出货代,必须 --provider")
+            self.stdout.write(f"货代按计划渠道解析: {provider}")
+        else:
+            provider = norm_provider(provider)
         link, err = packing_ops.sta_link_for_fba(plan, fba)
         if err:
             raise CommandError(err)
@@ -165,7 +174,8 @@ class Command(BaseCommand):
                 country=ctry, template=template, out=Path(out) if out else None,
                 header_defaults=defaults,
                 images=not no_images, layout_override=layout_override,
-                image_resolver=None if no_images else resolver)
+                image_resolver=None if no_images else resolver,
+                shop_sid=(ctx or {}).get("sid"))
         except ValueError as e:
             raise CommandError(str(e))
 

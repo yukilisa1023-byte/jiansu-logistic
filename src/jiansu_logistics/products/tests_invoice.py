@@ -38,6 +38,14 @@ class InvoiceDbTests(TestCase):
         self.assertEqual(hit.name_cn, "滑雪镜")
         self.assertIsNone(invoice_ops.resolve_customs("NOPE", "欧克", "DE"))
 
+    def test_unknown_country_currency_errors(self):
+        from unittest.mock import patch
+        with patch.object(invoice_ops, "plan_context",
+                          return_value=({"provider": "欧克", "country": "XX",
+                                         "sid": 1, "channel": "包税"}, None)):
+            rep, err = invoice_ops.build("FBA15TEST001", "RP1")
+        self.assertIn("币种映射", err)
+
     def test_build_rows_single_sku_box(self):
         box = {"boxId": "FBA1U000001", "weight": 10, "length": 40, "width": 30,
                "height": 20, "productList": [{"sku": "SKU1", "quantityInBox": 5,

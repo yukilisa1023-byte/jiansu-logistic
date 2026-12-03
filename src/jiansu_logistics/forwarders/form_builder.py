@@ -237,7 +237,7 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                template: str = "", out: Path | None = None,
                header_defaults: dict | None = None, images: bool = True,
                layout_override: dict | None = None,
-               image_resolver=None) -> Path:
+               image_resolver=None, shop_sid: int | None = None) -> Path:
     """生成货代单票导入单,返回输出路径。缺报关行抛 ValueError(不猜)。"""
     header_defaults = header_defaults or {}
     if layout_override:
@@ -269,8 +269,11 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
         if not msku:
             return ""
         if msku not in sku_cache:
-            hit = Listing.objects.filter(msku=msku, sku__gt="").first()
-            sku_cache[msku] = hit.sku if hit else ""
+            qs = Listing.objects.filter(msku=msku, sku__gt="")
+            if shop_sid is not None:
+                qs = qs.filter(sid=shop_sid)
+            skus = {x.sku for x in qs}
+            sku_cache[msku] = skus.pop() if len(skus) == 1 else ""
         return sku_cache[msku]
 
     customs_by_sku = {}

@@ -158,9 +158,21 @@ def min_box_kg(provider: str, channel: str, country: str = "") -> float:
     return 0.0
 
 
-def country_from_seller(name: str) -> str:
-    suffix = (name or "").rsplit("-", 1)[-1].strip().upper()
-    return "GB" if suffix == "UK" else suffix
+def seller_country(name: str) -> tuple[str, str | None]:
+    """发货店铺名 → 国家码,只认本地 Seller 档案;查不到/不唯一报错,不从店名猜。"""
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+    sellers = list(Seller.objects.filter(name=name))
+    if not sellers:
+        return "", f"本地店铺表没有「{name}」,先 sync_master --only sellers"
+    codes = set()
+    for s in sellers:
+        c = (s.country or "").strip()
+        code = COUNTRY_TOKENS.get(c) or (c.upper() if re.fullmatch(r"[A-Za-z]{2}", c) else "")
+        if code:
+            codes.add(code)
+    if len(codes) == 1:
+        return codes.pop(), None
+    return "", f"店铺「{name}」国家不唯一/无法识别: {sorted(codes) or '空'} —— 补 Seller 档案"
 
 
 def money(value) -> Decimal:
@@ -241,7 +253,9 @@ class Command(BaseCommand):
 
         channel_name = detail.get("logistics_channel_name") or ""
         provider = detail.get("logistics_provider_name") or ""
-        country = country_from_seller(seller_name_from_detail(detail))
+        country, cerr = seller_country(seller_name_from_detail(detail))
+        if cerr:
+            raise CommandError(f"{sn} {cerr}")
         weight = chargeable_kg(boxes, min_box_kg(provider, channel_name, country))
 
         if rate_override is not None:
