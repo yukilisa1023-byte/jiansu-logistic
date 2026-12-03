@@ -40,6 +40,19 @@ class ExtractionTest(SimpleTestCase):
         f = extraction.map_fields(header, data)
         self.assertEqual(str(f["price"]), "1.5")
 
+    def test_ambiguous_number_cells_return_none(self) -> None:
+        f = extraction.map_fields(["中文品名", "HS编码", "申报单价"],
+                                  ["护膝", "6307909000", "1.5*2"])
+        self.assertIsNone(f["price"])
+        with tempfile.TemporaryDirectory() as tmp:
+            import openpyxl
+            wb = openpyxl.Workbook(); ws = wb.active
+            ws.append(["货箱编号", "中文品名", "HS编码", "申报单价", "申报数量"])
+            ws.append(["FBA15M06DHM5U000001", "牙套", "3923300000", "2.5", "10/20"])
+            p = Path(tmp) / "x.xlsx"; wb.save(p)
+            items = extraction.scan_items(p, "百易")
+        self.assertIsNone(items[0]["qty"])
+
     def test_hs_never_scanned_from_other_cells(self) -> None:
         header = ["中文品名", "海关编码", "申报单价"]
         data = ["护膝", "见附件", "6307909000"]

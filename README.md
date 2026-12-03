@@ -184,7 +184,7 @@ boxes JSON: `[{items:[{msku,quantity}], dimensions:{length,width,height}(cm), we
 
 ## 第③步 分仓 + 配送预约
 
-页面:`/lingxing/placement/?plan=RP…`(生成/重新生成方案、核对目标仓、确认)、`/lingxing/delivery/?plan=RP…`(送达档位自动选中并写原因、承运=其他承运人+SPD、运输方式按渠道推断可改、逐货件提交)。
+页面:`/lingxing/placement/?plan=RP…`(生成/重新生成方案、核对目标仓、确认)、`/lingxing/delivery/?plan=RP…`(渠道有时效档案才自动选送达档;运输方式/档位推不出时页面强制人工选,不再默认陆运/30天;承运=其他承运人+SPD,逐货件提交)。
 
 ```bash
 uv run python manage.py placement_show --plan RP…        # 只读
@@ -434,7 +434,7 @@ uv run python manage.py invoice_build --fba FBA… --plan RP… --no-images     
 ## 货代平台
 
 ```bash
-uv run python manage.py form_build --plan RP… --fba FBA… [--provider 欧克]   # 不传按计划渠道解析,解析不出报错
+uv run python manage.py form_build --plan RP… --fba FBA… --warehouse CDG7-60300 [--provider 欧克]   # 货代按计划解析;--warehouse 必填
 uv run python manage.py fw_login --site 欧克        # Playwright 无头自动登(其余家失败转可见窗口)
 uv run python manage.py fw_query --site 欧克 --fba FBA…   # 运单 + 逐箱追踪码
 uv run python manage.py fw_import --site 欧克 --file 表单.xlsx --confirm <文件里抓到的FBA号>  # 下单(先查重)

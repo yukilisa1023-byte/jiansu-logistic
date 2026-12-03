@@ -158,6 +158,7 @@ def invoice_defaults(provider: str, fba: str) -> dict:
     folder = INVOICE_DIR / provider
     if not folder.exists():
         return {}
+    hits = []
     for f in sorted(folder.iterdir()):
         if f.suffix.lower() not in (".xls", ".xlsx") or f.name.startswith("~$"):
             continue
@@ -165,15 +166,20 @@ def invoice_defaults(provider: str, fba: str) -> dict:
             cells = _sheet_cells(f)
         except Exception:
             continue
-        if not any(str(v).strip() == fba for v in cells.values()):
-            continue  # FBA 各家位置不同,扫全表找
-        out = {}
-        for k, labels in INVOICE_LABELS.items():
-            v = label_value(cells, labels)
-            if v:
-                out[k] = v
-        return out
-    return {}
+        if any(str(v).strip() == fba for v in cells.values()):
+            hits.append((f, cells))  # FBA 各家位置不同,扫全表找
+    if len(hits) > 1:
+        raise ValueError(
+            f"同 FBA {fba} 命中 {len(hits)} 份历史发票({', '.join(f.name for f, _ in hits)}),"
+            "不能自动选默认值;先清理到只剩一份")
+    if not hits:
+        return {}
+    out = {}
+    for k, labels in INVOICE_LABELS.items():
+        v = label_value(hits[0][1], labels)
+        if v:
+            out[k] = v
+    return out
 
 
 def _num(v):

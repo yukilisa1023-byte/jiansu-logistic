@@ -134,7 +134,7 @@ class DeliveryTest(TestCase):
         self.assertEqual(delivery_ops.mode_from_channel("德国 卡航 普货")[0], "陆运")
         self.assertEqual(delivery_ops.mode_from_channel("英国 海派 包税")[0], "海运")
         self.assertEqual(delivery_ops.mode_from_channel("美国 空派 带电")[0], "空运")
-        self.assertEqual(delivery_ops.mode_from_channel("")[0], "陆运")
+        self.assertEqual(delivery_ops.mode_from_channel("")[0], "")   # 无法推断→人工选
 
     def test_delivery_commit_requires_confirm(self) -> None:
         staff = _ops_user("_staff4")

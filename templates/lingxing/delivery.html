@@ -60,12 +60,14 @@ function render() {
   SHIPS.forEach((s, i) => {
     const div = document.createElement('div');
     div.className = 'card';
-    const winOpts = (s.windows || []).map(w =>
+    const winOpts = (s.auto_window ? '' : '<option value="">— 请选择 —</option>') +
+      (s.windows || []).map(w =>
       `<option value="${esc(w.window_id)}" ${w.window_id === s.auto_window ? 'selected' : ''}>
          ${esc(w.start)} ~ ${esc(w.end)}</option>`).join('');
     const spdOpts = (s.spd || []).map(o =>
       `<option value="${esc(o.option_id)}">${esc(o.name)}</option>`).join('');
-    const modeOpts = MODES.map(m =>
+    const modeOpts = (MODES.includes(s.transport_mode) ? '' : '<option value="">— 请选择 —</option>') +
+      MODES.map(m =>
       `<option value="${m}" ${m === s.transport_mode ? 'selected' : ''}>${m}</option>`).join('');
     div.innerHTML = `
       <strong>货件 ${esc(s.shipment_id).slice(0, 10)}… · 仓 ${esc(s.wh)}</strong>

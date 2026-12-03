@@ -44,6 +44,17 @@ class IncidentLinkTest(TestCase):
         self.assertIn("物流商不一致", "".join(out2))
 
 
+class ResolveShipmentTest(TestCase):
+    def test_ambiguous_reference_returns_none(self) -> None:
+        from jiansu_logistics.lingxing.models import Shipment
+        from .services import resolve_shipment
+        Shipment.objects.create(lingxing_id=1, shipment_sn="A", raw_json={"x": "REF1"})
+        Shipment.objects.create(lingxing_id=2, shipment_sn="B", raw_json={"x": "REF1"})
+        self.assertIsNone(resolve_shipment("REF1"))
+        Shipment.objects.create(lingxing_id=3, shipment_sn="C", raw_json={"x": "ONLY"})
+        self.assertEqual(resolve_shipment("ONLY").shipment_sn, "C")
+
+
 class TrustScoreTest(TestCase):
     def test_score_and_grade(self) -> None:
         from .services import trust_score

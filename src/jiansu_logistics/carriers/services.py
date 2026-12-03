@@ -32,17 +32,16 @@ def provider_matches(ship_provider: str, carrier) -> bool:
 
 
 def resolve_shipment(reference: str) -> Shipment | None:
-    """按运单号/FBA/计划号找发货单:先精确 shipment_sn,再扫 raw_json 全文。"""
+    """按运单号/FBA/计划号找发货单:先精确 shipment_sn;
+    再扫 raw_json,必须唯一命中;多份命中返回 None(不猜)。"""
     ref = (reference or "").strip()
     if not ref:
         return None
     hit = Shipment.objects.filter(shipment_sn=ref).first()
     if hit:
         return hit
-    for s in Shipment.objects.all():
-        if ref in str(s.raw_json or ""):
-            return s
-    return None
+    hits = [s for s in Shipment.objects.all() if ref in str(s.raw_json or "")]
+    return hits[0] if len(hits) == 1 else None
 
 
 def check_incident(incident) -> tuple[str, Shipment | None]:

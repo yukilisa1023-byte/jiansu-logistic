@@ -30,35 +30,28 @@ BUFFER_DAYS = 3
 
 
 def mode_from_channel(channel_name: str) -> tuple[str, str]:
-    """渠道名 → (运输方式, 来源说明)。匹配不到默认陆运并明说,不强猜。"""
+    """渠道名 → (运输方式, 来源说明)。匹配不到返回空,必须人工选,不默认陆运。"""
     n = channel_name or ""
     for tok, mode in MODE_TOKENS:
         if tok in n:
             return mode, f"按渠道「{n}」推断"
-    return "陆运", f"渠道「{n or '空'}」没匹配到,默认陆运 — 人工确认"
+    return "", f"渠道「{n or '空'}」匹配不到运输方式 —— 必须人工选择"
 
 
 def channel_aging(plan_seq: str) -> tuple[int, str, str]:
-    """(时效天数, 来源说明, 渠道名)。渠道 ID 精确匹配优先,名称关键词众数兜底,再退 30。"""
+    """(时效天数, 来源说明, 渠道名)。只认渠道 ID 的 valid_period;
+    查不到返回 0,人工选送达档位,不按名称众数/默认 30 天猜。"""
     from .models import Channel, PlanItem
 
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
-        return 30, "本地没有计划行,默认值", ""
+        return 0, "本地没有计划行,时效未知", ""
     ch_id = items[0].logistics_channel_id
     ch_name = items[0].logistics_name or ""
     ch = Channel.objects.filter(lingxing_id=str(ch_id)).first() if ch_id else None
     if ch and ch.valid_period:
         return int(ch.valid_period), "按渠道ID精确匹配", ch_name
-    tokens = [k for k in ("卡航", "海卡", "海派", "铁运", "空派", "普货", "带电", "带磁",
-                          "包税", "递延", "自税", "快递派", "卡派") if k in ch_name]
-    if tokens:
-        found = [c.valid_period for c in Channel.objects.exclude(valid_period__isnull=True)
-                 if all(k in c.channel_name for k in tokens)]
-        if found:
-            top = max(set(found), key=found.count)
-            return top, f"按渠道名关键词匹配({len(found)} 个同款取众数)", ch_name
-    return 30, "未匹配到渠道,用默认值", ch_name
+    return 0, f"渠道「{ch_name or '空'}」没有时效档案,人工选档", ch_name
 
 
 def pick_window(windows: list[dict], est: str):
@@ -127,8 +120,9 @@ def delivery_view(plan_seq: str):
     aging, aging_how, ch_name = channel_aging(plan_seq)
     mode, mode_how = mode_from_channel(ch_name)
     tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
-    est = (datetime.date.today()
-           + datetime.timedelta(days=1 + aging + BUFFER_DAYS)).isoformat()
+    est = ((datetime.date.today()
+            + datetime.timedelta(days=1 + aging + BUFFER_DAYS)).isoformat()
+           if aging > 0 else "")
 
     def fetch(s: dict):
         shid = s["shipment_id"]
@@ -145,7 +139,7 @@ def delivery_view(plan_seq: str):
 
     ships = []
     for s, wins, werr, spd, terr in results:
-        hit, why = pick_window(wins, est)
+        hit, why = pick_window(wins, est) if est else (None, "渠道时效未知,人工选送达档位")
         ships.append({
             "shipment_id": s["shipment_id"], "wh": s["wh"],
             "spd": [{"option_id": x.get("transportationOptionId"),
@@ -158,7 +152,7 @@ def delivery_view(plan_seq: str):
             "auto_window": hit.get("deliveryWindowOptionId") if hit else None,
             "auto_reason": (f"发货日 {tomorrow} + 渠道「{ch_name or '-'}」时效 {aging} 天"
                             f"({aging_how}) + 缓冲 {BUFFER_DAYS} 天 ≈ 预估送达 {est},{why}"
-                            if hit else "没有可选时段"),
+                            if hit else why),
             "transport_mode": mode, "transport_mode_how": mode_how,
             "error": werr or terr or None,
         })
@@ -181,6 +175,15 @@ def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
     results = []
     for s in selections:
         shid, wid = s.get("shipment_id"), s.get("window_id")
+        mode = s.get("transport_mode") or ""
+        if mode not in TRANSPORT_MODES:
+            results.append({"shipment_id": shid, "step": "运输方式",
+                            "error": "运输方式必须是 陆运/海运/空运,先人工选择"})
+            continue
+        if not wid:
+            results.append({"shipment_id": shid, "step": "送达档位",
+                            "error": "必须选择送达档位"})
+            continue
         start, end = s.get("start") or "", s.get("end") or ""
         data, err = client.call(DELIVERY_COMMIT, {
             "sid": view["sid"], "inboundPlanId": pid, "shipmentId": shid,
@@ -194,7 +197,6 @@ def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
             if err:
                 results.append({"shipment_id": shid, "step": "锁送达时段(异步)", "error": err})
                 continue
-        mode = s.get("transport_mode") or "陆运"
         _, err = client.call(DELIVERY_SERVICE, {
             "sid": view["sid"], "inboundPlanId": pid,
             "shipmentDistributionInfo": [{

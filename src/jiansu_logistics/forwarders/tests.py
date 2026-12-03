@@ -95,6 +95,19 @@ class PortalParseTest(SimpleTestCase):
         self.assertEqual(got["vat"], "GB313181148")
         self.assertEqual(got["eori"], "GB313181148000")
 
+    def test_invoice_defaults_refuses_ambiguous_fba(self) -> None:
+        import openpyxl
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "欧克"; d.mkdir()
+            for name in ("a.xlsx", "b.xlsx"):
+                wb = openpyxl.Workbook(); ws = wb.active
+                ws["B1"] = "FBA15TEST001"
+                wb.save(d / name)
+            with patch.object(form_builder, "INVOICE_DIR", Path(tmp)):
+                with self.assertRaises(ValueError) as ctx:
+                    form_builder.invoice_defaults("欧克", "FBA15TEST001")
+        self.assertIn("命中 2 份", str(ctx.exception))
+
     def test_template_scan_detects_detail_and_head(self) -> None:
         import openpyxl
         wb = openpyxl.Workbook()

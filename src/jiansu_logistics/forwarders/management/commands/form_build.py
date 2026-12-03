@@ -105,11 +105,11 @@ class Command(BaseCommand):
         if not ship:
             raise CommandError(f"已确认分仓方案里没有 {fba}")
         address = ship.get("address") or {}
-        wh = warehouse or ship.get("wh") or ""
-        if not warehouse:
-            self.stdout.write(self.style.WARNING(
-                f"未给 --warehouse,默认用分仓目标仓码 {wh};运达通等地址库要「仓码-邮编」"
-                f"(如 CDG7-60300),报找不到地址库时用 --warehouse 传平台那串"))
+        wh = warehouse or ""
+        if not wh:
+            raise CommandError(
+                "必须 --warehouse 指定货代地址库编码(如 CDG7-60300);"
+                f"分仓目标仓码 {ship.get('wh') or '-'} 只作参考,不自动套用")
         ctry = country or (address.get("countryCode") or "")
         if not ctry:
             raise CommandError("地址里没有国家码,给 --country")

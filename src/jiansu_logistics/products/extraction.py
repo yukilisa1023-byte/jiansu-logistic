@@ -89,6 +89,17 @@ def find_header(rows: list[list]) -> int:
     return -1
 
 
+def _single_number(text: str):
+    """单元格里只有一个数字才返回 Decimal;多个数字(1.5*2)= 歧义,返回 None。"""
+    nums = re.findall(r"-?\d[\d,]*(?:\.\d+)?", str(text or ""))
+    if len(nums) != 1:
+        return None
+    try:
+        return Decimal(nums[0].replace(",", ""))
+    except InvalidOperation:
+        return None
+
+
 def map_fields(header: list, data: list) -> dict:
     """按表头关键词定位列,抠字段。认不出为空串。"""
     out = {k: "" for k in HEADER_KEYS}
@@ -117,15 +128,7 @@ def map_fields(header: list, data: list) -> dict:
                 break
         if idx is not None:
             out[key] = _cell(data, idx)
-    price = None
-    if out["price"]:
-        m = re.search(r"-?\d[\d,]*(?:\.\d+)?", out["price"])
-        if m:
-            try:
-                price = Decimal(m.group(0).replace(",", ""))
-            except InvalidOperation:
-                price = None
-    out["price"] = price
+    out["price"] = _single_number(out["price"]) if out["price"] else None
     # HS 规范化:Excel 数字单元格会带 ".0";只从 HS 列取,不从别的单元格猜
     m = re.search(r"\d{8,10}", str(out["hs_code"]))
     out["hs_code"] = m.group(0) if m else ""
@@ -164,12 +167,7 @@ def scan_items(path: Path, provider: str) -> list[dict]:
         box_no = m.group(0) if m else ""
         qty = None
         if qty_i is not None and qty_i < len(row):
-            m2 = re.search(r"\d[\d,.]*", row[qty_i])
-            if m2:
-                try:
-                    qty = Decimal(m2.group(0).replace(",", ""))
-                except InvalidOperation:
-                    qty = None
+            qty = _single_number(row[qty_i])
         out.append({"box_no": box_no, "fba": box_no[:12] if box_no else "",
                     "qty": qty, **map_fields(header, row),
                     "header": header, "data": row})
