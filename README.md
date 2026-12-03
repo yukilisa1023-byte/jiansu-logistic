@@ -370,7 +370,7 @@ uv run python manage.py invoice_analyze --file 账单.xlsx --json --out result.j
 
 ## 商品库
 
-产品本体复用 `lingxing.Product`(采购价 + 净重/毛重/箱规/描述,batchGetProductInfo 补);映射/报关/辅料/待认领/判定在 `products` app。
+产品本体复用 `lingxing.Product`(采购价 + 净重/毛重/箱规/描述,batchGetProductInfo 补);映射/报关/辅料/待认领/判定在 `products` app。全流程图:`docs/products-flow.html`(源 JSON 同名,交互可缩放)。
 
 ```bash
 uv run python manage.py sync_master --only products   # 产品基础列表

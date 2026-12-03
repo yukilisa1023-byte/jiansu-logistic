@@ -1,0 +1,219 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "见素物流 · 商品库全流程（2026-12-03）",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1164,
+      660
+    ]
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "数据源"
+    },
+    {
+      "id": "cli",
+      "label": "本地命令"
+    },
+    {
+      "id": "db",
+      "label": "商品库"
+    },
+    {
+      "id": "gate",
+      "label": "人工判定 / 下游"
+    }
+  ],
+  "phases": [
+    {
+      "id": "ingest",
+      "label": "采集",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "attach",
+      "label": "挂接 SKU",
+      "fromCol": 2,
+      "toCol": 2,
+      "variant": "emphasis"
+    },
+    {
+      "id": "verify",
+      "label": "核对 + 消费",
+      "fromCol": 3,
+      "toCol": 3,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "file",
+    "scan",
+    "attach",
+    "customs",
+    "consumers"
+  ],
+  "nodes": [
+    {
+      "id": "lx",
+      "lane": "src",
+      "col": 0,
+      "type": "external",
+      "label": "领星开放接口",
+      "sublabel": "产品清单 + 计划明细",
+      "tag": "需 SOCKS 隧道",
+      "width": 150
+    },
+    {
+      "id": "file",
+      "lane": "src",
+      "col": 1,
+      "type": "database",
+      "label": "货件信息 *.xls(x)",
+      "sublabel": "Desktop/货件信息/<货代>",
+      "tag": "模板首行=报关口径",
+      "width": 160
+    },
+    {
+      "id": "sync",
+      "lane": "cli",
+      "col": 0,
+      "type": "backend",
+      "label": "products_detail + link",
+      "sublabel": "产品详情/辅料;MSKU→SKU",
+      "tag": "只填空;换不出 SKU 进待认领",
+      "width": 180
+    },
+    {
+      "id": "scan",
+      "lane": "cli",
+      "col": 1,
+      "type": "backend",
+      "label": "customs_scan",
+      "sublabel": "扫模板首行 → 报关行",
+      "tag": "FBA→计划反查 SKU",
+      "width": 160
+    },
+    {
+      "id": "attach",
+      "lane": "cli",
+      "col": 2,
+      "type": "security",
+      "label": "customs_attach + relabel",
+      "sublabel": "箱号+申报数量→SKU;逐行对齐",
+      "tag": "同父体逐款,不猜",
+      "width": 190
+    },
+    {
+      "id": "product",
+      "lane": "db",
+      "col": 0,
+      "type": "database",
+      "label": "Product / Aux / Listing",
+      "sublabel": "重量/箱规/采购价/映射",
+      "width": 180
+    },
+    {
+      "id": "customs",
+      "lane": "db",
+      "col": 2,
+      "type": "database",
+      "label": "Customs",
+      "sublabel": "SKU × 货代 × 国家",
+      "tag": "src: 领星>真表单>手填>模板",
+      "width": 190
+    },
+    {
+      "id": "verdict",
+      "lane": "gate",
+      "col": 1,
+      "type": "security",
+      "label": "products_verdict",
+      "sublabel": "人工 accept / reject",
+      "tag": "镜像 customs_verdicts.json",
+      "width": 170
+    },
+    {
+      "id": "consumers",
+      "lane": "gate",
+      "col": 3,
+      "type": "external",
+      "label": "form_build / invoice_build",
+      "sublabel": "取 Product / Customs / Listing",
+      "tag": "缺报关行直接停",
+      "width": 200
+    }
+  ],
+  "edges": [
+    {
+      "id": "lx-sync",
+      "from": "lx",
+      "to": "sync",
+      "label": "产品/计划",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sync-product",
+      "from": "sync",
+      "to": "product",
+      "label": "详情/映射"
+    },
+    {
+      "id": "file-scan",
+      "from": "file",
+      "to": "scan",
+      "label": "逐文件扫"
+    },
+    {
+      "id": "scan-attach",
+      "from": "scan",
+      "to": "attach",
+      "label": "解析行(含未挂)"
+    },
+    {
+      "id": "attach-customs",
+      "from": "attach",
+      "to": "customs",
+      "variant": "emphasis"
+    },
+    {
+      "id": "customs-verdict",
+      "from": "customs",
+      "to": "verdict",
+      "label": "可疑/对不上",
+      "variant": "security",
+      "role": "branch"
+    },
+    {
+      "id": "customs-consumers",
+      "from": "customs",
+      "to": "consumers",
+      "label": "报关行",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "商品库规则",
+      "items": [
+        "产品详情只更新接口返回字段,不拿空串覆盖",
+        "报关行键 = SKU × 货代 × 国家;src 优先级 领星>真表单>手填>模板",
+        "换不出 SKU / 对不上品名 → 待认领或人工判定,不猜"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "停止条件",
+      "items": [
+        "品名与产品名不像 → 不自动挂,等 products_verdict",
+        "混款票按箱号+申报数量唯一匹配,撞车用品名打分",
+        "下游 form_build/invoice_build 缺精确报关行直接停"
+      ]
+    }
+  ]
+}
