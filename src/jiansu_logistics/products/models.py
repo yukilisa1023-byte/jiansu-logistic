@@ -48,6 +48,8 @@ class Customs(models.Model):
     checked = models.CharField("核验", max_length=16, blank=True, default="",
                                help_text="空=未核;suspect=可疑;accepted/rejected 见 Verdict")
     raw_json = models.JSONField("原始行", default=dict, blank=True)
+    # 无 FBA 的多产品文件按行拆分:未挂行各占一条,line_key=L001…;已挂行留空
+    line_key = models.CharField("源表行标识", max_length=32, blank=True, default="")
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
     updated_at = models.DateTimeField("更新时间", auto_now=True)
 
@@ -55,7 +57,7 @@ class Customs(models.Model):
         verbose_name = "报关行"
         verbose_name_plural = "报关行"
         constraints = [
-            models.UniqueConstraint(fields=["src_file", "sku", "provider", "country"],
+            models.UniqueConstraint(fields=["src_file", "sku", "provider", "country", "line_key"],
                                     name="uniq_customs_row"),
         ]
 
@@ -134,6 +136,7 @@ class Verdict(models.Model):
 
     src_file = models.CharField("来源文件", max_length=512)
     sku = models.CharField("SKU", max_length=64, blank=True, default="")
+    line_key = models.CharField("源表行标识", max_length=32, blank=True, default="")
     verdict = models.CharField("判定", max_length=8,
                                choices=[("accept", "对"), ("reject", "错")])
     reason = models.CharField("原因", max_length=256, blank=True, default="")
@@ -143,7 +146,8 @@ class Verdict(models.Model):
         verbose_name = "判定"
         verbose_name_plural = "判定"
         constraints = [
-            models.UniqueConstraint(fields=["src_file", "sku"], name="uniq_verdict"),
+            models.UniqueConstraint(fields=["src_file", "sku", "line_key"],
+                                    name="uniq_verdict"),
         ]
 
     def __str__(self) -> str:

@@ -379,7 +379,8 @@ uv run python manage.py products_link                 # 计划明细 → MSKU �
 uv run python manage.py customs_scan                  # 扫 Desktop\货件信息\<货代>\*.xls 首行 → 报关行
 uv run python manage.py products_show --sku X         # 单 SKU 全貌
 uv run python manage.py products_gaps                 # 缺口
-uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject
+uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject   # 单行文件
+uv run python manage.py products_verdict --file <文件> --sku X --verdict accept --line L001  # 多产品文件按行
 uv run python manage.py shop_tax --sid 7 --country FR --vat FR… --eori FR…   # 店铺税号档案
 uv run python manage.py shop_tax --list                # 列出全部店铺税号
 uv run python manage.py customs_attach                # 未挂 SKU 的报关行补挂(dry-run)
@@ -393,6 +394,7 @@ uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数�
 - `--online`:报关表逐行解析(品名/HS/单价 + 行内箱号 + 申报数量)→ 领星 `listShipmentBoxes` 箱内 SKU/数量。单 SKU 行按「箱号→申报数量→品名」定;整箱合计/剩余合计行(申报数量 == 箱内全部/未认领数量之和)按整箱申报套到该箱所有 SKU。混款票、多 FBA 混单票都走这条。
 - 无 `--online`:FBA → 计划明细反查,唯一命中才挂;同父体兄弟款(同款多色/码)整票展开每款一条。
 - 品名和产品名对不上的拒绝自动挂(文件申报数据可疑,留人工);文件名带 `VN` = Vine 先行测试货件,输出打标。
+- **无 FBA 的多产品报关表按行拆**:每行一条 Customs(`line_key=L001…`)+ 一条待认领;判定按行 `--line L001`(或 `--name/--hs` 选行),不会整文件一刀切。有 FBA 的文件仍按货件挂 SKU。
 - 表里没有 FBA 的多为**海外仓单**(货件不走亚马逊 FBA),这批单独处理,暂不纳入补挂。
 
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。

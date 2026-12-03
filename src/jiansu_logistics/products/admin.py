@@ -13,7 +13,7 @@ class ListingAdmin(admin.ModelAdmin):
 @admin.register(Customs)
 class CustomsAdmin(admin.ModelAdmin):
     list_display = ("sku", "provider", "country", "name_cn", "hs_code", "price",
-                    "currency", "src", "checked")
+                    "currency", "src", "checked", "line_key")
     list_filter = ("provider", "country", "src", "checked")
     search_fields = ("sku", "name_cn", "hs_code", "src_file")
 
@@ -39,5 +39,5 @@ class UnclaimedAdmin(admin.ModelAdmin):
 
 @admin.register(Verdict)
 class VerdictAdmin(admin.ModelAdmin):
-    list_display = ("src_file", "sku", "verdict", "reason", "created_at")
+    list_display = ("src_file", "sku", "line_key", "verdict", "reason", "created_at")
     list_filter = ("verdict",)

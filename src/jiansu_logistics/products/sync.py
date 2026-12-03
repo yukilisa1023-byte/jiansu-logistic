@@ -6,7 +6,7 @@ from jiansu_logistics.lingxing import client
 from jiansu_logistics.lingxing.models import PlanItem, Product
 from jiansu_logistics.lingxing.sync import _dec, _int
 
-from .extraction import scan_file
+from .extraction import scan_file, scan_items
 from .models import Aux, Customs, Listing, Unclaimed, Verdict
 
 DETAIL_PATH = "/erp/sc/routing/data/local_inventory/batchGetProductInfo"
@@ -126,13 +126,20 @@ def attach_sku(fba: str) -> tuple[str, list[str], str]:
     return "", [], f"一票多 SKU 且不同款: {skus}"
 
 
+def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
+    key = f"customs:{Path(src_file).name}:{country or '-'}"
+    return f"{key}:{line_key}" if line_key else key
+
+
 def scan_customs(base_dir: Path) -> dict:
-    """扫 货件信息\\<货代>\\*.xls(x) 明细首行 → Customs。判定为 reject 的跳过。"""
+    """扫 货件信息\\<货代>\\*.xls(x) → Customs。判定为 reject 的跳过。
+    有 FBA 的按货件挂 SKU;无 FBA 的多产品表按行拆(各带 line_key),判定/认领按行走。"""
     stats = {"files": 0, "rows": 0, "skipped": 0, "unclaimed": 0}
     base_dir = Path(base_dir)
     if not base_dir.exists():
         return {**stats, "error": f"目录不存在: {base_dir}"}
-    rejected = {(v.src_file, v.sku) for v in Verdict.objects.filter(verdict="reject")}
+    rejected = {(v.src_file, v.sku, v.line_key or "")
+                for v in Verdict.objects.filter(verdict="reject")}
     for provider_dir in sorted(p for p in base_dir.iterdir() if p.is_dir()):
         provider = provider_dir.name
         for f in sorted(provider_dir.glob("*")):
@@ -153,7 +160,7 @@ def scan_customs(base_dir: Path) -> dict:
                 kind, skus, why = attach_sku(fba.group(0))
                 if kind == "parent":
                     for s in skus:
-                        if (str(f), s) in rejected:
+                        if (str(f), s, "") in rejected:
                             continue
                         Customs.objects.update_or_create(
                             src_file=str(f), sku=s, provider=provider,
@@ -166,7 +173,36 @@ def scan_customs(base_dir: Path) -> dict:
                     continue
                 sku = kind
                 note = why
-            if (str(f), sku) in rejected:
+            if not fba:
+                items = scan_items(f, provider)
+                if items:
+                    # 无 FBA:先清旧的单行占位,再按产品行重建
+                    Customs.objects.filter(src_file=str(f), sku="", provider=provider,
+                                           country=row["country"], line_key="").delete()
+                    base_key = unclaimed_key(str(f), row["country"])
+                    Unclaimed.objects.filter(key__startswith=base_key).delete()
+                    for idx, it in enumerate(items, 1):
+                        lk = f"L{idx:03d}"
+                        if ((str(f), "", lk) in rejected
+                                or (str(f), "", "") in rejected):
+                            continue
+                        defaults = {**{k: it.get(k) for k in
+                                       ("name_cn", "hs_code", "material", "usage",
+                                        "brand", "model", "currency", "link")},
+                                    "price": it.get("price"), "src": row["src"],
+                                    "raw_json": {"header": it["header"], "data": it["data"]}}
+                        Customs.objects.update_or_create(
+                            src_file=str(f), sku="", provider=provider,
+                            country=row["country"], line_key=lk, defaults=defaults)
+                        stats["rows"] += 1
+                        _, created = Unclaimed.objects.update_or_create(
+                            key=unclaimed_key(str(f), row["country"], lk),
+                            defaults={"msku": "", "reason": "模板行没挂到 SKU",
+                                      "detail": f"{provider} {it.get('name_cn') or ''} {lk}",
+                                      "seen_in": str(f)})
+                        stats["unclaimed"] += bool(created)
+                    continue
+            if (str(f), sku, "") in rejected:
                 continue
             obj, _ = Customs.objects.update_or_create(
                 src_file=str(f), sku=sku, provider=provider, country=row["country"],
@@ -202,12 +238,13 @@ def find_fbas(src_file: str, raw_json: dict | None) -> list[str]:
 VERDICT_FILE = Path(__file__).resolve().parents[3] / "data" / "customs_verdicts.json"
 
 
-def record_verdict(src_file: str, sku: str, verdict: str, reason: str = "") -> Verdict:
+def record_verdict(src_file: str, sku: str, verdict: str, reason: str = "",
+                   line_key: str = "") -> Verdict:
     """人工判定入库 + 镜像 JSON(库可重建,判定不能丢)。"""
     import json
 
     obj, _ = Verdict.objects.update_or_create(
-        src_file=src_file, sku=sku,
+        src_file=src_file, sku=sku, line_key=line_key,
         defaults={"verdict": verdict, "reason": reason})
     VERDICT_FILE.parent.mkdir(parents=True, exist_ok=True)
     blob = []
@@ -216,8 +253,11 @@ def record_verdict(src_file: str, sku: str, verdict: str, reason: str = "") -> V
             blob = json.loads(VERDICT_FILE.read_text(encoding="utf-8"))
         except ValueError:
             blob = []
-    blob = [b for b in blob if not (b.get("src_file") == src_file and b.get("sku") == sku)]
-    blob.append({"src_file": src_file, "sku": sku, "verdict": verdict, "reason": reason})
+    blob = [b for b in blob if not (b.get("src_file") == src_file
+                                    and b.get("sku") == sku
+                                    and (b.get("line_key") or "") == line_key)]
+    blob.append({"src_file": src_file, "sku": sku, "line_key": line_key,
+                 "verdict": verdict, "reason": reason})
     tmp = VERDICT_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(VERDICT_FILE)

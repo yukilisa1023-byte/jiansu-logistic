@@ -1,3 +1,4 @@
+import io
 import json
 from decimal import Decimal
 import tempfile
@@ -142,6 +143,41 @@ class LinkTest(TestCase):
             blob = json.loads(f.read_text(encoding="utf-8"))
         self.assertEqual(blob[0]["verdict"], "reject")
         self.assertEqual(Verdict.objects.count(), 1)
+
+
+class MultiLineCustomsTest(TestCase):
+    def _scan(self) -> None:
+        import openpyxl
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "欧克"
+            d.mkdir()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["中文品名", "HS编码", "申报单价"])
+            ws.append(["护膝", "6307909000", 2.5])
+            ws.append(["跑步灯", "8513100000", 1.8])
+            wb.save(d / "海外DE.xlsx")
+            sync.scan_customs(Path(tmp))
+
+    def test_no_fba_file_splits_by_product_line(self) -> None:
+        from .models import Unclaimed
+        self._scan()
+        rows = list(Customs.objects.filter(sku="").order_by("line_key"))
+        self.assertEqual([r.line_key for r in rows], ["L001", "L002"])
+        self.assertEqual([r.name_cn for r in rows], ["护膝", "跑步灯"])
+        self.assertEqual(Unclaimed.objects.filter(key__contains=":L00").count(), 2)
+
+    def test_verdict_one_line_does_not_touch_other(self) -> None:
+        from django.core.management import call_command
+        self._scan()
+        call_command("products_verdict", file="海外DE.xlsx", sku="KNEE-1",
+                     verdict="accept", line="L001", stdout=io.StringIO())
+        self.assertEqual(Customs.objects.get(line_key="L001").sku, "KNEE-1")
+        self.assertEqual(Customs.objects.get(line_key="L002").sku, "")
+        call_command("products_verdict", file="海外DE.xlsx", sku="LIGHT-1",
+                     verdict="reject", line="L002", stdout=io.StringIO())
+        self.assertEqual(Customs.objects.get(line_key="L002").checked, "rejected")
+        self.assertEqual(Verdict.objects.count(), 2)
 
 
 class FindFbasTest(SimpleTestCase):
