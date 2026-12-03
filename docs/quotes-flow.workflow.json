@@ -1,0 +1,210 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "见素物流 · 报价库全流程（2026-12-03）",
+    "locale": "zh-CN",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "数据源"
+    },
+    {
+      "id": "cli",
+      "label": "导入 / 查询命令"
+    },
+    {
+      "id": "db",
+      "label": "报价库"
+    },
+    {
+      "id": "out",
+      "label": "页面 / 下游"
+    }
+  ],
+  "phases": [
+    {
+      "id": "ingest",
+      "label": "采集导入",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "store",
+      "label": "入库",
+      "fromCol": 2,
+      "toCol": 2,
+      "variant": "emphasis"
+    },
+    {
+      "id": "query",
+      "label": "比价 / 预览",
+      "fromCol": 3,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "xlsx",
+    "import",
+    "quote",
+    "compare",
+    "out"
+  ],
+  "nodes": [
+    {
+      "id": "xlsx",
+      "lane": "src",
+      "col": 0,
+      "type": "database",
+      "label": "货代 Excel",
+      "sublabel": "经济性排名 / 时效分层 / 原始表",
+      "tag": "xls 先存档",
+      "width": 160
+    },
+    {
+      "id": "web_bot",
+      "lane": "src",
+      "col": 1,
+      "type": "messagebus",
+      "label": "网页上传 / AstrBot",
+      "sublabel": "/quotes/ 上传 · /quotes/bot/ webhook",
+      "tag": "ref=upload:<sha256>",
+      "width": 170
+    },
+    {
+      "id": "import",
+      "lane": "cli",
+      "col": 1,
+      "type": "backend",
+      "label": "import_workbook / import_tiers",
+      "sublabel": "排名表/原始表/时效分层表 → Quote",
+      "tag": "解析器分家;非欧忽略;源行/解析行计数",
+      "width": 200
+    },
+    {
+      "id": "source",
+      "lane": "db",
+      "col": 1,
+      "type": "database",
+      "label": "QuoteSource",
+      "sublabel": "文件 / 文本 / sha256 / 采集时间",
+      "width": 160
+    },
+    {
+      "id": "quote",
+      "lane": "db",
+      "col": 2,
+      "type": "database",
+      "label": "Quote",
+      "sublabel": "物流商×渠道×国家×20/50/100KG",
+      "tag": "channel=领星名;channel_original=货代原名",
+      "width": 190
+    },
+    {
+      "id": "compare",
+      "lane": "cli",
+      "col": 2,
+      "type": "backend",
+      "label": "quotes_compare / 比价页",
+      "sublabel": "国家+计费重+方式+产品 → 低到高",
+      "tag": "按渠道去重取最低价",
+      "width": 180
+    },
+    {
+      "id": "preview",
+      "lane": "cli",
+      "col": 3,
+      "type": "backend",
+      "label": "logistics_preview",
+      "sublabel": "第⓪步:时效/税制/仓库过滤 → 推荐",
+      "tag": "结果带物流商信用",
+      "width": 180
+    },
+    {
+      "id": "out",
+      "lane": "out",
+      "col": 5,
+      "type": "external",
+      "label": "比价 / 推荐 / 时效分层",
+      "sublabel": "compare 页 · tiers 页 · 下游预览",
+      "tag": "实际以下单当日报价为准",
+      "width": 190
+    }
+  ],
+  "edges": [
+    {
+      "id": "xlsx-import",
+      "from": "xlsx",
+      "to": "import",
+      "label": "排名/原始/分层表",
+      "variant": "emphasis"
+    },
+    {
+      "id": "web-import",
+      "from": "web_bot",
+      "to": "import",
+      "label": "上传/转发文件"
+    },
+    {
+      "id": "import-source",
+      "from": "import",
+      "to": "source",
+      "label": "采集记录"
+    },
+    {
+      "id": "import-quote",
+      "from": "import",
+      "to": "quote",
+      "label": "写入报价",
+      "variant": "emphasis"
+    },
+    {
+      "id": "quote-compare",
+      "from": "quote",
+      "to": "compare",
+      "label": "查价"
+    },
+    {
+      "id": "quote-preview",
+      "from": "quote",
+      "to": "preview",
+      "label": "第⓪步推荐"
+    },
+    {
+      "id": "compare-out",
+      "from": "compare",
+      "to": "out",
+      "label": "排序/筛选"
+    },
+    {
+      "id": "preview-out",
+      "from": "preview",
+      "to": "out",
+      "label": "渠道建议"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "报价库规则",
+      "items": [
+        "业务只做欧洲:非欧国家入库与比价一律剔除",
+        "同物流商+渠道(+国家)去重,只留最新两版(按来源采集时间)",
+        "Quote 一档一条:20/50/100KG;channel 与 channel_original 都保留"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "停止/人工",
+      "items": [
+        "解析器认不出表头 → 存档不猜,事后补解析",
+        "源行 > 解析行 → 必须核查漏读",
+        "渠道名对齐只给相似建议,跨国家/跨方式不给建议,人工确认",
+        "渠道名对齐 quotes_channel_match 只读检查,相似建议人工确认"
+      ]
+    }
+  ]
+}

@@ -304,6 +304,8 @@ uv run python manage.py logistics_preview --country GB --weight 20 --days 15 --m
 
 ## 报价（2026-12 解析重做：按货代分家）
 
+全流程图：`docs/quotes-flow.html`（源 JSON 同名，交互可缩放）。
+
 - **只做欧洲**：DE/FR/GB/ES/IT/PL/NL/BE/AT/DK/SE/FI/IE/PT/GR/HU/RO/BG/SK/SI/LT/EE/LV/LU/HR/CZ/CH/NO/MT/CY 白名单；美/加/日/澳/墨等在入库与比价/时效分析时一律剔除（导入统计显示「非欧忽略」）；`quotes_prune_non_europe` 可清历史非欧行
 
 - **排名表导入**（`quotes_import`）：章节标题/承运商残缺行不再清空表头（原实现会把后续渠道整段丢掉）；跳过行计数输出 `解析= 渠道= Quote行= 源行= 跳过=`，源行>解析行必须核查
