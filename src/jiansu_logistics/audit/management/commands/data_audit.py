@@ -41,10 +41,9 @@ class Command(BaseCommand):
         blank = Listing.objects.filter(sku="").count()
         if blank:
             add(f"[映射] {blank} 条 MSKU 还没换出 SKU,跑 products_link 后人工认领")
-        dup = (Listing.objects.exclude(sku="").values("msku")
-               .annotate(n=Count("sku", distinct=True)).filter(n__gt=1))
-        if dup:
-            add(f"[映射] {len(dup)} 个 MSKU 对应多个 SKU,人工核对")
+        # MSKU 按店铺作用域:同 MSKU 不同店铺各挂各的 SKU 不算冲突
+        # Listing 唯一键是 (msku, sid):同一 MSKU 不同店铺各挂各的 SKU 不算冲突,
+        # 同店铺重复行被库约束挡住,无需再报"一码多 SKU"
         prod_skus = set(Product.objects.values_list("sku", flat=True))
         orphan = [c for c in Customs.objects.exclude(sku="").values_list("sku", flat=True).distinct()
                   if c not in prod_skus]

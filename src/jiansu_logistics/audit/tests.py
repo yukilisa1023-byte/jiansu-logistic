@@ -38,3 +38,12 @@ class DataAuditTest(TestCase):
         self.assertIn("未挂 SKU", text)
         self.assertIn("待人工核查", text)
         self.assertIn("货代未建档案", text)
+
+    def test_same_msku_across_shops_not_flagged(self) -> None:
+        # 同 MSKU 在不同店铺挂不同 SKU 是正常情况(唯一键 msku+sid)
+        from jiansu_logistics.products.models import Listing
+        Listing.objects.create(msku="M-SHOP", sid=1, sku="SKU-A")
+        Listing.objects.create(msku="M-SHOP", sid=2, sku="SKU-B")
+        out = io.StringIO()
+        call_command("data_audit", stdout=out)
+        self.assertNotIn("对应多个 SKU", out.getvalue())

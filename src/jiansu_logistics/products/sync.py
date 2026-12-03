@@ -1,5 +1,6 @@
 """商品库同步:领星产品详情 → Product/Aux;计划明细 → Listing/Unclaimed;模板 → Customs。"""
 import re
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from jiansu_logistics.lingxing import client
@@ -123,6 +124,26 @@ def attach_sku(fba: str) -> tuple[str, list[str], str]:
     return "", skus, f"货件含多 SKU,需按装箱行/产品库品名核对: {skus}"
 
 
+def _price_key(v) -> str:
+    try:
+        return str(Decimal(str(v)).normalize()) if v not in (None, "") else ""
+    except (InvalidOperation, ValueError):
+        return str(v or "")
+
+
+def item_signature(it: dict) -> tuple:
+    """同一产品行的身份键:品名+HS+单价+型号/材质/用途/品牌/链接。"""
+    return (it.get("name_cn") or "", it.get("hs_code") or "",
+            _price_key(it.get("price")), it.get("model") or "",
+            it.get("material") or "", it.get("usage") or "",
+            it.get("brand") or "", it.get("link") or "")
+
+
+def row_signature(c: Customs) -> tuple:
+    return (c.name_cn or "", c.hs_code or "", _price_key(c.price), c.model or "",
+            c.material or "", c.usage or "", c.brand or "", c.link or "")
+
+
 def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
     key = f"customs:{Path(src_file).name}:{country or '-'}"
     return f"{key}:{line_key}" if line_key else key
@@ -221,14 +242,31 @@ def scan_customs(base_dir: Path) -> dict:
             if not fba:
                 items = scan_items(f, provider)
                 if items:
+                    # 同一产品多箱重复行只留一条报关行(报关按产品,不按箱)
+                    seen_sig = set()
+                    unique = []
+                    for it in items:
+                        sig = item_signature(it)
+                        if sig in seen_sig:
+                            continue
+                        seen_sig.add(sig)
+                        unique.append(it)
+                    items = unique
                     # 无 FBA:清旧占位/旧国家/已删行,再按产品行重建
                     Customs.objects.filter(src_file=str(f), sku="").delete()
+                    # 已人工挂过 SKU 的同产品行不再回填成未认领,避免一事两行
+                    mapped_rows = list(Customs.objects.filter(src_file=str(f)).exclude(sku=""))
+                    mapped_sigs = {row_signature(c) for c in mapped_rows}
+                    mapped_names = {(c.name_cn or "").strip() for c in mapped_rows} - {""}
                     base_key = unclaimed_key(str(f), row["country"])
                     Unclaimed.objects.filter(key__startswith=base_key).delete()
                     for idx, it in enumerate(items, 1):
                         lk = f"L{idx:03d}"
                         if ((str(f), "", lk) in rejected
                                 or (str(f), "", "") in rejected):
+                            continue
+                        if (item_signature(it) in mapped_sigs
+                                or (it.get("name_cn") or "").strip() in mapped_names):
                             continue
                         raw = {"header": it["header"], "data": it["data"]}
                         if review_note:
@@ -256,9 +294,15 @@ def scan_customs(base_dir: Path) -> dict:
                     continue
             if (str(f), sku, "") in rejected:
                 continue
-            Customs.objects.filter(src_file=str(f), sku=sku,
-                                   line_key="").exclude(
-                country=row["country"], provider=provider).delete()
+            # 有 FBA 的文件:先清旧泛未认领行(换货代/国家会留下孤儿)
+            Customs.objects.filter(src_file=str(f), sku="", line_key="").delete()
+            if not sku and Customs.objects.filter(src_file=str(f)).exclude(sku="").exists():
+                # 已有人工挂好的报关行,不再回填一条泛未认领
+                continue
+            if sku:
+                # 国家/货代被计划纠正后,同 SKU 旧行别留两份
+                Customs.objects.filter(src_file=str(f), sku=sku, line_key="").exclude(
+                    country=row["country"], provider=provider).delete()
             raw = dict(row.get("raw_json") or {})
             if review_note:
                 raw["review"] = review_note

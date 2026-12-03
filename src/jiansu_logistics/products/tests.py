@@ -189,6 +189,22 @@ class MultiLineCustomsTest(TestCase):
         self.assertEqual({r.checked for r in rows}, {"suspect"})   # 兜底 → 人工核查
         self.assertEqual(Unclaimed.objects.filter(key__contains=":L00").count(), 2)
 
+    def test_same_product_repeated_boxes_one_line(self) -> None:
+        import openpyxl
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "运达通"
+            d.mkdir()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["货箱编号", "中文品名", "HS编码", "申报单价", "申报数量"])
+            for i in range(1, 5):
+                ws.append([f"ADSM{i}", "跑步灯", "8513100090", 3.5, 50])
+            wb.save(d / "跑步灯DE.xlsx")
+            sync.scan_customs(Path(tmp))
+        rows = list(Customs.objects.filter(sku=""))
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].line_key, "L001")
+
     def test_country_prefers_plan_over_filename(self) -> None:
         import openpyxl
         upsert_plan({"ispg_id": 77, "seq": "RP-CN", "list": [
