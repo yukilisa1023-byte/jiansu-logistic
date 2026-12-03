@@ -244,6 +244,8 @@ def scan_customs(base_dir: Path) -> dict:
                         if suspect:
                             Customs.objects.filter(pk=obj.pk).exclude(
                                 checked__in=("accepted", "rejected")).update(checked="suspect")
+                        else:
+                            Customs.objects.filter(pk=obj.pk, checked="suspect").update(checked="")
                         stats["rows"] += 1
                         _, created = Unclaimed.objects.update_or_create(
                             key=unclaimed_key(str(f), row["country"], lk),
@@ -269,6 +271,8 @@ def scan_customs(base_dir: Path) -> dict:
             if suspect:
                 Customs.objects.filter(pk=obj.pk).exclude(
                     checked__in=("accepted", "rejected")).update(checked="suspect")
+            else:
+                Customs.objects.filter(pk=obj.pk, checked="suspect").update(checked="")
             stats["rows"] += 1
             if not sku:
                 _, created = Unclaimed.objects.update_or_create(

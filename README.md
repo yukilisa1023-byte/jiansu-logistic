@@ -75,7 +75,7 @@ NO_PROXY=127.0.0.1,localhost uv run python manage.py runserver 8010
 ```bash
 uv run python manage.py pipeline_run --plan RP…                 # 自动到下一个闸口
 uv run python manage.py pipeline_run --plan RP… --confirm RP…   # 无 STA 时建 STA
-uv run python manage.py pipeline_run --plan RP… --overwrite     # 重出已存在的箱唛/发票
+uv run python manage.py pipeline_run --plan RP… --overwrite --warehouse CDG7-60300   # 内置货代表单要地址库编码
 uv run python manage.py pipeline_labels --plan RP…              # 下单后从货代平台下货唛
 ```
 
@@ -406,7 +406,7 @@ VAT/EORI 缺失会记入待认领(`vat:<店铺>:<国家>`),提示「VAT信息暂
 ## 物流发票(2026-12 收紧,生成 ≠ 可下单)
 
 ```bash
-uv run python manage.py invoice_build --fba FBA… --plan RP… --tax 自税递延 --vat FR… --eori FR…
+uv run python manage.py invoice_build --fba FBA… --plan RP… --tax 自税递延 --vat FR… --eori FR… --warehouse CDG7-60300
 uv run python manage.py invoice_verify --file "data/forms/…xlsx" --by 张三
 ```
 

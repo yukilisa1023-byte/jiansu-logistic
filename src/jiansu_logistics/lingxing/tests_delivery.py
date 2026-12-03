@@ -5,6 +5,20 @@ from django.test import SimpleTestCase
 from . import delivery_ops
 
 
+class DeliveryCommitValidationTest(SimpleTestCase):
+    def test_requires_mode_and_window(self) -> None:
+        view = {"sid": 1, "inbound_plan_id": "p1", "options": [{
+            "status": "ACCEPTED", "shipments": [{"shipment_id": "sh-1", "wh": "B"}]}]}
+        with patch.object(delivery_ops.placement_ops, "placement_options",
+                          return_value=(view, None)):
+            res = delivery_ops.delivery_commit("RP1", [
+                {"shipment_id": "sh-1", "window_id": "w1", "transport_mode": ""},
+                {"shipment_id": "sh-1", "window_id": "", "transport_mode": "陆运"},
+            ])
+        self.assertIn("运输方式", res[0]["error"])
+        self.assertIn("送达档位", res[1]["error"])
+
+
 class DeliveryViewConcurrencyTest(SimpleTestCase):
     def test_queries_every_shipment_and_keeps_order(self) -> None:
         view = {"sid": 1, "inbound_plan_id": "p1", "options": [{

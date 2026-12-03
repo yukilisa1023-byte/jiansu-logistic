@@ -210,7 +210,7 @@ class FormBuildProviderTest(TestCase):
         from django.core.management.base import CommandError
         with self.assertRaises(CommandError) as ctx:
             call_command("form_build", plan="RP-NO", fba="FBA15TEST001",
-                         stdout=io.StringIO())
+                         warehouse="X", stdout=io.StringIO())
         self.assertIn("必须 --provider", str(ctx.exception))
 
 

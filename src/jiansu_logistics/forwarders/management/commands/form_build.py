@@ -56,7 +56,7 @@ class Command(BaseCommand):
                             help="template_scan 生成的 layout JSON(新货代用这个)")
         parser.add_argument("--country", default="", help="报关国家码(DE/GB/FR…),不给我用分仓地址国家")
         parser.add_argument("--channel", default="", help="服务渠道(模板默认空时必填)")
-        parser.add_argument("--warehouse", default="", help="地址库编码(默认用分仓目标仓码)")
+        parser.add_argument("--warehouse", required=True, help="货代地址库编码(如 CDG7-60300)")
         parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
         parser.add_argument("--out", default="", help="输出路径")
         parser.add_argument("--no-images", action="store_true", help="不嵌产品图")
@@ -77,8 +77,8 @@ class Command(BaseCommand):
             if not provider:
                 raise CommandError("计划渠道解析不出货代,必须 --provider")
             self.stdout.write(f"货代按计划渠道解析: {provider}")
-        else:
-            provider = norm_provider(provider)
+        elif not layout_file:
+            provider = norm_provider(provider)   # 新货代 layout-file 保留原名,报关行按原名找
         link, err = packing_ops.sta_link_for_fba(plan, fba)
         if err:
             raise CommandError(err)

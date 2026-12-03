@@ -41,6 +41,8 @@ class Command(BaseCommand):
                             choices=["auto", *invoice_ops.LAYOUTS],
                             help="auto=按货代自动选;手动指定仅调试用")
         parser.add_argument("--out", default="", help="输出路径(默认 data/forms/)")
+        parser.add_argument("--warehouse", default="",
+                            help="货代地址库编码(内置货代表单必填,如 CDG7-60300)")
         parser.add_argument("--no-images", action="store_true", help="开源通达:不下载/嵌图")
         parser.add_argument("--tax", default="", help="交税方式: 包税 / 自税递延(默认按渠道名推断)")
         parser.add_argument("--customs-mode", default="买单报关", help="报关方式(默认 买单报关)")
@@ -82,8 +84,12 @@ class Command(BaseCommand):
                                            / f"{provider}_{opts['fba']}.xlsx"))
                 if out.exists() and not opts["overwrite"]:
                     raise CommandError(f"目标文件已存在: {out}(确认覆盖加 --overwrite)")
+                if not opts["warehouse"]:
+                    raise CommandError(
+                        f"{provider} 表单调 form_build,必须给 --warehouse 地址库编码")
                 call_command("form_build", plan=opts["plan"], fba=opts["fba"],
                              provider=provider, out=str(out),
+                             warehouse=opts["warehouse"],
                              vat=vat, eori=eori)
                 mark_unverified(out, opts["fba"])
                 self.stdout.write(self.style.SUCCESS(f"{provider} 发票已出: {out}"))

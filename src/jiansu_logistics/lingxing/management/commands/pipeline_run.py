@@ -37,9 +37,11 @@ class Command(BaseCommand):
         parser.add_argument("--confirm", default="", help="建 STA 时原样输批次号")
         parser.add_argument("--overwrite", action="store_true", help="覆盖已存在的发票/货单")
         parser.add_argument("--skip-labels", action="store_true", help="不下载箱唛")
+        parser.add_argument("--warehouse", default="",
+                            help="货代地址库编码(自动出内置货代表单时必填,如 CDG7-60300)")
 
     def handle(self, *args, plan: str, confirm: str, overwrite: bool,
-               skip_labels: bool, **opts):
+               skip_labels: bool, warehouse: str, **opts):
         link, err = packing_ops.sta_link(plan)
         if err:
             if "还没建 STA" in err:
@@ -104,7 +106,8 @@ class Command(BaseCommand):
                 produced.append((fba, provider, out, "已存在,跳过"))
                 continue
             try:
-                call_command("invoice_build", fba=fba, plan=plan, out=str(out), overwrite=overwrite)
+                call_command("invoice_build", fba=fba, plan=plan, out=str(out),
+                             overwrite=overwrite, warehouse=warehouse)
                 produced.append((fba, provider, out, "新生成"))
             except Exception as e:  # 单票失败不影响其他票
                 errors.append(f"{fba}: {e}")
