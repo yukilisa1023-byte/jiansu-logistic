@@ -66,6 +66,15 @@ class Command(BaseCommand):
         reg_company = opts["reg_company"] or tax_db.get("reg_company", "")
         reg_addr = opts["reg_addr"] or tax_db.get("reg_addr", "")
         shop_link = opts["shop_link"] or tax_db.get("shop_link", "")
+        tax_label = opts["tax"] or invoice_ops.derive_tax(ctx.get("channel") or "")
+        if tax_label == "自税递延" and not (vat and eori):
+            from jiansu_logistics.products.tax_ids import note_missing
+            key = note_missing(ctx.get("sid"), "", ctx.get("country") or "",
+                               f"{opts['plan']}/{opts['fba']}")
+            raise CommandError(
+                "VAT/EORI 信息暂时缺失,待运营补充(已记待认领 "
+                f"{key});拿到后跑 shop_tax --sid <店铺> --country "
+                f"{ctx.get('country') or '<国家>'} --vat … --eori …,再重跑")
         if layout == "auto":
             provider = invoice_ops.norm_provider(ctx.get("provider") or "")
             if provider in form_builder.LAYOUTS:

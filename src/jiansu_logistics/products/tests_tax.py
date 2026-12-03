@@ -3,8 +3,8 @@ import io
 from django.core.management import call_command
 from django.test import TestCase
 
-from .models import ShopTax
-from .tax_ids import lookup, resolve
+from .models import ShopTax, Unclaimed
+from .tax_ids import clear_missing, lookup, note_missing, resolve
 
 
 class ShopTaxTest(TestCase):
@@ -26,6 +26,14 @@ class ShopTaxTest(TestCase):
         vat, eori, how = resolve(7, "", "FR")
         self.assertEqual((vat, eori, how),
                          ("FR90910819259", "FRCN910819259", "店铺税号档案"))
+
+    def test_missing_reminder_created_and_cleared(self) -> None:
+        key = note_missing(7, "", "GB", "RP1/FBA1")
+        self.assertTrue(Unclaimed.objects.filter(key=key).exists())
+        self.assertIn("暂时缺失", Unclaimed.objects.get(key=key).reason)
+        ShopTax.objects.create(sid=7, country="GB", vat="GBV", eori="GBE")
+        clear_missing(7, "", "GB")
+        self.assertFalse(Unclaimed.objects.filter(key=key).exists())
 
     def test_command_upsert_and_list(self) -> None:
         call_command("shop_tax", country="GB", shop_name="Demo-UK",

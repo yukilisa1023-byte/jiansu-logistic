@@ -53,6 +53,10 @@ class Command(BaseCommand):
             row = ShopTax.objects.create(sid=sid, shop_name=shop_name,
                                          country=ctry, **changed)
             self.stdout.write(self.style.SUCCESS(f"已新增 {row}"))
+        from jiansu_logistics.products.tax_ids import clear_missing
+        clear_missing(row.sid, row.shop_name, row.country)
+        if row.vat and row.eori:
+            self.stdout.write("VAT/EORI 已齐,相关待补充提醒已清")
 
     def _show(self, sid, shop_name, country):
         qs = ShopTax.objects.all().order_by("country", "shop_name")

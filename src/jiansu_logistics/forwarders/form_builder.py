@@ -252,7 +252,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                warehouse_code: str = "", channel: str = "", country: str = "",
                template: str = "", out: Path | None = None,
                header_defaults: dict | None = None, images: bool = True,
-               layout_override: dict | None = None) -> Path:
+               layout_override: dict | None = None,
+               image_resolver=None) -> Path:
     """生成货代单票导入单,返回输出路径。缺报关行抛 ValueError(不猜)。"""
     header_defaults = header_defaults or {}
     if layout_override:
@@ -368,8 +369,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                        if k in h and not header_defaults.get(k)]
         if missing_tax:
             raise ValueError(
-                f"自税递延缺 {missing_tax}: 给 --vat/--eori,或用同 FBA 真发票作默认值;"
-                "不生成空税号")
+                f"自税递延缺 {missing_tax}: VAT/EORI 暂时缺失待补充(找运营);"
+                "补到 ShopTax/--vat --eori 再生成,不落空税号")
 
     # 明细:一箱每个 SKU 一行。
     # 模板首行是上一票的样例产品,只继承「单位」这种非产品字段;
@@ -382,6 +383,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                 sku = sku_of(p)
                 totals[sku] = totals.get(sku, 0) + int(p.get("quantity") or 0)
     _clear_rows(ws, cols, start, keep=0)
+    pic_cache: dict[str, Path | None] = {}
+    missing_pics: list[str] = []
     r = start
     for b in boxes:
         for p in b.get("products") or []:
@@ -417,7 +420,13 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                 if v not in (None, ""):
                     ws[f"{cell}{r}"] = _num(v) if key in NUMERIC_COLS else v
             if images and lay.get("pic_col"):
-                pic = _download_pic(p.get("url") or "")
+                key = sku or (p.get("msku") or "")
+                if key not in pic_cache:
+                    pic = _download_pic(p.get("url") or "") if p.get("url") else None
+                    if pic is None and image_resolver:
+                        pic = image_resolver(sku, p.get("msku") or "", p.get("url") or "")
+                    pic_cache[key] = pic
+                pic = pic_cache[key]
                 if pic:
                     try:
                         im = XLImage(str(pic))
@@ -425,8 +434,15 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                         ws.add_image(im, f"{lay['pic_col']}{r}")
                         ws.row_dimensions[r].height = 1.9 / 0.0353
                     except Exception:
-                        pass
+                        missing_pics.append(key or "?")
+                else:
+                    missing_pics.append(key or "?")
             r += 1
+    if missing_pics:
+        raise ValueError(
+            "产品图片缺失/打不开: " + ", ".join(sorted(set(missing_pics)))
+            + "(链接没图时用 --pic-dir 指定本地图片目录,或弹窗逐张选;"
+              "确实不贴图加 --no-images)")
 
     cleared = strip_dispimg(ws)
     safe = re.sub(r'[\\/:*?"<>|\s]+', "", f"{provider}_{fba}")

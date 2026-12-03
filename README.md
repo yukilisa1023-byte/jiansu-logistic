@@ -398,6 +398,8 @@ uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数�
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
 
 店铺税号:表 `ShopTax`(店铺 sid/店铺名 × 国家 → VAT/EORI/注册公司/地址/店铺链接),后台 `/admin/products/shoptax/` 或 `shop_tax` 命令维护。自税递延出表单/发票时按发货店铺×国家自动取,取不到才报错;**优先级:命令行 `--vat/--eori` > 店铺税号档案 > 同 FBA 真发票默认值**。
+
+VAT/EORI 缺失会记入待认领(`vat:<店铺>:<国家>`),提示「VAT信息暂时缺失待补充(找运营要)」;`products_gaps` 可看数量。`shop_tax` 补齐 VAT+EORI 后自动清提醒。
 实测 2026-12-02:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 113 行(未挂 8 条全为海外仓单,留专项;FBA 票全部挂上)。
 
 ## 物流发票(2026-12 收紧,生成 ≠ 可下单)
@@ -448,6 +450,8 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 `fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。查重排除「已取消」运单——取消后可以重下同一 FBA,标签也不会拿旧取消单。
 
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
+
+**图片**:模板有图列时,先按产品链接下载;链接没图/下载失败 → 按 `--pic-dir` 目录找同名(SKU 或 MSKU)图片,再不行弹本地文件选择框逐张选;都拿不到就整单失败(不静默漏图),确实不贴图加 `--no-images`。
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 

@@ -4,6 +4,42 @@ from pathlib import Path
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import form_builder
+
+PIC_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+
+def pic_from_dir(root: Path, sku: str, msku: str) -> Path | None:
+    """按 SKU 或 MSKU 文件名找本地图片(大小写不敏感)。"""
+    if not root.is_dir():
+        return None
+    stems = {str(x).lower() for x in (sku, msku) if x}
+    for f in root.iterdir():
+        if f.is_file() and f.suffix.lower() in PIC_EXTS and f.stem.lower() in stems:
+            return f
+    return None
+
+
+def ask_pic(sku: str, msku: str) -> Path | None:
+    """弹文件选择框要一张本地图片;无 GUI/非交互返回 None。"""
+    label = sku or msku or "?"
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        chosen = filedialog.askopenfilename(
+            title=f"{label} 没有图片,选择本地图片",
+            filetypes=[("图片", "*.png *.jpg *.jpeg *.webp *.bmp"),
+                       ("所有文件", "*.*")])
+        root.destroy()
+        return Path(chosen) if chosen else None
+    except Exception:
+        import sys
+        if not sys.stdin.isatty():
+            return None
+        raw = input(f"[{label}] 缺图片,输入本地图片路径(回车跳过): ").strip()
+        return Path(raw) if raw and Path(raw).exists() else None
 from jiansu_logistics.forwarders.sites import DEFAULT_SITE
 from jiansu_logistics.lingxing.util import is_accepted
 from jiansu_logistics.lingxing import packing_ops, placement_ops, sta_ops, track_ops
@@ -25,12 +61,15 @@ class Command(BaseCommand):
         parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
         parser.add_argument("--out", default="", help="输出路径")
         parser.add_argument("--no-images", action="store_true", help="不嵌产品图")
+        parser.add_argument("--pic-dir", default="",
+                            help="本地图片目录(文件名=SKU 或 MSKU);链接没图时用")
         parser.add_argument("--vat", default="", help="VAT号(自税递延必填,按店铺,如 FR90910819259)")
         parser.add_argument("--eori", default="", help="EORI号(自税递延必填,按店铺,如 FRCN910819259)")
 
     def handle(self, *args, plan: str, fba: str, provider: str, country: str,
                channel: str, warehouse: str, template: str, out: str,
-               no_images: bool, layout_file: str, vat: str, eori: str, **opts):
+               no_images: bool, layout_file: str, vat: str, eori: str,
+               pic_dir: str, **opts):
         link, err = packing_ops.sta_link_for_fba(plan, fba)
         if err:
             raise CommandError(err)
@@ -95,15 +134,38 @@ class Command(BaseCommand):
                 defaults["vat"] = vat
             if eori:
                 defaults["eori"] = eori
+            from jiansu_logistics.products.tax_ids import note_missing
+            from jiansu_logistics.quotes.analysis import tax_of
+            channel_used = channel or defaults.get("channel") or ""
+            if tax_of(channel_used) == "自税/递延" and not (vat and eori):
+                key = note_missing((ctx or {}).get("sid"), "", ctry, f"{plan}/{fba}")
+                raise CommandError(
+                    "VAT/EORI 信息暂时缺失,待运营补充(已记待认领 "
+                    f"{key});拿到后跑 shop_tax --sid <店铺> --country {ctry} "
+                    "--vat … --eori …,再重跑 form_build")
             if provider == "运达通" and (vat or eori) and not (channel or defaults.get("channel")):
                 raise CommandError(
                     "运达通自税递延:必须 --channel 指定服务名(如 英国卡航-自税递延 /"
                     " 欧盟卡航-自税递延),不默认包税")
+            pic_root = Path(pic_dir) if pic_dir else None
+            pic_cache: dict[str, Path | None] = {}
+
+            def resolver(sku: str, msku: str, url: str) -> Path | None:
+                key = sku or msku or "?"
+                if key in pic_cache:
+                    return pic_cache[key]
+                got = pic_from_dir(pic_root, sku, msku) if pic_root else None
+                if got is None:
+                    got = ask_pic(sku, msku)
+                pic_cache[key] = got
+                return got
+
             path = form_builder.build_form(
                 provider, fba, boxes, address, warehouse_code=wh, channel=channel,
                 country=ctry, template=template, out=Path(out) if out else None,
                 header_defaults=defaults,
-                images=not no_images, layout_override=layout_override)
+                images=not no_images, layout_override=layout_override,
+                image_resolver=None if no_images else resolver)
         except ValueError as e:
             raise CommandError(str(e))
 

@@ -33,7 +33,8 @@ class FormBuildTest(TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "o.xlsx"
             p = form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(), addr,
-                                        warehouse_code="BER8", country="DE", out=out)
+                                        warehouse_code="BER8", country="DE", out=out,
+                                        images=False)
             ws = openpyxl.load_workbook(p)["模板"]
         self.assertEqual(ws["B1"].value, "FBA15MZNTW5N")
         self.assertEqual(ws["B3"].value, "BER8")
@@ -97,7 +98,7 @@ class FormSkuSafetyTest(FormBuildTest):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError) as ctx:
                 form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes_no_sku(), addr,
-                                        warehouse_code="BER8", country="DE",
+                                        warehouse_code="BER8", country="DE", images=False,
                                         out=Path(tmp) / "o.xlsx")
         self.assertIn("缺 SKU 映射", str(ctx.exception))
 
@@ -110,10 +111,34 @@ class FormSkuSafetyTest(FormBuildTest):
         addr = {"city": "Helmstedt", "postalCode": "38350", "countryCode": "DE"}
         with tempfile.TemporaryDirectory() as tmp:
             p = form_builder.build_form("欧克", "FBA15MZNTW5N", boxes, addr,
-                                        warehouse_code="BER8", country="DE",
+                                        warehouse_code="BER8", country="DE", images=False,
                                         out=Path(tmp) / "o.xlsx")
             ws = openpyxl.load_workbook(p)["模板"]
         self.assertEqual(ws["G18"].value, "耳塞")
+
+    def test_missing_image_stops(self) -> None:
+        self._customs()
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError) as ctx:
+                form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(),
+                                        {"countryCode": "DE"}, country="DE",
+                                        out=Path(tmp) / "o.xlsx")
+        self.assertIn("产品图片缺失", str(ctx.exception))
+
+    def test_image_resolver_supplies_local_file(self) -> None:
+        import base64
+        self._customs()
+        png = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
+            "/x8AAwMCAO+/p9sAAAAASUVORK5CYII=")
+        with tempfile.TemporaryDirectory() as tmp:
+            img = Path(tmp) / "pic.png"
+            img.write_bytes(png)
+            out = form_builder.build_form(
+                "欧克", "FBA15MZNTW5N", self._boxes(), {"countryCode": "DE"},
+                country="DE", out=Path(tmp) / "o.xlsx",
+                image_resolver=lambda sku, msku, url: img)
+            self.assertTrue(out.exists())
 
     def test_first_card_no_url_column(self) -> None:
         self.assertNotIn("url", form_builder.LAYOUTS["第一卡航"]["cols"])

@@ -36,3 +36,30 @@ def resolve(sid=None, shop_name: str = "", country: str = "",
     got_eori = eori or db.get("eori", "")
     how = "命令行" if vat or eori else ("店铺税号档案" if db else "未找到")
     return got_vat, got_eori, how
+
+
+def _gap_key(sid, shop_name: str, country: str) -> str:
+    return f"vat:{sid or shop_name or '-'}:{(country or '').upper()}"
+
+
+def note_missing(sid, shop_name: str, country: str, context: str = "") -> str:
+    """VAT/EORI 暂时缺失 → 记入待认领,提醒找运营补。返回提醒 key。"""
+    from .models import Unclaimed
+    key = _gap_key(sid, shop_name, country)
+    Unclaimed.objects.update_or_create(
+        key=key,
+        defaults={
+            "msku": "",
+            "reason": "VAT信息暂时缺失待补充(找运营要)",
+            "detail": f"店铺 {shop_name or sid or '-'} / {country or '-'};{context}".strip(";"),
+            "seen_in": context or "form_build",
+        })
+    return key
+
+
+def clear_missing(sid, shop_name: str, country: str) -> None:
+    """档案补齐 VAT+EORI 后清掉提醒。"""
+    from .models import Unclaimed
+    row = lookup(sid, shop_name, country)
+    if row.get("vat") and row.get("eori"):
+        Unclaimed.objects.filter(key=_gap_key(sid, shop_name, country)).delete()

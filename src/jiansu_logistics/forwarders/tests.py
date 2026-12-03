@@ -179,6 +179,17 @@ class FileGateTest(SimpleTestCase):
             up.assert_called_once()
 
 
+class PicSourceTest(SimpleTestCase):
+    def test_pic_from_dir_case_insensitive(self) -> None:
+        from jiansu_logistics.forwarders.management.commands.form_build import pic_from_dir
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "cp-x.PNG"
+            f.write_bytes(b"x")
+            self.assertEqual(pic_from_dir(Path(tmp), "CP-X", ""), f)
+            self.assertEqual(pic_from_dir(Path(tmp), "", "cp-x"), f)
+            self.assertIsNone(pic_from_dir(Path(tmp), "OTHER", ""))
+
+
 class FormBuildShopTaxTest(TestCase):
     def test_vat_eori_from_shop_tax_db(self) -> None:
         from django.core.management import call_command

@@ -17,5 +17,7 @@ class Command(BaseCommand):
         self.stdout.write(f"产品缺净重(跑 products_detail): {bare}")
         orphans = Customs.objects.filter(sku="").count()
         self.stdout.write(f"报关行没挂 SKU: {orphans}")
+        vat_gaps = Unclaimed.objects.filter(key__startswith="vat:").count()
+        self.stdout.write(f"VAT/EORI 待运营补充: {vat_gaps}(补后 shop_tax 自动清提醒)")
         for r in Unclaimed.objects.order_by("-created_at")[:10]:
             self.stdout.write(f"  待认领 {r.key} | {r.reason} | {r.detail[:60]}")
