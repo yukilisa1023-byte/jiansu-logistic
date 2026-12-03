@@ -263,6 +263,8 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 
 ## 物流商信用（事故档案）
 
+全流程图：`docs/carriers-flow.html`（源 JSON 同名，交互可缩放）。
+
 丢货/破损/延误/理赔记录在 `carriers.CarrierIncident`。
 
 - 录入：`carrier_incident_add --carrier 运达通 --kind lost --ref FBA… --sku … --qty 2 --desc …`（后端入口,填运单/FBA 自动关联发货单);批量维护走 `/admin/carriers/carrierincident/`

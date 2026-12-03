@@ -1,0 +1,204 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "见素物流 · 物流商信用档案流程（2026-12-03）",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1164,
+      660
+    ]
+  },
+  "lanes": [
+    {
+      "id": "src",
+      "label": "数据源"
+    },
+    {
+      "id": "cli",
+      "label": "本地命令"
+    },
+    {
+      "id": "db",
+      "label": "信用档案"
+    },
+    {
+      "id": "out",
+      "label": "输出 / 下游"
+    }
+  ],
+  "phases": [
+    {
+      "id": "sync",
+      "label": "建骨架",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "incident",
+      "label": "录事故",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "score",
+      "label": "评分 / 使用",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "incident_src",
+    "add",
+    "incident",
+    "trust",
+    "score"
+  ],
+  "nodes": [
+    {
+      "id": "lx",
+      "lane": "src",
+      "col": 0,
+      "type": "external",
+      "label": "领星发货单",
+      "sublabel": "logistics_provider_name",
+      "tag": "只补欧洲；日/美/自提/海外仓跳过",
+      "width": 160
+    },
+    {
+      "id": "incident_src",
+      "lane": "src",
+      "col": 1,
+      "type": "frontend",
+      "label": "人工事故",
+      "sublabel": "丢货/破损/延误/理赔",
+      "tag": "运单/FBA/计划号",
+      "width": 150
+    },
+    {
+      "id": "sync",
+      "lane": "cli",
+      "col": 1,
+      "type": "backend",
+      "label": "carrier_sync",
+      "sublabel": "规范名+别名/合并重复/补骨架",
+      "tag": "dry-run → --write --confirm",
+      "width": 170
+    },
+    {
+      "id": "add",
+      "lane": "cli",
+      "col": 2,
+      "type": "security",
+      "label": "carrier_incident_add",
+      "sublabel": "录事故；按运单/FBA 回查发货单",
+      "tag": "物流商不一致打标",
+      "width": 180
+    },
+    {
+      "id": "trust",
+      "lane": "cli",
+      "col": 4,
+      "type": "backend",
+      "label": "carrier_trust",
+      "sublabel": "发货票数/丢货率/理赔汇总",
+      "tag": "信用分 A/B/C/D",
+      "width": 170
+    },
+    {
+      "id": "carrier",
+      "lane": "db",
+      "col": 1,
+      "type": "database",
+      "label": "Carrier",
+      "sublabel": "规范名 + 别名",
+      "tag": "报价/领星/事故共用主体",
+      "width": 160
+    },
+    {
+      "id": "incident",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "CarrierIncident",
+      "sublabel": "类型/货值/理赔状态",
+      "tag": "关联发货单 + shipment_sn 快照",
+      "width": 180
+    },
+    {
+      "id": "score",
+      "lane": "out",
+      "col": 5,
+      "type": "external",
+      "label": "信用等级 / 预览",
+      "sublabel": "logistics_preview 带信用;admin 档案",
+      "tag": "100 起扣;A≥90 B≥75 C≥60 D",
+      "width": 190
+    }
+  ],
+  "edges": [
+    {
+      "from": "lx",
+      "to": "sync",
+      "label": "补缺失物流商",
+      "variant": "emphasis"
+    },
+    {
+      "from": "sync",
+      "to": "carrier",
+      "label": "建/合并"
+    },
+    {
+      "from": "incident_src",
+      "to": "add",
+      "label": "录入",
+      "variant": "emphasis"
+    },
+    {
+      "from": "add",
+      "to": "incident",
+      "label": "落事故",
+      "variant": "emphasis"
+    },
+    {
+      "from": "incident",
+      "to": "trust",
+      "label": "汇总"
+    },
+    {
+      "from": "trust",
+      "to": "score",
+      "label": "评分"
+    },
+    {
+      "from": "carrier",
+      "to": "score",
+      "label": "档案",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "档案规则",
+      "items": [
+        "Carrier 规范名唯一;别名兼容报价表/领星不同叫法",
+        "合并重复物流商时,报价和事故先转到规范主体再删",
+        "事故按运单/FBA/计划号回查发货单,填不上就只存档",
+        "存量事故用 carrier_incident_link 批量回填发货单(dry-run → confirm)"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "停止/人工",
+      "items": [
+        "物流商不存在 → 先 carrier_sync/建档案,不自动造",
+        "发货单物流商与事故物流商不一致 → 打标报人",
+        "事故 0 条时信用分全 100/A,不代表真实表现"
+      ]
+    }
+  ]
+}
