@@ -14,7 +14,9 @@ wheels/
 .env.*
 !.env.example
 data/
-.claude/
+/.claude/*
+!/.claude/agents/
+!/.claude/agents/*.md
 .ydt_credentials*
 .ydt_state.*
 *.sqlite3
