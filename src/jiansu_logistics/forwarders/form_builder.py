@@ -322,10 +322,15 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     ctry = (country or address.get("countryCode") or "").upper()
     currency = (CURRENCY_BY_LAYOUT.get(provider) or {}).get(
         "GB" if ctry == "GB" else "*", "")
+    # 清关方式跟着税制:递延/自税 = 一般贸易清关;包税 = 买单报关
+    clearance = ("一般贸易清关" if tax_label == "自税递延"
+                 else ("买单报关" if tax_label == "包税"
+                       else defaults.get("clearance", "")))
     vals = {
         "order": fba, "customs": defaults.get("customs") or "",
         "channel": channel_used,
-        "tax": tax_label, "currency": currency, "remark": "",
+        "tax": tax_label, "clearance": clearance,
+        "currency": currency, "remark": "",
         "warehouse": warehouse_code or "",
         "name": address.get("name") or address.get("shipperName") or "",
         "company": address.get("companyName") or "",
@@ -345,8 +350,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             ws[cell] = header_defaults[key] or None
             continue
         v = vals.get(key)
-        # 税号/电话/税制/备注绝不留模板样例值(旧票 VAT、包税样例、样例备注)
-        if key in ("vat", "eori", "phone", "tax", "remark"):
+        # 税号/电话/税制/清关/备注绝不留模板样例值(旧票 VAT、包税样例、样例备注)
+        if key in ("vat", "eori", "phone", "tax", "clearance", "remark"):
             if key == "phone" and str(v or "").strip() in ("0", "0.0"):
                 v = ""
             ws[cell] = v or None

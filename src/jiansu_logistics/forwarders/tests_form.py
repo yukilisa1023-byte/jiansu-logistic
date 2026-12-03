@@ -187,6 +187,8 @@ class FormSkuSafetyTest(FormBuildTest):
             ws = openpyxl.load_workbook(p)["模板"]
         self.assertEqual(ws["F10"].value, "DE123")
         self.assertEqual(ws["F11"].value, "DE123000")
+        self.assertEqual(ws["F8"].value, "自税递延")
+        self.assertEqual(ws["F7"].value, "一般贸易清关")
 
     def test_tax_derived_from_channel_clears_sample(self) -> None:
         self._customs()
@@ -197,4 +199,5 @@ class FormSkuSafetyTest(FormBuildTest):
                 out=Path(tmp) / "o.xlsx", images=False)
             ws = openpyxl.load_workbook(p)["模板"]
         self.assertEqual(ws["F8"].value, "包税")
+        self.assertEqual(ws["F7"].value, "买单报关")
         self.assertIsNone(ws["F13"].value)   # 样例备注清空
