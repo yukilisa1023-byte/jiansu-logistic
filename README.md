@@ -271,11 +271,15 @@ uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 
 ```bash
 uv run python manage.py carrier_trust            # 汇总:发货票数/丢货/破损/延误/丢货率/理赔合计
+uv run python manage.py carrier_score --carrier 运达通 --score 70 --note "私下知道丢过件"  # 人工评分
+uv run python manage.py carrier_score --carrier 运达通 --clear                              # 清除人工分
 uv run python manage.py carrier_trust --demo     # 无数据时插 DEMO 样例
 uv run python manage.py carrier_trust --demo-clear  # 删除 DEMO 样例
 ```
 
 丢货率 = 丢货事故数 ÷ 领星发货票数（按物流商名匹配，匹配不上只报事故数）。理赔状态:未报/已报/已赔/拒赔。
+
+**人工评分**:`Carrier.manual_score`(0-100)+说明,补录系统不知道的丢件/服务问题;**最终分=min(自动分,人工分)**,人工分不能抬高自动分;Django admin 或 `carrier_score` 维护。
 
 信用分(运营参考,权重在 `carriers/services.py` 顶部):100 起扣——丢货率每 1% 扣 10(上限 40)、延误率每 1% 扣 5(上限 20)、每条拒赔扣 8、每条丢货未报扣 5;A≥90 / B≥75 / C≥60 / D。
 

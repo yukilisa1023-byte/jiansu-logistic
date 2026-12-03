@@ -7,6 +7,11 @@ class Carrier(models.Model):
                                help_text="逗号分隔(如 领星/报价表里的不同叫法)")
     contact = models.CharField("联系方式", max_length=128, blank=True, default="")
     notes = models.TextField("备注", blank=True, default="")
+    manual_score = models.PositiveSmallIntegerField(
+        "人工评分", null=True, blank=True,
+        help_text="0-100;用于补录系统不知道的丢件/服务问题。最终分=min(自动分,人工分),不能抬高")
+    manual_note = models.CharField("人工评分说明", max_length=256, blank=True, default="")
+    manual_updated_at = models.DateTimeField("人工评分时间", null=True, blank=True)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
 
     class Meta:

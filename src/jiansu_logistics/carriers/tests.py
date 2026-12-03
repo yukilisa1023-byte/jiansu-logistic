@@ -1,9 +1,30 @@
+import io
 from datetime import date
 
 from django.core.management import call_command
 from django.test import TestCase
 
 from .models import Carrier, CarrierIncident
+from .services import trust_score
+
+
+class ManualScoreTest(TestCase):
+    def test_manual_score_only_caps(self) -> None:
+        self.assertEqual(trust_score(100, 0, 0, 0, 0, manual_score=60), (60.0, "C"))
+        auto, _ = trust_score(10, 1, 0, 0, 0)
+        capped, _ = trust_score(10, 1, 0, 0, 0, manual_score=95)
+        self.assertEqual(capped, auto, "人工分不能抬高自动分")
+
+    def test_command_set_and_clear(self) -> None:
+        c = Carrier.objects.create(name="测试物流")
+        call_command("carrier_score", carrier="测试物流", score=55,
+                     note="私下知道丢过件", stdout=io.StringIO())
+        c.refresh_from_db()
+        self.assertEqual(c.manual_score, 55)
+        self.assertIn("丢过件", c.manual_note)
+        call_command("carrier_score", carrier="测试物流", clear=True, stdout=io.StringIO())
+        c.refresh_from_db()
+        self.assertIsNone(c.manual_score)
 
 
 class CarrierTrustTest(TestCase):

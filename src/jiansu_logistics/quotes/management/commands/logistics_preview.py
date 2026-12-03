@@ -36,7 +36,8 @@ def _credit(carrier: Carrier) -> tuple[float, str]:
                        inc.filter(kind="lost").count(),
                        inc.filter(kind="delayed").count(),
                        inc.filter(claim_status="rejected").count(),
-                       inc.filter(kind="lost", claim_status="none").count())
+                       inc.filter(kind="lost", claim_status="none").count(),
+                       manual_score=carrier.manual_score)
 
 
 class Command(BaseCommand):

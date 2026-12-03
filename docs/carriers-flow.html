@@ -5156,16 +5156,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Swimlanes -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="897" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="1023" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="74" class="t-dim" font-size="10" font-weight="600">01 / 数据源</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="897" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="178" width="1023" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="200" class="t-dim" font-size="10" font-weight="600">02 / 本地命令</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="897" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="304" width="1023" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="326" class="t-dim" font-size="10" font-weight="600">03 / 信用档案</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="430" width="897" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="430" width="1023" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="452" class="t-dim" font-size="10" font-weight="600">04 / 输出 / 下游</text>
 
         <!-- Phase headers -->
@@ -5175,21 +5175,22 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <line x1="428" y1="35" x2="640" y2="35" class="a-emphasis" stroke-width="1.1"/>
         <rect x="428" y="27" width="212" height="16" rx="4" class="c-mask"/>
         <text x="534" y="39" class="t-backend" font-size="8" font-weight="600" text-anchor="middle">录事故</text>
-        <line x1="668" y1="35" x2="880" y2="35" class="a-dashed" stroke-width="1.1"/>
-        <rect x="668" y="27" width="212" height="16" rx="4" class="c-mask"/>
-        <text x="774" y="39" class="t-messagebus" font-size="8" font-weight="600" text-anchor="middle">评分 / 使用</text>
+        <line x1="668" y1="35" x2="1006" y2="35" class="a-dashed" stroke-width="1.1"/>
+        <rect x="668" y="27" width="338" height="16" rx="4" class="c-mask"/>
+        <text x="837" y="39" class="t-messagebus" font-size="8" font-weight="600" text-anchor="middle">评分 / 使用</text>
 
         <!-- Workflow groups -->
 
 
         <!-- Edge paths -->
         <path data-edge-from="add" data-edge-to="incident" data-edge-label="落事故" data-edge-key="0" data-composition-points="474,280;474,426;594,426;594,406" d="M 474 280 L 474 426 L 594 426 L 594 406" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
-        <path data-edge-from="carrier" data-edge-to="score" data-edge-label="档案" data-edge-key="1" data-composition-points="291,406;291,505;739,505" d="M 291 406 L 291 505 L 739 505" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
+        <path data-edge-from="carrier" data-edge-to="score" data-edge-label="档案" data-edge-key="1" data-composition-points="291,406;291,552;960,552;960,532" d="M 291 406 L 291 552 L 960 552 L 960 532" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
         <path data-edge-from="incident" data-edge-to="trust" data-edge-label="汇总" data-edge-key="2" data-composition-points="684,372;714,372;714,280" d="M 684 372 L 714 372 L 714 280" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="incident_src" data-edge-to="add" data-edge-label="录入" data-edge-key="3" data-composition-points="366,120;474,120;474,212" d="M 366 120 L 474 120 L 474 212" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="lx" data-edge-to="sync" data-edge-label="补缺失物流商" data-edge-key="4" data-composition-points="128,86;128,70;209.5,70;209.5,196;291,196;291,212" d="M 128 86 L 128 70 L 209.5 70 L 209.5 196 L 291 196 L 291 212" class="a-emphasis" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <path data-edge-from="sync" data-edge-to="carrier" data-edge-label="建/合并" data-edge-key="5" data-composition-points="206,253;20,253;20,372;211,372" d="M 206 253 L 20 253 L 20 372 L 211 372" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="trust" data-edge-to="score" data-edge-label="评分" data-edge-key="6" data-composition-points="799,246;834,246;834,464" d="M 799 246 L 834 246 L 834 464" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="trust" data-edge-to="score" data-edge-label="评分" data-edge-key="6" data-composition-points="799,246;960,246;960,464" d="M 799 246 L 960 246 L 960 464" class="a-default" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="manual" data-edge-to="score" data-edge-label="人工分压低" data-edge-key="7" data-edge-id="manual-score" data-composition-points="714,532;714,548;960,548;960,532" d="M 714 532 L 714 548 L 960 548 L 960 532" class="a-dashed" stroke-width="1.4" marker-end="url(#arrowhead-dashed)"/>
 
         <!-- Nodes -->
         <g id="node-lx" data-node-id="lx" data-node-label="领星发货单" tabindex="0" role="button" aria-label="聚焦领星发货单，logistics_provider_name, 数据源 › 建骨架" aria-pressed="false" data-node-kind="external" data-node-sublabel="logistics_provider_name" data-node-tag="只补欧洲；日/美/自提/海外仓跳过" data-node-context="数据源 › 建骨架">
@@ -5283,17 +5284,32 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="594" y="394" class="t-database" font-size="7" text-anchor="middle">关联发货单 + shipment_sn 快照</text>
         </g>
 
+        <g id="node-manual" data-node-id="manual" data-node-label="人工评分" tabindex="0" role="button" aria-label="聚焦人工评分，补录系统不知道的丢件/服务, 输出 / 下游 › 评分 / 使用" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="补录系统不知道的丢件/服务" data-node-tag="0-100;只压低最终分" data-node-context="输出 / 下游 › 评分 / 使用">
+          <title>人工评分 · 补录系统不知道的丢件/服务 · 输出 / 下游 › 评分 / 使用 · 0-100;只压低最终分</title>
+          <rect x="629" y="464" width="170" height="68" rx="6" class="c-mask"/>
+          <rect x="629" y="464" width="170" height="68" rx="6" class="c-frontend" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(635 470) scale(0.6875)">
+            <rect x="2" y="3" width="12" height="10" rx="2"/>
+            <path d="M2 6.5h12"/>
+            <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
+            <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="714" y="485" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">人工评分</text>
+          <text data-detail="context" x="714" y="502" class="t-muted" font-size="8" text-anchor="middle">补录系统不知道的丢件/服务</text>
+        <text data-detail="fine" x="714" y="520" class="t-frontend" font-size="7" text-anchor="middle">0-100;只压低最终分</text>
+        </g>
+
         <g id="node-score" data-node-id="score" data-node-label="信用等级 / 预览" tabindex="0" role="button" aria-label="聚焦信用等级 / 预览，logistics_preview 带信用;admin 档案, 输出 / 下游 › 评分 / 使用" aria-pressed="false" data-node-kind="external" data-node-sublabel="logistics_preview 带信用;admin 档案" data-node-tag="100 起扣;A≥90 B≥75 C≥60 D" data-node-context="输出 / 下游 › 评分 / 使用">
           <title>信用等级 / 预览 · logistics_preview 带信用;admin 档案 · 输出 / 下游 › 评分 / 使用 · 100 起扣;A≥90 B≥75 C≥60 D</title>
-          <rect x="739" y="464" width="190" height="68" rx="6" class="c-mask"/>
-          <rect x="739" y="464" width="190" height="68" rx="6" class="c-external" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(745 470) scale(0.6875)">
+          <rect x="865" y="464" width="190" height="68" rx="6" class="c-mask"/>
+          <rect x="865" y="464" width="190" height="68" rx="6" class="c-external" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(871 470) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="834" y="485" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">信用等级 / 预览</text>
-          <text data-detail="context" x="834" y="502" class="t-muted" font-size="8" text-anchor="middle">logistics_preview 带信用;admin 档案</text>
-        <text data-detail="fine" x="834" y="520" class="t-external" font-size="7" text-anchor="middle">100 起扣;A≥90 B≥75 C≥60 D</text>
+          <text data-node-label="" data-detail-anchor="" x="960" y="485" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">信用等级 / 预览</text>
+          <text data-detail="context" x="960" y="502" class="t-muted" font-size="8" text-anchor="middle">logistics_preview 带信用;admin 档案</text>
+        <text data-detail="fine" x="960" y="520" class="t-external" font-size="7" text-anchor="middle">100 起扣;A≥90 B≥75 C≥60 D</text>
         </g>
 
         <!-- Edge labels -->
@@ -5302,8 +5318,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="534" y="416" class="t-backend" font-size="8" text-anchor="middle">落事故</text>
         </g>
         <g data-detail="context" data-edge-from="carrier" data-edge-to="score" data-edge-label="档案" data-edge-key="1">
-          <rect x="500" y="485" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="515" y="495" class="t-database" font-size="8" text-anchor="middle">档案</text>
+          <rect x="610.5" y="532" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="625.5" y="542" class="t-database" font-size="8" text-anchor="middle">档案</text>
         </g>
         <g data-detail="context" data-edge-from="incident" data-edge-to="trust" data-edge-label="汇总" data-edge-key="2">
           <rect x="684" y="352" width="30" height="14" rx="3" class="c-mask"/>
@@ -5322,8 +5338,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text x="115.5" y="362" class="t-muted" font-size="8" text-anchor="middle">建/合并</text>
         </g>
         <g data-detail="context" data-edge-from="trust" data-edge-to="score" data-edge-label="评分" data-edge-key="6">
-          <rect x="801.5" y="226" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="816.5" y="236" class="t-muted" font-size="8" text-anchor="middle">评分</text>
+          <rect x="864.5" y="226" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="879.5" y="236" class="t-muted" font-size="8" text-anchor="middle">评分</text>
+        </g>
+        <g data-detail="context" data-edge-from="manual" data-edge-to="score" data-edge-label="人工分压低" data-edge-key="7" data-edge-id="manual-score">
+          <rect x="808" y="528" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="837" y="538" class="t-database" font-size="8" text-anchor="middle">人工分压低</text>
         </g>
 
         <!-- Legend -->
@@ -5546,6 +5566,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>&bull; 合并重复物流商时,报价和事故先转到规范主体再删</li>
           <li>&bull; 事故按运单/FBA/计划号回查发货单,填不上就只存档</li>
           <li>&bull; 存量事故用 carrier_incident_link 批量回填发货单(dry-run → confirm)</li>
+          <li>&bull; 人工评分 carrier_score 0-100:最终分=min(自动分,人工分),不能抬高</li>
         </ul>
       </div>
 

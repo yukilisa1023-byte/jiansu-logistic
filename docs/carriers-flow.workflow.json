@@ -137,6 +137,16 @@
       "sublabel": "logistics_preview 带信用;admin 档案",
       "tag": "100 起扣;A≥90 B≥75 C≥60 D",
       "width": 190
+    },
+    {
+      "id": "manual",
+      "lane": "out",
+      "col": 4,
+      "type": "frontend",
+      "label": "人工评分",
+      "sublabel": "补录系统不知道的丢件/服务",
+      "tag": "0-100;只压低最终分",
+      "width": 170
     }
   ],
   "edges": [
@@ -178,6 +188,14 @@
       "to": "score",
       "label": "档案",
       "variant": "dashed"
+    },
+    {
+      "id": "manual-score",
+      "from": "manual",
+      "to": "score",
+      "label": "人工分压低",
+      "variant": "dashed",
+      "role": "branch"
     }
   ],
   "cards": [
@@ -188,7 +206,8 @@
         "Carrier 规范名唯一;别名兼容报价表/领星不同叫法",
         "合并重复物流商时,报价和事故先转到规范主体再删",
         "事故按运单/FBA/计划号回查发货单,填不上就只存档",
-        "存量事故用 carrier_incident_link 批量回填发货单(dry-run → confirm)"
+        "存量事故用 carrier_incident_link 批量回填发货单(dry-run → confirm)",
+        "人工评分 carrier_score 0-100:最终分=min(自动分,人工分),不能抬高"
       ]
     },
     {

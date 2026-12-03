@@ -61,14 +61,16 @@ class Command(BaseCommand):
             self.stdout.write("暂无事故记录。--demo 可插样例。")
             return
         self.stdout.write(f"{'物流商':<10}{'发货票':>6}{'丢货':>5}{'破损':>5}{'延误':>5}"
-                          f"{'丢货率':>8}{'拒赔':>5}{'信用分':>7}{'级':>3}{'理赔合计':>10}")
+                          f"{'丢货率':>8}{'拒赔':>5}{'人工':>6}{'信用分':>7}{'级':>3}{'理赔合计':>10}")
         for c in rows:
             q = Q()
             for v in name_variants(c):
                 q |= Q(logistics_provider_name__contains=v)
             ships = Shipment.objects.filter(q).count()
             rate = f"{c.lost / ships:.1%}" if ships else "-"
-            score, grade = trust_score(ships, c.lost, c.delayed, c.rejected, c.unclaimed)
+            score, grade = trust_score(ships, c.lost, c.delayed, c.rejected, c.unclaimed,
+                                       manual_score=c.manual_score)
+            manual = f"{c.manual_score:>6}" if c.manual_score is not None else f"{'-':>6}"
             self.stdout.write(f"{c.name:<10}{ships:>6}{c.lost:>5}{c.damaged:>5}"
-                              f"{c.delayed:>5}{rate:>8}{c.rejected:>5}{score:>7}{grade:>3}"
-                              f"{float(c.claim or 0):>10.0f}")
+                              f"{c.delayed:>5}{rate:>8}{c.rejected:>5}{manual}"
+                              f"{score:>7}{grade:>3}{float(c.claim or 0):>10.0f}")

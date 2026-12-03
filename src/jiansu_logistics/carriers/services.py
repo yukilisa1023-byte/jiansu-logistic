@@ -63,9 +63,22 @@ P_REJECTED = 8.0   # 每条拒赔
 P_UNCLAIMED = 5.0  # 每条丢货未报
 
 
+def grade_of(score: float) -> str:
+    return "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D"
+
+
+def apply_manual(score: float, manual_score: int | None) -> tuple[float, str]:
+    """人工分只能压低,不能抬高:最终分 = min(自动分,人工分)。"""
+    final = score if manual_score is None else min(score, float(manual_score))
+    final = round(max(0.0, final), 1)
+    return final, grade_of(final)
+
+
 def trust_score(ships: int, lost: int, delayed: int,
-                rejected: int, unclaimed_lost: int) -> tuple[float, str]:
-    """信用分 100 起扣:丢货率、延误率、拒赔、丢货未报。等级 A≥90 B≥75 C≥60 D。"""
+                rejected: int, unclaimed_lost: int,
+                manual_score: int | None = None) -> tuple[float, str]:
+    """信用分 100 起扣:丢货率、延误率、拒赔、丢货未报。
+    人工分补录系统不知道的问题,只压低最终分。等级 A≥90 B≥75 C≥60 D。"""
     if ships:
         loss_pts = min(CAP_LOSS, W_LOSS * lost / ships * 100)
         delay_pts = min(CAP_DELAY, W_DELAY * delayed / ships * 100)
@@ -74,5 +87,4 @@ def trust_score(ships: int, lost: int, delayed: int,
         delay_pts = min(CAP_DELAY, delayed * 3.0)
     score = max(0.0, 100 - loss_pts - delay_pts
                 - rejected * P_REJECTED - unclaimed_lost * P_UNCLAIMED)
-    grade = "A" if score >= 90 else "B" if score >= 75 else "C" if score >= 60 else "D"
-    return round(score, 1), grade
+    return apply_manual(score, manual_score)
