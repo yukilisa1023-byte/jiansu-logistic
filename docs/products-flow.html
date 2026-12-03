@@ -5243,8 +5243,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="316" y="268" class="t-backend" font-size="7" text-anchor="middle">FBA→计划反查 SKU</text>
         </g>
 
-        <g id="node-attach" data-node-id="attach" data-node-label="customs_attach + relabel" tabindex="0" role="button" aria-label="聚焦customs_attach + relabel，箱号+申报数量→SKU;逐行对齐, 本地命令 › 挂接 SKU" aria-pressed="false" data-node-kind="security" data-node-sublabel="箱号+申报数量→SKU;逐行对齐" data-node-tag="同父体逐款,不猜" data-node-context="本地命令 › 挂接 SKU">
-          <title>customs_attach + relabel · 箱号+申报数量→SKU;逐行对齐 · 本地命令 › 挂接 SKU · 同父体逐款,不猜</title>
+        <g id="node-attach" data-node-id="attach" data-node-label="customs_attach + relabel" tabindex="0" role="button" aria-label="聚焦customs_attach + relabel，箱号+申报数量→SKU;逐行对齐, 本地命令 › 挂接 SKU" aria-pressed="false" data-node-kind="security" data-node-sublabel="箱号+申报数量→SKU;逐行对齐" data-node-tag="只用装箱数据,不猜" data-node-context="本地命令 › 挂接 SKU">
+          <title>customs_attach + relabel · 箱号+申报数量→SKU;逐行对齐 · 本地命令 › 挂接 SKU · 只用装箱数据,不猜</title>
           <rect x="481.20000000000005" y="212" width="190" height="68" rx="6" class="c-mask"/>
           <rect x="481.20000000000005" y="212" width="190" height="68" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(487.20000000000005 218) scale(0.6875)">
@@ -5253,7 +5253,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="576.2" y="233" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">customs_attach + relabel</text>
           <text data-detail="context" x="576.2" y="250" class="t-muted" font-size="8" text-anchor="middle">箱号+申报数量→SKU;逐行对齐</text>
-        <text data-detail="fine" x="576.2" y="268" class="t-security" font-size="7" text-anchor="middle">同父体逐款,不猜</text>
+        <text data-detail="fine" x="576.2" y="268" class="t-security" font-size="7" text-anchor="middle">只用装箱数据,不猜</text>
         </g>
 
         <g id="node-product" data-node-id="product" data-node-label="Product / Aux / Listing" tabindex="0" role="button" aria-label="聚焦Product / Aux / Listing，重量/箱规/采购价/映射, 商品库 › 采集" aria-pressed="false" data-node-kind="database" data-node-sublabel="重量/箱规/采购价/映射" data-node-context="商品库 › 采集">
@@ -5565,7 +5565,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>&bull; 产品详情只更新接口返回字段,不拿空串覆盖</li>
           <li>&bull; 报关行键 = SKU × 货代 × 国家;src 优先级 领星&gt;真表单&gt;手填&gt;模板</li>
-          <li>&bull; 换不出 SKU / 对不上品名 → 待认领或人工判定,不猜</li>
+          <li>&bull; 国家/货代/SKU 优先取发货计划;换不出走装箱数据,不猜</li>
         </ul>
       </div>
 
@@ -5575,8 +5575,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>停止条件</h3>
         </div>
         <ul>
-          <li>&bull; 品名与产品名不像 → 不自动挂,等 products_verdict</li>
-          <li>&bull; 混款票按箱号+申报数量唯一匹配,撞车用品名打分</li>
+          <li>&bull; 多 SKU 只认产品库精确同名,SKU 前缀/品名相似度已停用</li>
+          <li>&bull; 装箱行按箱号+申报数量唯一命中;撞车/无箱号交人工</li>
           <li>&bull; 下游 form_build/invoice_build 缺精确报关行直接停</li>
         </ul>
       </div>

@@ -90,13 +90,14 @@ class LinkTest(TestCase):
         self.assertEqual(kind, "A")
         self.assertEqual(skus, ["A"])
 
-    def test_same_parent_multi(self) -> None:
+    def test_multi_sku_not_guessed(self) -> None:
         self._plan([{"isp_id": 1, "sku": "WIN-BUN-011P", "msku": "M1"},
                     {"isp_id": 2, "sku": "WIN-BUN-012P", "msku": "M2"}])
         PlanItem.objects.update(raw_json={"mws_relate": [{"shipment_mws_sn": "FBA15ABC123"}]})
-        kind, skus, _ = sync.attach_sku("FBA15ABC123")
-        self.assertEqual(kind, "parent")
+        kind, skus, why = sync.attach_sku("FBA15ABC123")
+        self.assertEqual(kind, "")          # 不再按 SKU 前缀猜同父体
         self.assertEqual(skus, ["WIN-BUN-011P", "WIN-BUN-012P"])
+        self.assertIn("多 SKU", why)
 
     def test_different_skus_unclaimed(self) -> None:
         self._plan([{"isp_id": 1, "sku": "MEA-TLG-02DE", "msku": "M1"},
@@ -104,7 +105,7 @@ class LinkTest(TestCase):
         PlanItem.objects.update(raw_json={"mws_relate": [{"shipment_mws_sn": "FBA15ABC123"}]})
         kind, skus, why = sync.attach_sku("FBA15ABC123")
         self.assertEqual(kind, "")
-        self.assertIn("不同款", why)
+        self.assertIn("多 SKU", why)
 
     def test_link_listings_and_unclaimed(self) -> None:
         self._plan([{"isp_id": 1, "sku": "A", "msku": "M1", "fnsku": "X1", "sid": 7},
@@ -253,28 +254,22 @@ class FindFbasTest(SimpleTestCase):
         self.assertEqual(sync.find_fbas("德国进口.xls", {"data": ["护膝"]}), [])
 
 
-class LooksLikeTest(SimpleTestCase):
-    def test_name_conflict_rejected(self) -> None:
-        from .management.commands.customs_attach import looks_like
-        self.assertFalse(looks_like("可充电跑步灯", "绑带护膝短款-黑色"))
-        self.assertTrue(looks_like("跑步灯", "反光跑步马甲灯-1"))
-        self.assertTrue(looks_like("扭矩扳手", "扭力扳手-15件套"))
-        self.assertTrue(looks_like("", "随便"))
-
-
 class AttachCommandTest(TestCase):
-    def test_parent_expand_writes_each_sku(self) -> None:
+    def test_multi_sku_uses_exact_product_library_name(self) -> None:
         from django.core.management import call_command
+        from jiansu_logistics.lingxing.models import Product
         upsert_plan({"ispg_id": 9, "seq": "RP-AT",
                      "list": [{"isp_id": 1, "sku": "WIN-BUN-011P", "msku": "M1"},
                               {"isp_id": 2, "sku": "WIN-BUN-012P", "msku": "M2"}]})
         PlanItem.objects.update(raw_json={"mws_relate": [{"shipment_mws_sn": "FBA15ABC1234"}]})
+        Product.objects.create(lingxing_id=1, sku="WIN-BUN-011P", product_name="拇趾矫正套")
+        Product.objects.create(lingxing_id=2, sku="WIN-BUN-012P", product_name="分趾垫")
         Customs.objects.create(sku="", provider="欧克", country="DE", name_cn="拇趾矫正套",
                                src_file=r"D:\货件信息\欧克\脚趾DE FBA15ABC1234.xls",
                                raw_json={"data": ["FBA15ABC1234"]})
         call_command("customs_attach", "--write", "--confirm", "1", verbosity=0)
         rows = sorted(Customs.objects.values_list("sku", flat=True))
-        self.assertEqual(rows, ["WIN-BUN-011P", "WIN-BUN-012P"])
+        self.assertEqual(rows, ["WIN-BUN-011P"])
 
 
 class ScanItemsTest(SimpleTestCase):
@@ -297,44 +292,28 @@ class ScanItemsTest(SimpleTestCase):
 
 
 class MatchFileTest(TestCase):
-    def test_unique_qty_and_whole_box_split(self) -> None:
+    def test_unique_qty_maps_line_to_sku(self) -> None:
         from .management.commands.customs_attach import match_file
-        # 车灯票:一箱两款 61+1,申报行 62 = 整箱合计 → 两款都挂
-        prods = [{"sku": "MEALGT", "qty": Decimal("61"), "box": "B1U000001"},
-                 {"sku": "MEATLG", "qty": Decimal("1"), "box": "B1U000001"},
-                 {"sku": "MEATLG", "qty": Decimal("120"), "box": "B1U000002"}]
-        items = [{"box_no": "B1U000001", "qty": Decimal("62"), "name_cn": "自行车车灯"},
-                 {"box_no": "B1U000002", "qty": Decimal("120"), "name_cn": "自行车尾灯"}]
+        prods = [{"sku": "A", "qty": Decimal("61"), "box": "B1U000001"},
+                 {"sku": "B", "qty": Decimal("1"), "box": "B1U000001"},
+                 {"sku": "C", "qty": Decimal("120"), "box": "B2U000002"}]
+        items = [{"box_no": "B1U000001", "qty": Decimal("61"), "name_cn": "车灯"},
+                 {"box_no": "B1U000001", "qty": Decimal("62"), "name_cn": "合计"},
+                 {"box_no": "B2U000002", "qty": Decimal("120"), "name_cn": "尾灯"}]
         mapping, bad = match_file(items, prods)
-        self.assertEqual(sorted(mapping), ["MEALGT", "MEATLG"])
-        self.assertEqual(mapping["MEALGT"]["name_cn"], "自行车车灯")
-        self.assertEqual(bad, [])
+        self.assertEqual(sorted(mapping), ["A", "C"])
+        self.assertEqual(mapping["A"]["name_cn"], "车灯")
+        self.assertEqual([x[0] for x in bad], ["合计"])
 
-    def test_remainder_sum_and_name_tiebreak(self) -> None:
-        from jiansu_logistics.lingxing.models import Product
+    def test_qty_tie_is_not_guessed(self) -> None:
         from .management.commands.customs_attach import match_file
-        for i, (sku, name) in enumerate([("12P", "假牙牙刷12件装"), ("K2P", "扁牙套盒硅胶款"),
-                                         ("MIR", "扁牙套盒镜子款"), ("BL", "牙套盒普通款蓝"),
-                                         ("OR", "牙套盒普通款橙")], 1):
-            Product.objects.create(lingxing_id=i, sku=sku, product_name=name)
-        prods = [{"sku": s, "qty": Decimal(str(q)), "box": "B1U000001"}
-                 for s, q in [("12P", 10), ("K2P", 10), ("MIR", 10), ("BL", 5), ("OR", 5)]]
-        items = [{"box_no": "B1U000001", "qty": Decimal("30"), "name_cn": "牙套"},
-                 {"box_no": "B1U000001", "qty": Decimal("10"), "name_cn": "牙刷"}]
+        prods = [{"sku": "12P", "qty": Decimal("10"), "box": "B1U000001"},
+                 {"sku": "K2P", "qty": Decimal("10"), "box": "B1U000001"},
+                 {"sku": "MIR", "qty": Decimal("10"), "box": "B1U000001"}]
+        items = [{"box_no": "B1U000001", "qty": Decimal("10"), "name_cn": "牙套"}]
         mapping, bad = match_file(items, prods)
-        self.assertEqual(mapping["12P"]["name_cn"], "牙刷")
-        self.assertEqual({s for s in mapping if s != "12P"}, {"K2P", "MIR", "BL", "OR"})
-        self.assertEqual(bad, [])
+        self.assertEqual(mapping, {})
+        self.assertEqual(len(bad), 1)
 
 
-class RelabelScoreTest(SimpleTestCase):
-    def test_color_and_number_disambiguate(self) -> None:
-        from .management.commands.customs_relabel import row_score
-        prod = "磁性假睫毛小微-黑色3层"
-        self.assertGreater(row_score("黑三磁性假睫毛", prod),
-                           row_score("粉三磁性假睫毛", prod))
-        self.assertGreater(row_score("粉三磁性假睫毛", "磁性假睫毛小微-粉色3层"),
-                           row_score("黑三磁性假睫毛", "磁性假睫毛小微-粉色3层"))
-        # 无线索的普通品名不因颜色/数字被硬改
-        self.assertLess(row_score("自行车尾灯", "自行车前尾灯套装-德规")
-                        - row_score("自行车车灯", "自行车前尾灯套装-德规"), 0.15)
+

@@ -217,9 +217,7 @@ def inherited_detail(ws, cols: dict, start: int) -> dict:
 
 
 def customs_row_for(sku: str, provider: str, country: str):
-    """SKU 报关行:精确 (SKU×规范货代×国家) 优先。
-    新货代还没自己的报关行时,允许借同国家且**唯一**的一条,并在生成时打警告;
-    同国多条/跨国一律不猜。"""
+    """SKU 报关行必须精确命中 (SKU × 规范货代 × 国家);没有就报错人工补,不借别家。"""
     from jiansu_logistics.products.invoice_ops import resolve_customs
     from jiansu_logistics.products.models import Customs
     row = resolve_customs(sku, provider, country)
@@ -228,24 +226,10 @@ def customs_row_for(sku: str, provider: str, country: str):
     base = Customs.objects.filter(sku=sku)
     if not base.exists():
         return None, f"{sku} 没有任何报关行"
-    if country:
-        same = list(base.filter(country=country))
-        if len(same) == 1:
-            r = same[0]
-            r._customs_note = (f"{sku} 没有 {provider}/{country} 精确报关行,"
-                               f"借用 {r.provider}/{r.country}")
-            return r, None
-        if len(same) > 1:
-            have = ", ".join(sorted({r.provider for r in same}))
-            return None, (f"{sku} 在 {country} 有多条报关行({have}),"
-                          f"必须补 {provider} 的精确行,不猜哪家")
-        return None, (f"{sku} 在 {country} 没有报关行"
-                      f"(现有:{list(base.values_list('country', flat=True).distinct())})")
-    if base.count() == 1:
-        r = base.first()
-        r._customs_note = f"{sku} 缺 --country,借用唯一报关行 {r.provider}/{r.country}"
-        return r, None
-    return None, f"{sku} 有多国/多货代报关行,指定 --country"
+    have = ", ".join(sorted({f"{p}/{c}" for p, c in
+                            base.values_list("provider", "country")})[:6])
+    return None, (f"{sku} 没有精确报关行(货代={provider} 国家={country});"
+                  f"现有: {have} —— 补精确行,不借别家/别国")
 
 
 def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
@@ -305,9 +289,6 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                     missing.append(err)
                 else:
                     customs_by_sku[sku] = row
-                    note = getattr(row, "_customs_note", "")
-                    if note:
-                        print(f"注意: {note}")
     if missing:
         raise ValueError("报关行不全,停止生成:\n  " + "\n  ".join(sorted(set(missing))))
 

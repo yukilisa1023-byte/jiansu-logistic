@@ -143,18 +143,18 @@ class FormSkuSafetyTest(FormBuildTest):
     def test_first_card_no_url_column(self) -> None:
         self.assertNotIn("url", form_builder.LAYOUTS["第一卡航"]["cols"])
 
-    def test_customs_single_same_country_row_borrowed_with_warning(self) -> None:
-        """新货代没自己的行时只借同国唯一一条;不跨国、不挑多行。"""
+    def test_customs_never_borrows_other_provider(self) -> None:
+        """没精确报关行就报错,不借同国别家。"""
         Customs.objects.create(
             sku="CP-CHF-EAR-SL4P", provider="运达通卡航", country="DE",
             name_cn="耳塞", hs_code="4016100090", price="1.5",
             src="template", src_file="t.xls")
         with tempfile.TemporaryDirectory() as tmp:
-            p = form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(),
+            with self.assertRaises(ValueError) as ctx:
+                form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(),
                                         {"countryCode": "DE"}, country="DE",
                                         out=Path(tmp) / "o.xlsx", images=False)
-            ws = openpyxl.load_workbook(p)["模板"]
-        self.assertEqual(ws["G18"].value, "耳塞")
+        self.assertIn("没有精确报关行", str(ctx.exception))
 
     def test_customs_multiple_same_country_refused(self) -> None:
         for prov in ("欧克", "运达通卡航"):
@@ -167,7 +167,7 @@ class FormSkuSafetyTest(FormBuildTest):
                 form_builder.build_form("百易", "FBA15MZNTW5N", self._boxes(),
                                         {"countryCode": "DE"}, country="DE",
                                         out=Path(tmp) / "o.xlsx", images=False)
-        self.assertIn("多条报关行", str(ctx.exception))
+        self.assertIn("没有精确报关行", str(ctx.exception))
 
     def test_currency_by_country(self) -> None:
         self._customs()   # 欧克 / DE

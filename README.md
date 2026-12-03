@@ -386,14 +386,13 @@ uv run python manage.py shop_tax --list                # 列出全部店铺税�
 uv run python manage.py customs_attach                # 未挂 SKU 的报关行补挂(dry-run)
 uv run python manage.py customs_attach --online       # 读原始报关表逐行 + 领星箱子数量匹配
 uv run python manage.py customs_attach --online --write --confirm <条数>
-uv run python manage.py customs_relabel             # 已挂行按原始表逐行重对齐品名/HS/单价
-uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数量对齐(发票行=装箱的延伸),品名打分兜底
+uv run python manage.py customs_relabel --online    # 必需:按箱号+装箱数量逐行重对齐品名/HS/单价(不按品名猜)
 ```
 
 报关国家/货代优先从发货计划取:FBA → 计划行国家,渠道 → 渠道货代名;文件名/文件夹名只做兜底。计划纠正后重扫会清掉旧国家/旧货代同源行,不产生重复。
 - `--online`:报关表逐行解析(品名/HS/单价 + 行内箱号 + 申报数量)→ 领星 `listShipmentBoxes` 箱内 SKU/数量。单 SKU 行按「箱号→申报数量→品名」定;整箱合计/剩余合计行(申报数量 == 箱内全部/未认领数量之和)按整箱申报套到该箱所有 SKU。混款票、多 FBA 混单票都走这条。
 - 无 `--online`:FBA → 计划明细反查,唯一命中才挂;同父体兄弟款(同款多色/码)整票展开每款一条。
-- 品名和产品名对不上的拒绝自动挂(文件申报数据可疑,留人工);文件名带 `VN` = Vine 先行测试货件,输出打标。
+- 只有「箱号+申报数量」唯一命中装箱 SKU 才挂;多 SKU 只认产品库**精确同名**;匹配不到留人工。文件名带 `VN` = Vine 先行测试货件,输出打标。
 - **无 FBA 的多产品报关表按行拆**:每行一条 Customs(`line_key=L001…`)+ 一条待认领;判定按行 `--line L001`(或 `--name/--hs` 选行),不会整文件一刀切。有 FBA 的文件仍按货件挂 SKU。
 - 表里没有 FBA 的多为**海外仓单**(货件不走亚马逊 FBA),这批单独处理,暂不纳入补挂。
 
@@ -457,7 +456,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 
-**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延 VAT/EORI 按发货店铺×国家从 `ShopTax` 自动取,取不到才报错(`--vat/--eori` 可覆盖);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
+**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延 VAT/EORI 按发货店铺×国家从 `ShopTax` 自动取,取不到才报错(`--vat/--eori` 可覆盖);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行必须精确命中(SKU×规范货代×国家),没有就报错人工补,不借同国别家;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

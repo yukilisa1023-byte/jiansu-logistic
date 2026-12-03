@@ -2,23 +2,20 @@
 
 - 箱子逐行(--online,--primary):报关表逐行解析(品名/HS/单价 + 行内箱号 + 申报数量),
   对领星 listShipmentBoxes 的箱内 SKU/数量做唯一匹配 —— 混款票、多 FBA 混单票都靠这个
-- 本地:出处里的 FBA → 计划明细 PlanItem 反查 SKU,唯一命中才挂
-- 同父体兄弟款(同款不同色/码)按 scan 口径每款各挂一条
-
-匹配不到 / 品名对不上 → 只报告,等人工 products_verdict。
+- 本地:出处里的 FBA → 计划明细 PlanItem 反查 SKU;多 SKU 只用产品库精确同名
+- 匹配不到 → 只报告,等人工 products_verdict;不按品名相似度/前缀猜。
 """
-import difflib
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import track_ops
-from jiansu_logistics.lingxing.models import Product, Seller
+from jiansu_logistics.lingxing.models import Seller
 from jiansu_logistics.products.extraction import scan_items
 from jiansu_logistics.products.models import Customs, Unclaimed
 from jiansu_logistics.products.sync import (
-    _same_parent, _skus_for_fba, find_fbas, is_vine_file)
+    _skus_for_fba, exact_sku_by_name, find_fbas, is_vine_file)
 
 
 def _dec(v):
@@ -29,8 +26,8 @@ def _dec(v):
 
 
 def online_skus(fba: str) -> tuple[set[str], str]:
-    """FBA → 箱子里的 SKU;逐店铺试,某店铺查不到箱子就换下一家。"""
-    errs = []
+    """FBA → 箱子里的 SKU。多店铺结果必须一致;不一致就不判,不取第一家。"""
+    errs, found = [], []
     for seller in Seller.objects.all():
         boxes, err = track_ops.fetch_boxes(seller.sid, fba)
         if err:
@@ -38,12 +35,17 @@ def online_skus(fba: str) -> tuple[set[str], str]:
             continue
         skus = {p["sku"] for b in boxes or [] for p in b["products"] if p.get("sku")}
         if skus:
-            return skus, ""
-    return set(), errs[0] if errs else "所有店铺都查不到该 FBA 的箱子"
+            found.append(skus)
+    if not found:
+        return set(), errs[0] if errs else "所有店铺都查不到该 FBA 的箱子"
+    if len({frozenset(s) for s in found}) > 1:
+        return set(), f"多个店铺都查到该 FBA 且 SKU 不一致: {found} —— 人工确认"
+    return found[0], ""
 
 
 def fetch_products(fba: str) -> list[dict]:
-    """FBA → 箱内明细 [{sku, qty, box}];逐店铺试。"""
+    """FBA → 箱内明细 [{sku, qty, box}];多店铺不一致返回空,不猜。"""
+    found = []
     for seller in Seller.objects.all():
         boxes, err = track_ops.fetch_boxes(seller.sid, fba)
         if err:
@@ -52,104 +54,35 @@ def fetch_products(fba: str) -> list[dict]:
                   "box": (b.get("box_id") or "").upper()}
                  for b in boxes or [] for p in b["products"] if p.get("sku")]
         if prods:
-            return prods
-    return []
-
-
-def looks_like(name_cn: str, product_name: str) -> bool:
-    """报关品名和产品名是否像同一个东西(至少共享一个字或相似度够)。
-    对不上 = 文件品名和实际出货不符,挂上去会把错的 HS/单价带进发票。"""
-    if not name_cn or not product_name:
-        return True
-    if any(ch in product_name for ch in name_cn):
-        return True
-    return difflib.SequenceMatcher(None, name_cn, product_name).ratio() >= 0.15
-
-
-def name_score(name_cn: str, product_name: str) -> float:
-    """品名相似度:互相包含 = 强命中(0.85),否则字符级相似度。"""
-    if not name_cn or not product_name:
-        return 0.0
-    if name_cn in product_name or product_name in name_cn:
-        return 0.85
-    return difflib.SequenceMatcher(None, name_cn, product_name).ratio()
-
-
-def _name_pick(item: dict, skus: list[str]) -> str:
-    names = {p.sku: p.product_name for p in Product.objects.filter(sku__in=skus)}
-    scores = {s: name_score(item.get("name_cn") or "", names.get(s, "")) for s in skus}
-    best = max(scores.values(), default=0.0)
-    winners = [s for s, v in scores.items() if v == best]
-    return winners[0] if best >= 0.3 and len(winners) == 1 else ""
+            found.append(prods)
+    if not found:
+        return []
+    if any(f != found[0] for f in found[1:]):
+        return []
+    return found[0]
 
 
 def match_file(items: list[dict], prods: list[dict]) -> tuple[dict, list]:
-    """报关表逐行 → {sku: item}。两遍:
+    """报关表逐行 → {sku: item}。
 
-    ① 单 SKU 行:行内箱号缩小箱内明细,申报数量找唯一 SKU,数量撞车用品名兜底
-    ② 整箱/剩余合计行:申报数量 == 箱内全部(或尚未认领的)数量之和 → 该行申报值套到这些 SKU
-
-    都靠箱里真实数量,不猜。对不上的行原样返回,等人工。
+    一行 = 一个产品:行内箱号缩小箱子,申报数量必须**唯一命中**一个 SKU。
+    数量撞车/没箱号对不上 → 不算匹配,交人工;不做合计分摊、不按品名猜。
     """
     result: dict[str, dict] = {}
     assigned: set[int] = set()
-
-    def lines(item: dict) -> list[dict]:
-        box = (item.get("box_no") or "").upper()
-        sub = [p for p in prods if p["box"] == box] if box else []
-        return sub or prods
-
     for it in items:
-        ps = lines(it)
-        cand, qty_hit = ps, True
-        if it.get("qty") is not None:
-            q = [p for p in cand if p["qty"] == it["qty"]]
-            qty_hit = bool(q)
-            cand = q or cand
+        if it.get("qty") is None:
+            continue
+        box = (it.get("box_no") or "").upper()
+        ps = [p for p in prods if p["box"] == box] if box else prods
+        cand = [p for p in ps if p["qty"] == it["qty"]]
         skus = sorted({p["sku"] for p in cand})
-        pick = ""
-        if qty_hit and skus:
-            pick = skus[0] if len(skus) == 1 else _name_pick(it, skus)
-        if pick:
-            result.setdefault(pick, it)
+        if len(skus) == 1:
+            result.setdefault(skus[0], it)
             assigned.add(id(it))
-
-    for it in items:
-        if id(it) in assigned:
-            continue
-        ps = lines(it)
-        if not ps or it.get("qty") is None:
-            continue
-        all_sum = sum((p["qty"] or 0) for p in ps)
-        rest = [p for p in ps if p["sku"] not in result]
-        rest_sum = sum((p["qty"] or 0) for p in rest)
-        if it["qty"] == all_sum:
-            targets = sorted({p["sku"] for p in ps})
-        elif rest and it["qty"] == rest_sum:
-            targets = sorted({p["sku"] for p in rest})
-        else:
-            continue
-        for s in targets:
-            result.setdefault(s, it)
-        assigned.add(id(it))
-
-    bad = [(it.get("name_cn") or "?", "数量/箱号对不上")
+    bad = [(it.get("name_cn") or "?", "数量/箱号不能唯一命中")
            for it in items if id(it) not in assigned]
     return result, bad
-
-
-def name_hints(name_cn: str, top: int = 3) -> list[str]:
-    """无 FBA 行的品名候选(只打印,不写库)。"""
-    if not name_cn:
-        return []
-    scored = []
-    for p in Product.objects.all():
-        s = difflib.SequenceMatcher(None, name_cn, p.product_name).ratio()
-        if name_cn in p.product_name or p.product_name in name_cn:
-            s = max(s, 0.85)
-        scored.append((s, p.sku, p.product_name))
-    scored.sort(reverse=True)
-    return [f"{sku}({name})" for _, sku, name in scored[:top]]
 
 
 MERGE_FIELDS = ("name_cn", "hs_code", "material", "usage", "brand", "model",
@@ -211,13 +144,7 @@ class Command(BaseCommand):
                     prods += prod_cache[fba]
                 if prods:
                     mapping, bad = match_file(items, prods)
-                    # 箱子对上了但报关品名和产品名对不上 = 文件本身申报数据可疑,不挂
-                    names = {p.sku: p.product_name
-                             for p in Product.objects.filter(sku__in=mapping)}
-                    for s in [s for s, it in mapping.items()
-                              if names.get(s) and not looks_like(
-                                  it.get("name_cn") or "", names[s])]:
-                        bad.append((f"{s}({names[s]})", f"品名对不上 {mapping.pop(s).get('name_cn')}"))
+                    # 装箱数据(箱号+数量)唯一命中就挂;不再用品名相似度二次否决
                     if mapping:
                         attach.append((c, sorted(mapping.items())))
                         self.stdout.write(
@@ -228,7 +155,7 @@ class Command(BaseCommand):
                             self.stdout.write(f"      箱内有、报关表没对上的 SKU: {extra}")
                         continue
 
-            # ② 回退:FBA 并集 + 同父体
+            # ② 回退:FBA → 计划 SKU;多 SKU 只认产品库精确同名
             skus, why = set(), ""
             for fba in fbas:
                 s = set(_skus_for_fba(fba))
@@ -239,24 +166,21 @@ class Command(BaseCommand):
                     skus |= s
             if len(skus) == 1:
                 sku = next(iter(skus))
-                p = Product.objects.filter(sku=sku).first()
-                if p and not looks_like(c.name_cn, p.product_name):
-                    self.stdout.write(
-                        f"[疑] {tag} 计划只有 {sku}({p.product_name}),品名对不上,不自动挂")
-                    continue
                 attach.append((c, [(sku, None)]))
                 self.stdout.write(f"[挂] {tag} → {sku}  ({Path(c.src_file).name})")
-            elif skus and all(_same_parent(sorted(skus)[0], s) for s in sorted(skus)[1:]):
-                attach.append((c, [(s, None) for s in sorted(skus)]))
-                self.stdout.write(f"[展] {tag} → {len(skus)} 个同父体款: {sorted(skus)}"
-                                  f"  ({Path(c.src_file).name})")
             elif skus:
-                self.stdout.write(f"[多] {tag} 命中 {len(skus)} 个 SKU: {sorted(skus)}")
+                pick = exact_sku_by_name(c.name_cn, sorted(skus))
+                if pick:
+                    attach.append((c, [(pick, None)]))
+                    self.stdout.write(f"[配] {tag} → {pick}(产品库精确同名)")
+                else:
+                    self.stdout.write(f"[多] {tag} 命中 {len(skus)} 个 SKU: {sorted(skus)}"
+                                      " —— 产品库无精确同名,人工")
             elif fbas:
                 self.stdout.write(f"[无] {tag} FBA {','.join(fbas)} 查不到 SKU"
                                   + (f"(最后错误 {why})" if why else ""))
             else:
-                self.stdout.write(f"[猜] {tag} 无 FBA;品名候选 {name_hints(c.name_cn)}")
+                self.stdout.write(f"[无] {tag} 无 FBA,无法按货件/装箱数据关联,人工判定")
 
         if not write:
             self.stdout.write(f"\n可挂 {len(attach)} 条。写库: --write --confirm {len(attach)}")

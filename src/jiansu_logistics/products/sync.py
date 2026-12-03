@@ -94,14 +94,14 @@ def link_listings() -> dict:
     return stats
 
 
-def _same_parent(a: str, b: str) -> bool:
-    """同父体兄弟款:最长公共前缀 ≥ 最短 SKU 的 60%。"""
-    n = 0
-    for x, y in zip(a, b):
-        if x != y:
-            break
-        n += 1
-    return n >= 0.6 * min(len(a), len(b))
+def exact_sku_by_name(name_cn: str, skus: list[str]) -> str:
+    """产品库精确品名 → SKU;唯一同名才返回,否则空(不猜)。"""
+    name = (name_cn or "").strip()
+    if not name or not skus:
+        return ""
+    hits = list(Product.objects.filter(
+        sku__in=skus, product_name=name).values_list("sku", flat=True))
+    return hits[0] if len(hits) == 1 else ""
 
 
 def _skus_for_fba(fba: str) -> list[str]:
@@ -114,16 +114,13 @@ def _skus_for_fba(fba: str) -> list[str]:
 
 
 def attach_sku(fba: str) -> tuple[str, list[str], str]:
-    """FBA → (单 SKU / 同父体多款 / 无法判定, SKU 列表, 原因)。"""
+    """FBA → (唯一 SKU, SKU 列表, 原因)。多 SKU 不靠前缀猜,交给品名/箱数匹配。"""
     skus = _skus_for_fba(fba)
     if not skus:
         return "", [], "计划行里查不到这个货件的 SKU"
     if len(skus) == 1:
         return skus[0], skus, ""
-    parent = all(_same_parent(skus[0], s) for s in skus[1:])
-    if parent:
-        return "parent", skus, "同父体兄弟款,每款各挂一条"
-    return "", [], f"一票多 SKU 且不同款: {skus}"
+    return "", skus, f"货件含多 SKU,需按装箱行/产品库品名核对: {skus}"
 
 
 def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
@@ -208,25 +205,13 @@ def scan_customs(base_dir: Path) -> dict:
             row = {**row, "country": country}
             if fba:
                 kind, skus, why = attach_sku(fba.group(0))
-                if kind == "parent":
-                    for s in skus:
-                        if (str(f), s, "") in rejected:
-                            continue
-                        # 计划国家纠正后,旧国家那条同源行要清掉,避免一国一版重复
-                        Customs.objects.filter(src_file=str(f), sku=s,
-                                               line_key="").exclude(
-                            country=row["country"], provider=provider).delete()
-                        Customs.objects.update_or_create(
-                            src_file=str(f), sku=s, provider=provider,
-                            country=row["country"],
-                            defaults={**{k: v for k, v in row.items()
-                                         if k in ("name_cn", "hs_code", "material", "usage",
-                                                  "brand", "model", "price", "currency", "link",
-                                                  "src", "raw_json")}, "sku": s})
-                        stats["rows"] += 1
-                    continue
                 sku = kind
                 note = why
+                if not sku and skus:
+                    # 多 SKU:只认产品库精确同名,不按前缀/相似度猜
+                    sku = exact_sku_by_name(row.get("name_cn"), skus)
+                    if sku:
+                        note = ""
             if not fba:
                 items = scan_items(f, provider)
                 if items:
