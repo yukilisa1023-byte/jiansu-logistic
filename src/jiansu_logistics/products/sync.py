@@ -196,12 +196,18 @@ def scan_customs(base_dir: Path) -> dict:
             fba_text = " ".join([f.name] + [
                 str(x) for x in (row.get("raw_json") or {}).get("data") or []])
             fba = re.search(r"FBA[0-9A-Z]{9}", fba_text)
-            # 国家:发货计划优先,文件名兜底(计划里 Nation 更可靠)
-            country = (_plan_country(fba.group(0), country_cache) if fba else "") \
-                or row["country"]
-            # 货代:计划渠道→货代优先,文件夹名兜底
-            provider = (_plan_provider(fba.group(0), provider_cache) if fba else "") \
-                or provider
+            # 国家/货代:发货计划优先;用了文件名/文件夹兜底就标 suspect 等人工核
+            plan_country = _plan_country(fba.group(0), country_cache) if fba else ""
+            plan_provider = _plan_provider(fba.group(0), provider_cache) if fba else ""
+            country = plan_country or row["country"]
+            provider = plan_provider or provider
+            review = []
+            if not plan_country:
+                review.append("国家来自文件名兜底" if row["country"] else "国家缺失")
+            if not plan_provider:
+                review.append("货代来自文件夹兜底")
+            suspect = bool(review)
+            review_note = ";".join(review)
             row = {**row, "country": country}
             if fba:
                 kind, skus, why = attach_sku(fba.group(0))
@@ -224,14 +230,20 @@ def scan_customs(base_dir: Path) -> dict:
                         if ((str(f), "", lk) in rejected
                                 or (str(f), "", "") in rejected):
                             continue
+                        raw = {"header": it["header"], "data": it["data"]}
+                        if review_note:
+                            raw["review"] = review_note
                         defaults = {**{k: it.get(k) for k in
                                        ("name_cn", "hs_code", "material", "usage",
                                         "brand", "model", "currency", "link")},
                                     "price": it.get("price"), "src": row["src"],
-                                    "raw_json": {"header": it["header"], "data": it["data"]}}
-                        Customs.objects.update_or_create(
+                                    "raw_json": raw}
+                        obj, _ = Customs.objects.update_or_create(
                             src_file=str(f), sku="", provider=provider,
                             country=row["country"], line_key=lk, defaults=defaults)
+                        if suspect:
+                            Customs.objects.filter(pk=obj.pk).exclude(
+                                checked__in=("accepted", "rejected")).update(checked="suspect")
                         stats["rows"] += 1
                         _, created = Unclaimed.objects.update_or_create(
                             key=unclaimed_key(str(f), row["country"], lk),
@@ -245,11 +257,18 @@ def scan_customs(base_dir: Path) -> dict:
             Customs.objects.filter(src_file=str(f), sku=sku,
                                    line_key="").exclude(
                 country=row["country"], provider=provider).delete()
+            raw = dict(row.get("raw_json") or {})
+            if review_note:
+                raw["review"] = review_note
             obj, _ = Customs.objects.update_or_create(
                 src_file=str(f), sku=sku, provider=provider, country=row["country"],
                 defaults={**{k: v for k, v in row.items()
                              if k in ("name_cn", "hs_code", "material", "usage", "brand",
-                                      "model", "price", "currency", "link", "src", "raw_json")}})
+                                      "model", "price", "currency", "link", "src")},
+                          "raw_json": raw})
+            if suspect:
+                Customs.objects.filter(pk=obj.pk).exclude(
+                    checked__in=("accepted", "rejected")).update(checked="suspect")
             stats["rows"] += 1
             if not sku:
                 _, created = Unclaimed.objects.update_or_create(

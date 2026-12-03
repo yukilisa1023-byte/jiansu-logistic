@@ -389,7 +389,7 @@ uv run python manage.py customs_attach --online --write --confirm <条数>
 uv run python manage.py customs_relabel --online    # 必需:按箱号+装箱数量逐行重对齐品名/HS/单价(不按品名猜)
 ```
 
-报关国家/货代优先从发货计划取:FBA → 计划行国家,渠道 → 渠道货代名;文件名/文件夹名只做兜底。计划纠正后重扫会清掉旧国家/旧货代同源行,不产生重复。
+报关国家/货代优先从发货计划取:FBA → 计划行国家,渠道 → 渠道货代名;文件名/文件夹名只做兜底,**凡是用了兜底推断的行标 `checked=suspect`**,`products_gaps` 统计、`products_show` 显示「待核查」,人工 `products_verdict` 后才转 accepted/rejected。计划纠正后重扫会清掉旧国家/旧货代同源行,不产生重复。
 - `--online`:报关表逐行解析(品名/HS/单价 + 行内箱号 + 申报数量)→ 领星 `listShipmentBoxes` 箱内 SKU/数量。单 SKU 行按「箱号→申报数量→品名」定;整箱合计/剩余合计行(申报数量 == 箱内全部/未认领数量之和)按整箱申报套到该箱所有 SKU。混款票、多 FBA 混单票都走这条。
 - 无 `--online`:FBA → 计划明细反查,唯一命中才挂;同父体兄弟款(同款多色/码)整票展开每款一条。
 - 只有「箱号+申报数量」唯一命中装箱 SKU 才挂;多 SKU 只认产品库**精确同名**;匹配不到留人工。文件名带 `VN` = Vine 先行测试货件,输出打标。

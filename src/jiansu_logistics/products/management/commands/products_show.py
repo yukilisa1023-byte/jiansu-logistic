@@ -22,5 +22,6 @@ class Command(BaseCommand):
         for a in Aux.objects.filter(sku=sku):
             self.stdout.write(f"  辅料 {a.aux_sku} {a.aux_name} ×{a.qty}")
         for c in Customs.objects.filter(sku=sku):
+            flag = " [待核查]" if c.checked == "suspect" else ""
             self.stdout.write(f"  报关[{c.provider}/{c.country}] {c.name_cn} HS {c.hs_code} "
-                              f"单价 {c.price} {c.currency} 来源 {c.src} {c.src_file}")
+                              f"单价 {c.price} {c.currency} 来源 {c.src} {c.src_file}{flag}")

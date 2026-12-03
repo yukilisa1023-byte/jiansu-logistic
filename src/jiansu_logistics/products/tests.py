@@ -167,6 +167,7 @@ class MultiLineCustomsTest(TestCase):
         self.assertEqual([r.line_key for r in rows], ["L001", "L002"])
         self.assertEqual([r.name_cn for r in rows], ["护膝", "跑步灯"])
         self.assertEqual({r.country for r in rows}, {"DE"})   # 无计划,文件名兜底
+        self.assertEqual({r.checked for r in rows}, {"suspect"})   # 兜底 → 人工核查
         self.assertEqual(Unclaimed.objects.filter(key__contains=":L00").count(), 2)
 
     def test_country_prefers_plan_over_filename(self) -> None:
@@ -186,6 +187,7 @@ class MultiLineCustomsTest(TestCase):
             sync.scan_customs(Path(tmp))
         c = Customs.objects.get(src_file__contains="无国家.xlsx")
         self.assertEqual(c.country, "FR")   # 计划国家优先,文件名没有国家也无所谓
+        self.assertEqual(c.checked, "suspect")   # 货代仍靠文件夹兜底
 
     def test_provider_prefers_plan_channel(self) -> None:
         import openpyxl
@@ -208,6 +210,7 @@ class MultiLineCustomsTest(TestCase):
             sync.scan_customs(Path(tmp))
         c = Customs.objects.get(src_file__contains="表单.xlsx")
         self.assertEqual(c.provider, "欧克国际")
+        self.assertEqual(c.checked, "")   # 国家/货代都来自计划,不需人工核查
 
     def test_plan_country_correction_does_not_duplicate(self) -> None:
         import openpyxl
@@ -236,6 +239,7 @@ class MultiLineCustomsTest(TestCase):
         call_command("products_verdict", file="海外DE.xlsx", sku="KNEE-1",
                      verdict="accept", line="L001", stdout=io.StringIO())
         self.assertEqual(Customs.objects.get(line_key="L001").sku, "KNEE-1")
+        self.assertEqual(Customs.objects.get(line_key="L001").checked, "accepted")
         self.assertEqual(Customs.objects.get(line_key="L002").sku, "")
         call_command("products_verdict", file="海外DE.xlsx", sku="LIGHT-1",
                      verdict="reject", line="L002", stdout=io.StringIO())

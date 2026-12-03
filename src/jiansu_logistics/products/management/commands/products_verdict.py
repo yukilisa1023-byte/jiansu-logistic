@@ -47,7 +47,8 @@ class Command(BaseCommand):
                 raise CommandError(f"选择器命中 {len(targets)} 条,用更精确的 --line")
             target = targets[0]
             target.sku = sku
-            target.save(update_fields=["sku", "updated_at"])
+            target.checked = "accepted"
+            target.save(update_fields=["sku", "checked", "updated_at"])
         else:
             targets = list(qs)
             if not (line or name or hs):
