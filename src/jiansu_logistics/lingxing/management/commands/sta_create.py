@@ -39,6 +39,7 @@ class Command(BaseCommand):
             from jiansu_logistics.lingxing.models import PlanItem
             n = PlanItem.objects.filter(isp_id__in=isp_ids).update(
                 sta_inbound_plan_id=str(inbound_plan_id))
+            sta_ops.clear_pending(payload["sid"], payload.get("plan_name") or "")
             self.stdout.write(f"本地 {n} 行已记录 STA id;再跑 sync_master --only plans 可同步其余状态")
         else:
             self.stdout.write("提案里没有 _isp_ids 或未拿到 inboundPlanId —— 本地未回写,跑 sync_master 刷新")

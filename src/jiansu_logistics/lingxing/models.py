@@ -119,6 +119,8 @@ class ShipmentPlan(models.Model):
     raw_json = models.JSONField("原始行", default=dict, blank=True)
     placement_accepted_at = models.DateTimeField("分仓确认时间", null=True, blank=True)
     placement_option_id = models.CharField("分仓方案ID", max_length=64, blank=True, default="")
+    # 分仓确认时按渠道快照货代;重分仓后本地发货单不含新 FBA 时仍能出表单/查货唛
+    provider_name = models.CharField("货代(确认时快照)", max_length=64, blank=True, default="")
     synced_at = models.DateTimeField("同步时间", auto_now=True)
 
     class Meta:

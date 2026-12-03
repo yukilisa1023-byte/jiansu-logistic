@@ -5,9 +5,9 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import portal
-from jiansu_logistics.forwarders.sites import site_for_provider
+from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
 from jiansu_logistics.lingxing import packing_ops, sp_ops, sta_ops, track_ops
-from jiansu_logistics.products.invoice_ops import plan_context
+from jiansu_logistics.products.invoice_ops import plan_context, plan_provider
 
 
 def ready_pairs(box_map: dict) -> list[dict]:
@@ -41,7 +41,7 @@ class Command(BaseCommand):
             provider = self._provider(plan, s["fba"])
             site = site_for_provider(provider)
             if not site:
-                raise CommandError(f"{s['fba']}: 找不到货代平台({provider})")
+                raise CommandError(f"{s['fba']}: {unknown_site_hint(provider)}")
             try:
                 rows = portal.find_by_fba(site, s["fba"])
             except portal.SessionExpired as e:
@@ -85,4 +85,4 @@ class Command(BaseCommand):
 
     def _provider(self, plan: str, fba: str) -> str:
         ctx, _ = plan_context(plan, fba)
-        return (ctx or {}).get("provider", "")
+        return (ctx or {}).get("provider") or plan_provider(plan)

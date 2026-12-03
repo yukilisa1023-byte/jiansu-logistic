@@ -9,6 +9,7 @@
 - 时段读取:领星对「档位没生成」回 -1 而不是空表 —— 当没档位处理,先触发生成
 """
 import datetime
+from concurrent.futures import ThreadPoolExecutor
 
 from . import client, placement_ops, sta_ops
 from .util import is_accepted
@@ -114,7 +115,8 @@ def ensure_windows(sid: int, pid: str, shid: str):
 
 def delivery_view(plan_seq: str):
     """已确认分仓的每个货件:SPD 选项 + 送达档位 + 自动选中及原因 + 运输方式。只读。
-    ponytail: 串行查,transport_list 每个货件 ~14s;量大了再并发。"""
+    货件并发查:transport_list 每货件 ~14s,并发后约 1 个货件的耗时。
+    ponytail: client 的限流计数不是线程安全的,并发打满可能触发 3001008 退避,可接受。"""
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return None, err
@@ -128,14 +130,24 @@ def delivery_view(plan_seq: str):
     est = (datetime.date.today()
            + datetime.timedelta(days=1 + aging + BUFFER_DAYS)).isoformat()
 
-    ships = []
-    for s in accepted[0]["shipments"]:
+    def fetch(s: dict):
         shid = s["shipment_id"]
-        wins, werr = ensure_windows(view["sid"], view["inbound_plan_id"], shid)
-        spd, terr = transport_spd(view["sid"], view["inbound_plan_id"], shid)
+        try:
+            wins, werr = ensure_windows(view["sid"], view["inbound_plan_id"], shid)
+            spd, terr = transport_spd(view["sid"], view["inbound_plan_id"], shid)
+        except Exception as e:  # 单货件异常不拖垮整个预览
+            return s, [], f"{e.__class__.__name__}: {e}", [], ""
+        return s, wins, werr, spd, terr
+
+    shipments = accepted[0]["shipments"]
+    with ThreadPoolExecutor(max_workers=min(6, len(shipments) or 1)) as pool:
+        results = list(pool.map(fetch, shipments))
+
+    ships = []
+    for s, wins, werr, spd, terr in results:
         hit, why = pick_window(wins, est)
         ships.append({
-            "shipment_id": shid, "wh": s["wh"],
+            "shipment_id": s["shipment_id"], "wh": s["wh"],
             "spd": [{"option_id": x.get("transportationOptionId"),
                      "code": x.get("alphaCode"), "alias": x.get("alphaAliasName"),
                      "name": f"{x.get('alphaName') or x.get('alphaCode')}({x.get('shippingMode')})"}

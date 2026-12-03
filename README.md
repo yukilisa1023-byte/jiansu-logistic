@@ -63,9 +63,10 @@ NO_PROXY=127.0.0.1,localhost uv run python manage.py runserver 8010
 
 ## 目标管线(用户 2026-11-30 定)
 
-⓪物流预览(选国家/目标仓/时效) → 领星建计划(线外) → ①建STA 自动 → ②装箱 人工 → ③分仓确认 人工
-→ ④FBA箱唛 + 货代发票 自动 → 人工核对(invoice_verify) → ⑦货代下单 人工看货单/发票一眼,拿系统标签(货唛)
-→ ⑧货唛+FBA 发阿姨(飞书打包群) → 次日 ⑤追踪回填 自动 → ⑨发货单生成 自动 → 采购配货(外部) → ⑩发货 自动
+⓪物流预览(选国家/目标仓/时效) → 领星建计划(线外,发货渠道以计划为准) → ①建STA 自动 → ②装箱 人工 → ③分仓确认 人工
+→ ④FBA箱唛 + 货代发票 自动 → 人工核对(invoice_verify) → ⑦货代下单 人工看货单/发票一眼
+→ ⑦.5 真实查单确认(fw_query,平台查得到运单才算下单成功) → ⑧货唛+FBA 发阿姨(飞书打包群)
+→ 次日 ⑤追踪回填 自动 → ⑨发货单生成 自动 → 采购配货(外部) → ⑩发货 自动
 
 人工只碰 装箱、分仓 两页 + 货代下单前的货单/发票确认。分配库存(lockStock)归采购管理,不在本工具。
 
@@ -79,6 +80,8 @@ uv run python manage.py pipeline_labels --plan RP…              # 下单后从
 ```
 
 `pipeline_labels` 按计划里的 FBA 查货代运单，下载系统标签到 `data/fw_labels/<货代>/<计划>/`;会话失效先 `fw_login --site <货代>`。
+
+建 STA 防重复(2026-12-03):提交前先按 planName 回查领星,已有同名任务直接复用;提交前落 `data/sta_pending/` 标记,进程在回写 inboundPlanId 前死掉时重跑会被拦下,确认领星没建出来后删标记再重试。成功回写本地后标记自动清。
 
 发飞书给打包：
 
@@ -131,9 +134,18 @@ uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
 
 只发 `status=0`(待发货);已发货/待配货跳过,不混发。
 
-异常巡检:`pipeline_anomalies [--limit 30] [--plan RP…] [--online]`
+异常巡检:`pipeline_anomalies [--limit 30] [--plan RP…] [--online] [--stale-days N] [--notify]`
 - 本地:混国家/多 STA/缺 FNSKU/缺 SKU 映射
 - `--online`(需 SOCKS 隧道):已确认分仓货件明细 vs 计划行 MSKU 对账;「货件有、计划缺」标异常(换物流商/待重建),「计划有、未进货件」提示
+- `--stale-days N`:计划创建超 N 天还停在未发货阶段 → 停滞告警;同时检查最近同步是否超 24h
+- `--notify`:清单推飞书群(`--chat` 或 `FEISHU_CHAT_ID`)。每日定时建议:
+
+```bash
+0 9 * * * cd /opt/jiansu && uv run python manage.py sync_master && \
+  uv run python manage.py pipeline_anomalies --stale-days 3 --notify >> logs/watch.log 2>&1
+```
+
+`plan_batches --plan RP…` 只对单个批次出分批提案/混国家提示。
 
 阶段总览(`pipeline_status`)带「异常」列:混国家、多 STA、缺 FNSKU、缺 SKU 映射会直接标出;货件装箱明细 MSKU 不在计划行(常见于换物流商/待重建的计划)在生成发货单时报「异常」并停止,这类计划等重建即可,不必手工补。
 
@@ -143,7 +155,11 @@ uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
 uv run python manage.py pipeline_status --limit 30
 ```
 
-页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档。
+页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档 —— 命令加 `--online` 逐计划查 STA 详情/装箱/分仓校正(需 SOCKS 隧道,较慢):
+
+```bash
+uv run python manage.py pipeline_status --limit 30 --online
+```
 
 ## 计划规则(用户 2026-11-30 定,已告知运营)
 
@@ -180,7 +196,7 @@ uv run python manage.py delivery_commit --plan RP… --confirm RP…   # 自动�
 配送提交服务端重建档位:页面传的 window/时间不再直接采用,服务端按当前 ACCEPTED 方案重取有效档位,过期/伪造选择会被拒。
 ```
 
-确认分仓报错会回查真实状态:已 ACCEPTED 即视为成功,只捎带原因。
+确认分仓报错会回查真实状态:已 ACCEPTED 即视为成功,只捎带原因。确认成功立刻 best-effort 拉 FBA 箱唛缓存到 `data/labels/`,失败只提示不撤销确认(`SHIPPED` 后接口就锁了,越早拉越稳)。确认时把货代按渠道快照到 `ShipmentPlan.provider_name`;重分仓后领星发货单还没跟上新 FBA,表单/货唛仍能解析出货代(不再报「未知货代」)。
 **刷仓库**(换目标仓):作废当前 STA → 按计划重建(沿用旧发货地址)→ 装箱自动照搬(轮询新包装组最多 55s)→ 自动重新分仓 → 按输入的目标仓代码核对新方案,没分到就报实际仓库。亚马逊目的仓由平台分,接口不能直接指定,刷仓库=重建后再看分到哪。页面:目标仓输入框 + 双确认;已 VOIDED 容错跳过。
 
 ## 第④步 箱唛 / 第⑤步 追踪
@@ -230,7 +246,7 @@ uv run python manage.py estimate_fees --sn SP… --rate SP…=21
 uv run python manage.py estimate_fees --sn SP… --write --confirm SP…
 ```
 
-计费重 = 逐箱 max(毛重, 长宽高/6000);欧克箱重不足 12kg(英国 10kg)按底重计。
+计费重 = 逐箱 max(毛重, 长宽高/6000);底重按货代/国家配置(`estimate_fees.MIN_BOX_DEFAULT`,欧克欧洲 12kg/英国 10kg)。其他家待货代确认;临时改口径用 `ESTIMATE_MIN_BOX_JSON='{"百易":{"*":5},"欧克":{"GB":9}}'` 覆盖。
 单价取领星渠道自带分档价(`Channel.raw_json.freight`),不是货代报价表;报价表更低/更高时用 `--rate` 覆盖。
 只处理 `status=0` 待发货;已发货/已配货跳过。实际费用栏原值回传保留。
 
@@ -412,13 +428,18 @@ uv run python manage.py form_build --plan RP… --fba FBA… --provider 欧克  
 uv run python manage.py fw_login --site 欧克        # Playwright 无头自动登(其余家失败转可见窗口)
 uv run python manage.py fw_query --site 欧克 --fba FBA…   # 运单 + 逐箱追踪码
 uv run python manage.py fw_import --site 欧克 --file 表单.xlsx --confirm <文件里抓到的FBA号>  # 下单(先查重)
+uv run python manage.py fw_query --site 欧克 --fba FBA…   # ⑦.5 真实查单确认:查不到=可能没下成功,停
 uv run python manage.py fw_label --site 欧克 --sn <运单号>
 uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运单号>
 ```
 
-会话/账密沿用 `D:\Claude\meayll-kol`(`YDT_HOME` 可改);登录用装了 playwright 的全局 Python。货代域名强制直连,不走 SOCKS。
+会话/账密沿用 `D:\Claude\meayll-kol`(`YDT_HOME` 可改);登录用装了 playwright 的全局 Python。`fw_login` 把站点 URL 一并传给登录子进程(`--site X --url …`),新增 nextsls 货代只改本项目 `sites.py`,不用同步改 meayll 的站点表。货代域名强制直连,不走 SOCKS。
+
+货代名到平台站点:显式映射优先,其次按站点名包含兜底(欧克国际/运达通卡航这类后缀不用逐个登记);未接入的新货代直接报已接入清单,先在 `forwarders/sites.py` 登记。配送预览 `delivery_view` 改为货件并发查 transport_list(原 14s/货件串行)。
 
 货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);上传网络异常返回「状态未知,先 fw_query 核实」;平台拒绝取消返回原因不抛裸异常;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
+
+`fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。
 
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。

@@ -567,11 +567,14 @@ class LogisticsPreviewInteractiveTest(TestCase):
                              transit_min=10, transit_max=12, mode="truck")
 
     def test_interactive_prompts_and_recommends(self):
+        import io as _io
         from unittest.mock import patch
         from django.core.management import call_command
         inputs = iter(["DE", "", "耳塞", "50", "3", "30", "1", "n"])
         out = []
-        with patch("builtins.input", side_effect=lambda *_: next(inputs)):
+        # 强制非 TTY:否则 Windows 环境下拉选择会等真实键盘
+        with patch("sys.stdin", _io.StringIO()), \
+                patch("builtins.input", side_effect=lambda *_: next(inputs)):
             call_command("logistics_preview", "--interactive",
                          stdout=type("W", (), {"write": out.append})())
         text = "".join(out)

@@ -1,0 +1,257 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "见素物流 · 货代端全流程（2026-12-03）",
+    "locale": "zh-CN",
+    "quality_profile": "showcase"
+  },
+  "lanes": [
+    {
+      "id": "human",
+      "label": "人工 / 运营"
+    },
+    {
+      "id": "platform",
+      "label": "货代平台"
+    },
+    {
+      "id": "cli",
+      "label": "本地命令"
+    },
+    {
+      "id": "gate",
+      "label": "异常与闸门",
+      "variant": "exception"
+    }
+  ],
+  "phases": [
+    {
+      "id": "prepare",
+      "label": "核对出单",
+      "fromCol": 0,
+      "toCol": 1
+    },
+    {
+      "id": "order",
+      "label": "登录下单",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "labels",
+      "label": "标签发群 + 追踪",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "mainPath": [
+    "verify",
+    "form",
+    "login",
+    "import",
+    "order",
+    "confirm",
+    "labels",
+    "send",
+    "track"
+  ],
+  "nodes": [
+    {
+      "id": "verify",
+      "lane": "human",
+      "col": 0,
+      "type": "security",
+      "label": "invoice_verify",
+      "sublabel": "核品名/HS/单价/税号",
+      "tag": "未核验拒下单",
+      "width": 130
+    },
+    {
+      "id": "form",
+      "lane": "cli",
+      "col": 1,
+      "type": "backend",
+      "label": "form_build",
+      "sublabel": "单票导入单 xlsx",
+      "tag": "缺报关行停",
+      "width": 120
+    },
+    {
+      "id": "login",
+      "lane": "cli",
+      "col": 2,
+      "type": "backend",
+      "label": "fw_login",
+      "sublabel": "Playwright 桥 meayll-kol",
+      "tag": "会话存 .ydt_state",
+      "width": 120
+    },
+    {
+      "id": "import",
+      "lane": "cli",
+      "col": 3,
+      "type": "security",
+      "label": "fw_import",
+      "sublabel": "确认闸=文件内 FBA",
+      "tag": "先查重 fail-closed",
+      "width": 120
+    },
+    {
+      "id": "order",
+      "lane": "platform",
+      "col": 3,
+      "type": "external",
+      "label": "货代运单",
+      "sublabel": "上传即下单,无二次提交",
+      "tag": "生成运单号",
+      "width": 130
+    },
+    {
+      "id": "labels",
+      "lane": "cli",
+      "col": 5,
+      "type": "backend",
+      "label": "pipeline_labels",
+      "sublabel": "FBA 箱唛 + 系统货唛 PDF",
+      "tag": "存 fw_labels/<货代>/<计划>",
+      "width": 130
+    },
+    {
+      "id": "send",
+      "lane": "human",
+      "col": 5,
+      "type": "frontend",
+      "label": "feishu_send_labels",
+      "sublabel": "发打包群(阿姨)",
+      "tag": "只发两类 PDF",
+      "width": 140
+    },
+    {
+      "id": "track",
+      "lane": "platform",
+      "col": 5,
+      "type": "database",
+      "label": "pipeline_track",
+      "sublabel": "次日查逐箱码并回填",
+      "tag": "无码只报不写",
+      "width": 140
+    },
+    {
+      "id": "tpl",
+      "lane": "gate",
+      "col": 0,
+      "type": "messagebus",
+      "label": "template_scan",
+      "sublabel": "新货代表单模板",
+      "tag": "layout JSON 人工核对",
+      "width": 130
+    },
+    {
+      "id": "cancel",
+      "lane": "gate",
+      "col": 3,
+      "type": "security",
+      "label": "fw_cancel",
+      "sublabel": "--confirm 运单号",
+      "tag": "已收货平台拒取消",
+      "width": 120
+    },
+    {
+      "id": "confirm",
+      "lane": "cli",
+      "col": 4,
+      "type": "security",
+      "label": "fw_query",
+      "sublabel": "按 FBA 回查平台运单",
+      "tag": "查不到 = 没下成功,停",
+      "width": 150
+    }
+  ],
+  "edges": [
+    {
+      "from": "verify",
+      "to": "form",
+      "label": "核验通过",
+      "variant": "emphasis"
+    },
+    {
+      "from": "form",
+      "to": "login"
+    },
+    {
+      "from": "login",
+      "to": "import",
+      "label": "会话有效"
+    },
+    {
+      "from": "import",
+      "to": "order",
+      "label": "上传 = 下单",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "from": "tpl",
+      "to": "form",
+      "label": "新货代",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "from": "import",
+      "to": "cancel",
+      "label": "下错单",
+      "variant": "security",
+      "role": "error"
+    },
+    {
+      "id": "send-track",
+      "from": "send",
+      "to": "track",
+      "label": "次日",
+      "variant": "emphasis"
+    },
+    {
+      "id": "order-confirm",
+      "from": "order",
+      "to": "confirm",
+      "label": "回查",
+      "variant": "emphasis"
+    },
+    {
+      "id": "confirm-labels",
+      "from": "confirm",
+      "to": "labels",
+      "label": "运单存在"
+    },
+    {
+      "id": "labels-send",
+      "from": "labels",
+      "to": "send",
+      "label": "PDF + FBA"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "主路径",
+      "items": [
+        "先核验发票再出单;缺报关行/混装箱直接停",
+        "fw_import 按文件内全部 FBA 查重,重复即拒",
+        "下单后 fw_query 回查,查到运单才下标签发群;次日查逐箱码回填"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "停止条件",
+      "items": [
+        "发票 .UNVERIFIED 未核验 → 拒绝下单",
+        "会话失效 → fw_login;查重命中已有运单 → 停,人工核对",
+        "fw_query 查不到运单 → 可能没下成功,不贴标"
+      ]
+    }
+  ]
+}

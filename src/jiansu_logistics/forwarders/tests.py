@@ -1,3 +1,4 @@
+import io
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
@@ -49,9 +50,21 @@ class PortalParseTest(SimpleTestCase):
             wb.save(p)
             self.assertEqual(portal.order_no_in_file(str(p)), "FBA15MZNTW5N")
 
+    def test_login_passes_site_url(self) -> None:
+        from django.core.management import call_command
+        with patch("jiansu_logistics.forwarders.management.commands.fw_login.subprocess.call",
+                   return_value=0) as call:
+            call_command("fw_login", site="欧克", stdout=io.StringIO())
+        args = call.call_args[0][0]
+        self.assertIn("--url", args)
+        self.assertIn("https://sheu56.nextsls.com", args)
+        self.assertIn("欧克", args)
+
     def test_provider_mapping(self) -> None:
         self.assertEqual(site_for_provider("百易卡航"), "百易")
         self.assertEqual(site_for_provider("运达通卡航"), "运达通")
+        self.assertEqual(site_for_provider("欧克国际"), "欧克")
+        self.assertEqual(site_for_provider(" 第一卡航 "), "第一卡航")
         self.assertIsNone(site_for_provider("不存在的货代"))
 
     def test_invoice_defaults_reuse_same_fba(self) -> None:
@@ -101,6 +114,60 @@ class PortalParseTest(SimpleTestCase):
         self.assertIn("FBA15TEST001 | 德国 | 3 箱 | 耳塞", body)
         self.assertNotIn("SO1", body)
         self.assertIn("PDF 货唛随后发送", body)
+
+
+class FileGateTest(SimpleTestCase):
+    def _xlsx(self, cells: dict, sheet2: dict | None = None):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        for ref, val in cells.items():
+            ws[ref] = val
+        if sheet2:
+            ws2 = wb.create_sheet("第二页")
+            for ref, val in sheet2.items():
+                ws2[ref] = val
+        tmp = tempfile.TemporaryDirectory()
+        path = Path(tmp.name) / "form.xlsx"
+        wb.save(path)
+        self.addCleanup(tmp.cleanup)
+        return path
+
+    def test_order_no_normalizes_case(self) -> None:
+        p = self._xlsx({"B4": "fba15mzntw5n"})
+        self.assertEqual(portal.order_no_in_file(str(p)), "FBA15MZNTW5N")
+
+    def test_formula_without_cached_value_falls_back(self) -> None:
+        p = self._xlsx({"B4": '="FBA15MZNTW5N"'})
+        self.assertEqual(portal.order_no_in_file(str(p)), "FBA15MZNTW5N")
+
+    def test_fba_on_second_sheet_beyond_30_rows(self) -> None:
+        p = self._xlsx({"A1": "无关"}, {"A80": "FBA15SECOND1"})
+        self.assertIn("FBA15SECOND1", portal.fbas_in_file(str(p)))
+
+    def test_import_rejects_wrong_extension(self) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "form.txt"
+            p.write_text("FBA15MZNTW5N", encoding="utf-8")
+            with self.assertRaises(CommandError):
+                call_command("fw_import", file=str(p), confirm="FBA15MZNTW5N")
+
+    def test_import_multi_fba_requires_all_in_confirm(self) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        p = self._xlsx({"B4": "FBA000000001", "B5": "FBA000000002"})
+        with patch.object(portal, "find_by_fba", return_value=[]), \
+                patch.object(portal, "upload_form",
+                             return_value={"success": 1, "info": "ok"}) as up:
+            with self.assertRaises(CommandError):
+                call_command("fw_import", file=str(p), confirm="FBA000000001",
+                             stdout=io.StringIO())
+            up.assert_not_called()
+            call_command("fw_import", file=str(p),
+                         confirm="FBA000000001,FBA000000002", stdout=io.StringIO())
+            up.assert_called_once()
 
 
 class UploadFormTest(SimpleTestCase):

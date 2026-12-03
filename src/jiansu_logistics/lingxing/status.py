@@ -33,8 +33,35 @@ def box_archive(plan_seq: str) -> bool:
     return archive_path(plan_seq).exists()
 
 
-def plan_stages(limit: int = 50) -> list[dict]:
-    """最近计划 → 阶段。用本地数据;装箱页归档缺失时可能显示待装箱。"""
+def _online_state(plan_seq: str):
+    """打接口核对真实状态(装箱/分仓/货件)。返回 (dict, err)。
+    err 时调用方退回本地判定并在异常列标注。"""
+    from jiansu_logistics.lingxing.util import is_accepted
+
+    from . import packing_ops, placement_ops, sta_ops
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return None, err
+    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+    if err:
+        return None, f"读STA详情: {err}"
+    fbas = [s.get("shipmentConfirmationId")
+            for s in (detail or {}).get("shipmentList") or []
+            if s.get("shipmentConfirmationId")]
+    cap, cerr = packing_ops.capture(link["sid"], link["inbound_plan_id"])
+    has_boxes = bool(cap and any(g.get("boxes") for g in cap.get("packageGroupings") or []))
+    boxes_known = bool(cap) or "还没有包装组" in (cerr or "")
+    view, verr = placement_ops.placement_options(plan_seq)
+    accepted = None
+    if not verr:
+        accepted = any(is_accepted(o.get("status") or "")
+                       for o in (view or {}).get("options") or [])
+    return {"fbas": fbas, "has_boxes": has_boxes, "boxes_known": boxes_known,
+            "accepted": accepted}, None
+
+
+def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
+    """最近计划 → 阶段。默认本地数据;--online 时打接口校正装箱/分仓/货件。"""
     from .models import PlanItem, Shipment
 
     items_by_plan: dict[str, list] = {}
@@ -84,10 +111,24 @@ def plan_stages(limit: int = 50) -> list[dict]:
                 f = rel.get("shipment_mws_sn") or rel.get("shipment_id") or ""
                 if f and f not in fbas:
                     fbas.append(f)
+        archived = box_archive(seq)
         accepted = True if first.plan.placement_accepted_at else None
-        stage, nxt = stage_of(has_sta, box_archive(seq), bool(fbas),
+        online_err = ""
+        if online and has_sta:
+            st, oerr = _online_state(seq)
+            if st:
+                fbas = st["fbas"]
+                if st["boxes_known"]:
+                    archived = st["has_boxes"]
+                if st["accepted"] is not None:
+                    accepted = st["accepted"]
+            else:
+                online_err = f"online:{oerr}"
+        stage, nxt = stage_of(has_sta, archived, bool(fbas),
                               agg_status(fbas), accepted)
         issues = []
+        if online_err:
+            issues.append(online_err)
         nations = sorted({it.nation for it in items if it.nation})
         if len(nations) > 1:
             issues.append("混国家:" + "/".join(nations))

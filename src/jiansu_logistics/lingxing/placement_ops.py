@@ -87,12 +87,32 @@ def generate_placement(plan_seq: str):
 
 
 def _mark_accepted(plan_seq: str, option_id: str) -> None:
-    """确认生效后写本地标记,status/pipeline 判定用(领星 web 端确认的不会标记)。"""
+    """确认生效后写本地标记,status/pipeline 判定用(领星 web 端确认的不会标记)。
+    同时快照货代:重分仓后领星发货单可能还没跟上新 FBA,靠这份快照出表单。"""
     from django.utils import timezone
 
+    from jiansu_logistics.products.invoice_ops import plan_provider
+
     from .models import ShipmentPlan
-    ShipmentPlan.objects.filter(seq=plan_seq).update(
-        placement_accepted_at=timezone.now(), placement_option_id=str(option_id or "")[:64])
+    plan = ShipmentPlan.objects.filter(seq=plan_seq).first()
+    fields = {"placement_accepted_at": timezone.now(),
+              "placement_option_id": str(option_id or "")[:64]}
+    provider = plan_provider(plan_seq)
+    if provider and (not plan or not plan.provider_name):
+        fields["provider_name"] = provider
+    ShipmentPlan.objects.filter(seq=plan_seq).update(**fields)
+
+
+def _early_labels(plan_seq: str, shipment_ids: list[str]) -> str:
+    """分仓确认成功后立刻拉箱唛缓存(SHIPPED 后接口就锁了)。失败只提示,不回滚确认。"""
+    if not shipment_ids:
+        return ""
+    try:
+        from . import labels_ops
+        path, err = labels_ops.save_labels(plan_seq, shipment_ids)
+    except Exception as e:  # 箱唛失败不影响分仓结果
+        return f"箱唛没拉到: {e.__class__.__name__}: {e}"
+    return f"箱唛已缓存 {path}" if path else f"箱唛没拉到(下单前重试): {err}"
 
 
 def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
@@ -106,8 +126,9 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
         return None, f"方案 {str(option_id)[:8]}… 不存在(列表可能已刷新,重新进入页面)"
     if is_accepted(option["status"]):
         _mark_accepted(plan_seq, option_id)
+        note = _early_labels(plan_seq, option.get("shipment_ids") or shipment_ids)
         return {"already": True,
-                "note": "该方案已是 ACCEPTED,无需重复确认"}, None
+                "note": ";".join(x for x in ("该方案已是 ACCEPTED,无需重复确认", note) if x)}, None
     if not shipment_ids:
         return None, "方案里没有货件,没法确认"
 
@@ -126,11 +147,14 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
                     if is_accepted(o["status"]) and o["id"] == option_id]
         if accepted:
             _mark_accepted(plan_seq, option_id)
+            note = _early_labels(plan_seq, shipment_ids)
             return {"already": False,
-                    "note": f"其实已确认生效(提交后等结果时报错: {err})"}, None
+                    "note": ";".join(x for x in (
+                        f"其实已确认生效(提交后等结果时报错: {err})", note) if x)}, None
         return None, err
     _mark_accepted(plan_seq, option_id)
-    return {"inbound_plan_id": view["inbound_plan_id"], "note": ""}, None
+    return {"inbound_plan_id": view["inbound_plan_id"],
+            "note": _early_labels(plan_seq, shipment_ids)}, None
 
 
 def options_with_warehouse(options: list[dict], wh: str) -> list[dict]:
@@ -198,7 +222,8 @@ def rebuild_placement(plan_seq: str, target_wh: str = ""):
                    "labelOwner": "SELLER", "prepOwner": "SELLER",
                    "order_sn": it.order_sn or ""} for it in items if it.msku],
     }
-    new_pid, err = sta_ops.create_sta(payload, address=old_addr)
+    # 刷仓是「作废后再建」,别按 planName 复用作废旧任务
+    new_pid, err = sta_ops.create_sta(payload, address=old_addr, adopt_existing=False)
     if err:
         # 轮询超时时任务可能已建好 —— 按 planName 回查,避免人工再建出双 STA
         if "轮询超时" in err:
@@ -210,6 +235,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = ""):
 
     # 回写本地行
     PlanItem.objects.filter(plan__seq=plan_seq).update(sta_inbound_plan_id=str(new_pid))
+    sta_ops.clear_pending(sid, payload["plan_name"])
 
     # ③ 装箱照搬 —— 新任务包装组要等亚马逊建好,轮询最多 55s
     if not old_boxes:

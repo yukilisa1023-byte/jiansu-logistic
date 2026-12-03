@@ -10,11 +10,11 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import portal
-from jiansu_logistics.forwarders.sites import site_for_provider
+from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
 from jiansu_logistics.lingxing import labels_ops, packing_ops, sta_ops, track_ops
 from jiansu_logistics.lingxing.labels_summary import goods_by_box
 from jiansu_logistics.lingxing.models import Product
-from jiansu_logistics.products.invoice_ops import plan_context
+from jiansu_logistics.products.invoice_ops import plan_context, plan_provider
 
 
 class Command(BaseCommand):
@@ -59,11 +59,11 @@ class Command(BaseCommand):
         manifests: dict[Path, list] = {}
         for code in fbas:
             ctx, _ = plan_context(plan, code)
-            provider = (ctx or {}).get("provider", "")
+            provider = (ctx or {}).get("provider") or plan_provider(plan)
             site = site_for_provider(provider)
             if not site:
                 self.stdout.write(self.style.WARNING(
-                    f"{code}: 找不到货代平台({provider or '-'})"))
+                    f"{code}: {unknown_site_hint(provider)}"))
                 continue
             try:
                 rows = portal.find_by_fba(site, code)

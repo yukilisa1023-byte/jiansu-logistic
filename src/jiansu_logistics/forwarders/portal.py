@@ -254,29 +254,54 @@ def cancel_shipment(site: str, row_id) -> tuple[bool, str]:
     return True, (env or {}).get("info", "") if isinstance(env, dict) else ""
 
 
+SCAN_ROWS, SCAN_COLS = 100, 50
+
+
+def _sheet_text(rows) -> str:
+    """二维单元格 → 空格拼接;None/公式空值跳过。"""
+    out = []
+    for row in rows:
+        for c in row:
+            v = getattr(c, "value", c)   # openpyxl Cell / xlrd 裸值
+            if v not in (None, ""):
+                out.append(str(v))
+    return " ".join(out)
+
+
 def _file_text(path: str) -> str:
+    """读表单文本:所有 sheet、前 100 行×50 列;公式无缓存值时再读公式串兜底。"""
     p = Path(path)
-    text = ""
+    if not p.exists():
+        raise FileNotFoundError(str(p))
     if p.suffix.lower() == ".xls":
         import warnings
 
         import xlrd
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            sh = xlrd.open_workbook(str(p)).sheet_by_index(0)
-            text = " ".join(str(sh.cell_value(r, c)) for r in range(min(sh.nrows, 30))
-                            for c in range(min(sh.ncols, 25)))
-    else:
-        import openpyxl
-        wb = openpyxl.load_workbook(p, data_only=True)
-        ws = wb[wb.sheetnames[0]]
-        text = " ".join(str(c.value) for row in ws.iter_rows(max_row=30) for c in row)
-    return text
+            wb = xlrd.open_workbook(str(p))
+            texts = []
+            for sh in wb.sheets():
+                rows = [[sh.cell_value(r, c) for c in range(min(sh.ncols, SCAN_COLS))]
+                        for r in range(min(sh.nrows, SCAN_ROWS))]
+                texts.append(_sheet_text(rows))
+        return " ".join(texts)
+
+    import openpyxl
+    texts = []
+    for data_only in (True, False):
+        wb = openpyxl.load_workbook(p, data_only=data_only)
+        for ws in wb.worksheets:
+            rows = ws.iter_rows(min_row=1, max_row=SCAN_ROWS, max_col=SCAN_COLS)
+            texts.append(_sheet_text(rows))
+        if any(re.search(r"FBA[0-9A-Z]{9}", t.upper()) for t in texts):
+            break   # 有缓存值就够了,不再读公式串(避免公式里的无关文本)
+    return " ".join(texts)
 
 
 def order_no_in_file(path: str) -> str:
-    """从货代表单抓客户单号(FBA 形态)当确认闸凭据。"""
-    return fba_in_text(_file_text(path))
+    """从货代表单抓客户单号(FBA 形态)当确认闸凭据;大小写归一。"""
+    return fba_in_text(_file_text(path).upper())
 
 
 def fbas_in_file(path: str) -> list[str]:

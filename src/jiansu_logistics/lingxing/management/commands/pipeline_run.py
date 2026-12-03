@@ -18,7 +18,7 @@ from jiansu_logistics.lingxing import (
 )
 from jiansu_logistics.lingxing.models import PlanItem, Shipment
 from jiansu_logistics.products.invoice_ops import (
-    norm_provider, plan_context, shipment_for_fba,
+    norm_provider, plan_provider, shipment_for_fba,
 )
 
 FORMS_DIR = Path(settings.BASE_DIR) / "data" / "forms"
@@ -90,16 +90,15 @@ class Command(BaseCommand):
         produced = []
         errors = []
         for fba in fbas:
-            provider = provider_of(fba)
-            if not provider:
-                ctx, _ = plan_context(plan, fba)
-                provider = norm_provider((ctx or {}).get("provider", ""))
+            provider = provider_of(fba) or norm_provider(plan_provider(plan))
             if provider in form_builder.LAYOUTS:
                 out = FORMS_DIR / f"{provider}_{fba}.xlsx"
             elif provider == "开源通达":
                 out = FORMS_DIR / f"开源通达发票_{fba}.xlsx"
             else:
-                errors.append(f"{fba}: 未知货代 {provider or '-'}")
+                errors.append(
+                    f"{fba}: 未知货代 {provider or '-'}(分仓确认时未快照货代,"
+                    "先 sync_master --only plans 并确认渠道有货代名)")
                 continue
             if out.exists() and not overwrite:
                 produced.append((fba, provider, out, "已存在,跳过"))
@@ -150,6 +149,7 @@ class Command(BaseCommand):
         if pid:
             PlanItem.objects.filter(isp_id__in=payload["_isp_ids"]).update(
                 sta_inbound_plan_id=str(pid))
+            sta_ops.clear_pending(payload["sid"], payload["plan_name"])
         self.stdout.write(self.style.SUCCESS(f"STA 已建: {pid}"))
         self.stdout.write("下一步:人工装箱")
         self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")

@@ -1,4 +1,6 @@
 import io
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -60,6 +62,63 @@ class PipelineTests(TestCase):
         buf = io.StringIO()
         call_command("pipeline_run", plan="RP-T", stdout=buf)
         self.assertIn("人工装箱", buf.getvalue())
+
+
+class StaCrashWindowTest(TestCase):
+    PAYLOAD = {"sid": 7, "plan_name": "RP-1-德国-C",
+               "items": [{"msku": "M1", "quantity": 1, "order_sn": "R1"}]}
+
+    def test_adopts_existing_before_create(self) -> None:
+        from jiansu_logistics.lingxing import sta_ops
+        with patch.object(sta_ops, "find_task_by_plan_name", return_value="pid-old"), \
+                patch.object(sta_ops.client, "call") as call:
+            pid, err = sta_ops.create_sta(dict(self.PAYLOAD))
+        self.assertEqual((pid, err), ("pid-old", None))
+        call.assert_not_called()
+
+    def test_pending_marker_blocks_blind_retry(self) -> None:
+        from jiansu_logistics.lingxing import sta_ops
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(sta_ops, "PENDING_DIR", Path(tmp)), \
+                patch.object(sta_ops, "find_task_by_plan_name", return_value=None), \
+                patch.object(sta_ops.client, "call") as call:
+            marker = sta_ops._pending_file(7, self.PAYLOAD["plan_name"])
+            marker.write_text("{}", encoding="utf-8")
+            pid, err = sta_ops.create_sta(dict(self.PAYLOAD))
+        self.assertIsNone(pid)
+        self.assertIn("中断", err)
+        call.assert_not_called()
+
+
+class OnlineStageTest(TestCase):
+    def test_online_overrides_local_stage(self) -> None:
+        from jiansu_logistics.lingxing.status import plan_stages
+        upsert_plan({"ispg_id": 92, "seq": "RP-ON", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国",
+             "sta_inbound_plan_id": "wf-1"}]})
+        local = [r for r in plan_stages(50) if r["plan"] == "RP-ON"][0]
+        self.assertEqual(local["stage"], "待装箱")
+        state = {"fbas": ["FBA00000009X"], "has_boxes": True,
+                 "boxes_known": True, "accepted": True}
+        with patch("jiansu_logistics.lingxing.status._online_state",
+                   return_value=(state, None)):
+            row = [r for r in plan_stages(50, online=True) if r["plan"] == "RP-ON"][0]
+        self.assertEqual(row["stage"], "待下单/待同步")
+
+
+class PlanProviderSnapshotTest(TestCase):
+    def test_snapshot_then_channel_fallback(self) -> None:
+        from jiansu_logistics.products.invoice_ops import plan_provider
+
+        from .models import Channel, ShipmentPlan
+        Channel.objects.create(lingxing_id="1001", channel_name="德国卡航A",
+                               provider_name="欧克国际")
+        upsert_plan({"ispg_id": 91, "seq": "RP-P", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国",
+             "logistics_channel_id": "1001", "logistics_name": "德国卡航A"}]})
+        self.assertEqual(plan_provider("RP-P"), "欧克国际")
+        ShipmentPlan.objects.filter(seq="RP-P").update(provider_name="运达通卡航")
+        self.assertEqual(plan_provider("RP-P"), "运达通卡航")
 
 
 class PlanIssuesTest(TestCase):

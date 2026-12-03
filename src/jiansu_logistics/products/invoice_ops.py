@@ -197,6 +197,25 @@ def shipment_for_fba(fba: str):
     return None
 
 
+def plan_provider(plan_seq: str) -> str:
+    """计划 → 货代(原始领星名)。分仓确认时快照优先,其次渠道ID/渠道名。
+    不依赖 FBA —— 重分仓后本地发货单没跟上新 FBA 也能解析出货代。"""
+    from jiansu_logistics.lingxing.models import ShipmentPlan
+    plan = ShipmentPlan.objects.filter(seq=plan_seq).first()
+    if plan and plan.provider_name:
+        return plan.provider_name
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    it = next((x for x in items if x.logistics_name), None) or (items[0] if items else None)
+    if not it:
+        return ""
+    channel = None
+    if it.logistics_channel_id:
+        channel = Channel.objects.filter(lingxing_id=str(it.logistics_channel_id)).first()
+    if channel is None and it.logistics_name:
+        channel = Channel.objects.filter(channel_name=it.logistics_name).first()
+    return (channel.provider_name if channel else "") or ""
+
+
 def plan_context(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:
@@ -208,7 +227,7 @@ def plan_context(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     ship = shipment_for_fba(fba)
     channel = Channel.objects.filter(channel_name=it.logistics_name).first()
     provider = (ship.logistics_provider_name if ship
-                else (channel.provider_name if channel else ""))
+                else (plan_provider(plan_seq) or (channel.provider_name if channel else "")))
     return {
         "seq": plan_seq, "fba": fba, "sid": sid,
         "channel": (ship.logistics_channel_name if ship

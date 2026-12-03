@@ -51,7 +51,17 @@ class EstimateFeesTests(SimpleTestCase):
     def test_min_box_by_provider(self):
         self.assertEqual(min_box_kg("欧克国际", "德国 限时达"), 12.0)
         self.assertEqual(min_box_kg("欧克国际", "英国 空派"), 10.0)
+        self.assertEqual(min_box_kg("欧克国际", "", country="GB"), 10.0)
         self.assertEqual(min_box_kg("百易卡航", "法国 卡航"), 0.0)
+
+    def test_min_box_env_override(self):
+        import os
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"ESTIMATE_MIN_BOX_JSON":
+                                     '{"百易":{"*":5},"欧克":{"GB":9}}'}):
+            self.assertEqual(min_box_kg("百易卡航", "法国 卡航"), 5.0)
+            self.assertEqual(min_box_kg("欧克国际", "", country="GB"), 9.0)
+            self.assertEqual(min_box_kg("欧克国际", "德国"), 12.0)
 
     def test_country_from_seller(self):
         self.assertEqual(country_from_seller("杭州复归科技有限公司-DE"), "DE")

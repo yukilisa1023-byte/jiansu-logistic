@@ -3,6 +3,8 @@
 只写预估栏,不发货、不碰库存。默认 dry-run;写库必须 --write + --confirm。
 计费重 = 逐箱 max(毛重, 长宽高/6000);欧克箱重不足 12kg(英国 10kg)按底价计。
 """
+import json
+import os
 import re
 from decimal import Decimal, ROUND_HALF_UP
 
@@ -117,10 +119,42 @@ def pick_rate(freight: list[dict], country: str, kg: float) -> float | None:
     return eligible[-1][1] if eligible else rows[0][1]
 
 
-def min_box_kg(provider: str, channel: str) -> float:
-    """欧克最低计费重:欧洲 12kg、英国 10kg;百易按实重+超轻费,不套底重。"""
-    if "欧克" in (provider or ""):
-        return 10.0 if ("英国" in (channel or "") or "UK" in (channel or "").upper()) else 12.0
+# 最低计费重配置:货代 → {国家码: kg, "*": 默认kg}。"*" 缺省 0 = 不套底重。
+# 实测口径:欧克欧洲 12kg、英国 10kg;百易按实重+超轻费,不套。其他家待货代确认。
+MIN_BOX_DEFAULT = {
+    "欧克": {"*": 12.0, "GB": 10.0},
+}
+MIN_BOX_ENV = "ESTIMATE_MIN_BOX_JSON"
+
+
+def min_box_rules() -> dict:
+    """默认配置 + `ESTIMATE_MIN_BOX_JSON` 覆盖(如 {"欧克":{"GB":10},"百易":{"*":5}})。"""
+    rules = {k: dict(v) for k, v in MIN_BOX_DEFAULT.items()}
+    raw = os.environ.get(MIN_BOX_ENV, "").strip()
+    if not raw:
+        return rules
+    try:
+        extra = json.loads(raw)
+    except (ValueError, TypeError):
+        return rules  # 配置坏不猜,按默认
+    for name, cfg in (extra or {}).items():
+        if isinstance(cfg, dict):
+            rules.setdefault(name, {}).update({
+                str(k).upper(): float(v) for k, v in cfg.items()})
+    return rules
+
+
+def min_box_kg(provider: str, channel: str, country: str = "") -> float:
+    """该货代在该国家的最低计费重。国家优先用明确国家码,其次渠道名里的英国/UK。"""
+    ctry = (country or "").upper()
+    if not ctry and ("英国" in (channel or "") or "UK" in (channel or "").upper()):
+        ctry = "GB"
+    for name, cfg in min_box_rules().items():
+        if name in (provider or ""):
+            val = cfg.get(ctry) if ctry else None
+            if val is None:
+                val = cfg.get("*", 0.0)
+            return float(val or 0.0)
     return 0.0
 
 
@@ -207,7 +241,8 @@ class Command(BaseCommand):
 
         channel_name = detail.get("logistics_channel_name") or ""
         provider = detail.get("logistics_provider_name") or ""
-        weight = chargeable_kg(boxes, min_box_kg(provider, channel_name))
+        country = country_from_seller(seller_name_from_detail(detail))
+        weight = chargeable_kg(boxes, min_box_kg(provider, channel_name, country))
 
         if rate_override is not None:
             rate = rate_override
@@ -215,7 +250,6 @@ class Command(BaseCommand):
             channel = Channel.objects.filter(channel_name=channel_name).only("raw_json", "receive_country_codes").first()
             if not channel:
                 raise CommandError(f"{sn} 找不到渠道: {channel_name}")
-            country = country_from_seller(seller_name_from_detail(detail))
             rate = pick_rate((channel.raw_json or {}).get("freight"), country, weight)
             if rate is None:
                 raise CommandError(f"{sn} 渠道没有 {country} 分档价: {channel_name}")

@@ -33,4 +33,19 @@ def state_path(site: str) -> Path:
 
 
 def site_for_provider(provider_name: str) -> str | None:
-    return PROVIDER_TO_SITE.get(provider_name or "")
+    """领星货代名 → 平台站点。显式映射优先,其次按站点名包含兜底
+    (欧克国际/运达通卡航/百易卡航这类多了后缀的写法不用逐个登记)。"""
+    n = (provider_name or "").strip()
+    if not n:
+        return None
+    if n in PROVIDER_TO_SITE:
+        return PROVIDER_TO_SITE[n]
+    for site in FORWARDERS:
+        if site in n:
+            return site
+    return None
+
+
+def unknown_site_hint(provider_name: str) -> str:
+    return (f"货代「{provider_name or '-'}」没有接入平台(已接入: "
+            f"{'/'.join(FORWARDERS)});新货代先在 sites.py 登记,表单先 template_scan")

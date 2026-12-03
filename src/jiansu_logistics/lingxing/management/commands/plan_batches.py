@@ -11,8 +11,13 @@ from jiansu_logistics.lingxing import sta_ops
 class Command(BaseCommand):
     help = "第①步前置:按 国家+渠道 出分批提案,写 data/sta_batches/*.json。不建任何东西"
 
-    def handle(self, *args, **opts):
+    def add_arguments(self, parser):
+        parser.add_argument("--plan", default="", help="只看一个批次 RP…(只出提案,仍不建)")
+
+    def handle(self, *args, plan: str, **opts):
         items = sta_ops.clean_items()
+        if plan:
+            items = [it for it in items if it.plan.seq == plan]
         if not items:
             self.stdout.write("没有待建 STA 的干净计划行(先跑 sync_master 刷新计划,或确实没有)")
             return

@@ -8,7 +8,12 @@
 - 建 STA 是异步任务:taskId → task-plan/operate 轮询,taskStatus success 拿 inboundPlanId
 - SKU 不支持 SELLER 预处理时,领星报错里带合法选项,逐 SKU 覆写重试一次
 """
+import hashlib
+import json
 import time
+from pathlib import Path
+
+from django.conf import settings
 
 from . import client
 from .models import PlanItem
@@ -16,6 +21,10 @@ from .models import PlanItem
 CREATE_PATH = "/amzStaServer/openapi/inbound-plan/createInboundPlan"
 WAIT_PATH = "/amzStaServer/openapi/task-plan/operate"
 ADDRESS_PATH = "/erp/sc/routing/fba/shipment/shipFromAddressList"
+
+PENDING_DIR = Path(settings.BASE_DIR) / "data" / "sta_pending"
+# 这些错误代表「建单请求可能已到达领星」,标记不能删,重跑必须先回查
+_UNCERTAIN = ("不自动重试", "请求可能已到达", "限流", "轮询超时", "状态未知")
 
 ADDR_MAP = {
     "addressLine1": "street_detail1", "addressLine2": "street_detail2",
@@ -157,9 +166,36 @@ def wait_sta_task(task_id: str, interval: float = 5.0, timeout: float = 300):
     return None, f"异步任务轮询超时({timeout:.0f}s), taskId={task_id}"
 
 
-def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | None = None):
-    """建 STA。payload = batch_to_payload() 的结果;返回 (inboundPlanId, 错误串)。"""
+def _pending_file(sid: int, plan_name: str) -> Path:
+    key = hashlib.sha256(f"{sid}:{plan_name}".encode("utf-8")).hexdigest()[:16]
+    return PENDING_DIR / f"{key}.json"
+
+
+def clear_pending(sid: int, plan_name: str) -> None:
+    """建单成功且 inboundPlanId 已回写本地后调用。"""
+    if plan_name:
+        _pending_file(int(sid), plan_name).unlink(missing_ok=True)
+
+
+def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | None = None,
+               adopt_existing: bool = True):
+    """建 STA。payload = batch_to_payload() 的结果;返回 (inboundPlanId, 错误串)。
+
+    防重复建单(崩溃窗口):建单前先按 planName 回查,已存在就复用;
+    提交前落 pending 标记,进程在回写 inboundPlanId 前死掉时,重跑会被拦住
+    (确认领星没建出来后删 data/sta_pending/ 对应文件再重试)。调用方回写本地后
+    必须调 clear_pending()。"""
     sid = int(payload["sid"])
+    plan_name = payload.get("plan_name") or ""
+    if plan_name:
+        existing = find_task_by_plan_name(sid, plan_name) if adopt_existing else None
+        if existing:
+            print(f"领星已有同名 STA {existing}(planName={plan_name}),复用不重建")
+            return existing, None
+        pending = _pending_file(sid, plan_name)
+        if pending.exists():
+            return None, (f"上次建 STA 中断(标记 {pending.name}),领星这次也没回查到,"
+                          "先去 STA 页核对有没有建出来;确认没有后删标记再重试")
     if address is None:
         address, err = ship_from_address(sid)
         if err:
@@ -179,9 +215,14 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
              for it in items]
     body = dict(sandbox_body or {}, **addr, sid=sid, positionType="1",
                 inboundPlanItems=items)
-    if payload.get("plan_name"):
-        body["planName"] = payload["plan_name"]
+    if plan_name:
+        body["planName"] = plan_name
 
+    if plan_name:
+        PENDING_DIR.mkdir(parents=True, exist_ok=True)
+        pending = _pending_file(sid, plan_name)
+        pending.write_text(json.dumps({"sid": sid, "plan_name": plan_name}),
+                           encoding="utf-8")
     data, err = client.call(CREATE_PATH, body)
     if err and "prepOwner应选择下述选项之一" in err:
         import re
@@ -193,13 +234,15 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
                         it["prepOwner"] = opts[0]
         data, err = client.call(CREATE_PATH, body)
     if err:
+        if not any(x in err for x in _UNCERTAIN):
+            clear_pending(sid, plan_name)
         return None, err
     sync_id = (data or {}).get("inboundPlanId")
     task_id = (data or {}).get("taskId") or (data or {}).get("operationId") or ""
     pid, err = wait_sta_task(task_id) if task_id else (sync_id, None)
     if err is None and not (pid or sync_id):
         # 异步 success 响应里 inboundPlanId 常为 null —— 按 planName 回查一次
-        pid = find_task_by_plan_name(sid, body.get("planName", ""))
+        pid = find_task_by_plan_name(sid, plan_name)
         if not pid:
             return None, ("STA 异步任务成功但拿不到 inboundPlanId(请去领星核对,别重复建单)")
     return pid or sync_id, err

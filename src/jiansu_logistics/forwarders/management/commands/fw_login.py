@@ -29,8 +29,10 @@ class Command(BaseCommand):
         if not (YDT_HOME / "influencers" / "ydt_portal.py").exists():
             raise CommandError(f"{YDT_HOME} 下没有 influencers/ydt_portal.py,检查 YDT_HOME")
         self.stdout.write(f"调用 {YDT_HOME} 的登录(会开浏览器,无头失败转可见窗口)…")
+        # 站点 URL 由本项目传入:meayll 的站点表不用跟着加,避免两处维护
         code = subprocess.call([_login_python(), "-m", "influencers.ydt_portal",
-                                "login", "--site", site], cwd=str(YDT_HOME))
+                                "login", "--site", site, "--url", FORWARDERS[site]],
+                               cwd=str(YDT_HOME))
         if code != 0:
             raise CommandError(f"登录失败(exit {code});重跑或到浏览器里手工登录后复制会话")
         self.stdout.write(self.style.SUCCESS(f"{site} 登录完成,会话已存档"))
