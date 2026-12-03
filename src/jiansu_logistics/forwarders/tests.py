@@ -179,6 +179,34 @@ class FileGateTest(SimpleTestCase):
             up.assert_called_once()
 
 
+class FeishuDedupTest(SimpleTestCase):
+    def test_rerun_skips_resent_files(self) -> None:
+        import json as _json
+        from django.core.management import call_command
+        from jiansu_logistics.forwarders.management.commands import feishu_send_labels as cmd
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "fw_labels"
+            d = root / "欧克" / "RP1"
+            d.mkdir(parents=True)
+            pdf = d / "a.pdf"
+            pdf.write_bytes(b"%PDF-1.4 test")
+            (d / "manifest.json").write_text(_json.dumps([
+                {"fba": "FBA15TEST001", "file": str(pdf), "country": "DE",
+                 "box_count": 2, "goods": "耳塞"}]), encoding="utf-8")
+            with patch.object(cmd, "LABEL_ROOT", root), \
+                    patch.object(cmd, "SENT_DIR", Path(tmp) / "sent"), \
+                    patch("jiansu_logistics.forwarders.feishu.text") as text, \
+                    patch("jiansu_logistics.forwarders.feishu.file_message") as fm:
+                args = dict(plan="RP1", to="u1", to_type="chat_id")
+                call_command("feishu_send_labels", **args, stdout=io.StringIO())
+                self.assertEqual((text.call_count, fm.call_count), (1, 1))
+                out = io.StringIO()
+                call_command("feishu_send_labels", **args, stdout=out)
+            self.assertEqual((text.call_count, fm.call_count), (1, 1))
+            self.assertIn("已发过", out.getvalue())
+
+
 class FormBuildMarkerTest(TestCase):
     def test_generated_form_is_unverified(self) -> None:
         from django.core.management import call_command

@@ -60,7 +60,8 @@ LAYOUTS = {
                  "company": "B5", "addr1": "B6", "addr2": "B7", "addr3": "B8",
                  "city": "B9", "state": "B10", "zip": "B11", "country": "B12",
                  "phone": "B13", "email": "B14", "box_count": "B16",
-                 "customs": "F6", "vat": "F9", "eori": "F10", "remark": "F13"},
+                 "customs": "F6", "vat": "F9", "eori": "F10", "remark": "F13",
+                 "currency": "F14"},
         "detail_start": 18,
         "cols": {"box": "A", "bw": "B", "bl": "C", "bd": "D", "bh": "E",
                  "en": "F", "cn": "G", "price": "H", "qty": "I",
@@ -86,6 +87,13 @@ LAYOUTS = {
                  "amount": "N", "unit_kg": "P"},
         "defaults": {"customs": "买单报关", "tax": "包税", "channel": None},
     },
+}
+
+# 申报币种:英国英镑,其余欧元。各家模板写法不同(中文/代码)
+CURRENCY_BY_LAYOUT = {
+    "欧克": {"GB": "英镑", "*": "欧元"},
+    "第一卡航": {"GB": "英镑", "*": "欧元"},
+    "百易": {"GB": "GBP", "*": "EUR"},
 }
 
 PER_BOX_COLS = ("box", "qty", "qty_total", "bw", "bl", "bd", "bh",
@@ -311,10 +319,13 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     tx = tax_of(channel_used)
     tax_label = ("自税递延" if tx == "自税/递延"
                  else (tx or defaults.get("tax") or ""))
+    ctry = (country or address.get("countryCode") or "").upper()
+    currency = (CURRENCY_BY_LAYOUT.get(provider) or {}).get(
+        "GB" if ctry == "GB" else "*", "")
     vals = {
         "order": fba, "customs": defaults.get("customs") or "",
         "channel": channel_used,
-        "tax": tax_label, "remark": "",
+        "tax": tax_label, "currency": currency, "remark": "",
         "warehouse": warehouse_code or "",
         "name": address.get("name") or address.get("shipperName") or "",
         "company": address.get("companyName") or "",

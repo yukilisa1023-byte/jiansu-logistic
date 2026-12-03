@@ -95,6 +95,8 @@ uv run python manage.py feishu_send_labels --plan RP… --to aunt@company.com --
 
 飞书自建应用需开机器人、权限 `im:message` / `im:resource` / `im:chat:readonly`，拉进打包群，`.env` 填 `FEISHU_APP_ID/SECRET/CHAT_ID`。
 
+发送去重:按「接收目标 + 内容 sha256」记台账 `data/feishu_sent/<批次>.json`;中途失败重跑只补失败/新增文件,已发过的 PDF 和文本不重复刷屏(文件内容变了会当新文件再发)。
+
 ⚠️ 打包群只发两类 PDF:**FBA 箱唛**(`…BoxLabels.pdf`)+ **货代系统货唛**(`<运单号>.pdf`)。物流发票、货代下单表单是给平台的,别发群。
 
 状态推进:
@@ -445,7 +447,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 
-**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延必须 `--vat/--eori`(或同 FBA 真发票默认);报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
+**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延必须 `--vat/--eori`(或同 FBA 真发票默认);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

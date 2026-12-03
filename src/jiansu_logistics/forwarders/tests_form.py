@@ -144,6 +144,21 @@ class FormSkuSafetyTest(FormBuildTest):
                                         out=Path(tmp) / "o.xlsx", images=False)
         self.assertIn("多条报关行", str(ctx.exception))
 
+    def test_currency_by_country(self) -> None:
+        self._customs()   # 欧克 / DE
+        Customs.objects.create(sku="CP-CHF-EAR-SL4P", provider="欧克", country="GB",
+                               name_cn="耳塞", hs_code="4016100090", price="1.5",
+                               src="template", src_file="t.xls")
+        with tempfile.TemporaryDirectory() as tmp:
+            de = form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(),
+                                         {"countryCode": "DE"}, country="DE",
+                                         out=Path(tmp) / "de.xlsx", images=False)
+            gb = form_builder.build_form("欧克", "FBA15MZNTW5N", self._boxes(),
+                                         {"countryCode": "GB"}, country="GB",
+                                         out=Path(tmp) / "gb.xlsx", images=False)
+            self.assertEqual(openpyxl.load_workbook(de)["模板"]["F14"].value, "欧元")
+            self.assertEqual(openpyxl.load_workbook(gb)["模板"]["F14"].value, "英镑")
+
     def test_missing_customs_field_does_not_inherit_template_sample(self) -> None:
         Customs.objects.create(sku="CP-CHF-EAR-SL4P", provider="欧克", country="DE",
                                hs_code="4016100090", price="1.5",

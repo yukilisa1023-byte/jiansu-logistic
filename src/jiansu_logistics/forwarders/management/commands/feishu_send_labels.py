@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,13 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import feishu
+
+LABEL_ROOT = Path(settings.BASE_DIR) / "data" / "fw_labels"
+SENT_DIR = Path(settings.BASE_DIR) / "data" / "feishu_sent"
+
+
+def file_sha(p: Path) -> str:
+    return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 
 
 class Command(BaseCommand):
@@ -21,8 +29,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, plan: str, chat_id: str, to: str, to_type: str,
                dry_run: bool, **opts):
-        root = Path(settings.BASE_DIR) / "data" / "fw_labels"
-        manifests = list(root.glob(f"*/{plan}/manifest.json"))
+        manifests = list(LABEL_ROOT.glob(f"*/{plan}/manifest.json"))
         if not manifests:
             raise CommandError(f"没有 {plan} 的货唛清单,先跑 pipeline_labels --plan {plan}")
         items = []
@@ -59,20 +66,66 @@ class Command(BaseCommand):
             return
         if not target:
             raise CommandError("缺接收人: 给 --to/--chat-id,或配 FEISHU_RECEIVE_ID")
-        try:
-            feishu.text(target, body, target_type)
-        except RuntimeError as e:
-            raise CommandError(f"文本发送失败,整批未发: {e}")
-        sent, failed = 0, []
-        for x in items:
+
+        # 去重台账:按「目标 + 内容 sha256」记,重跑只补没发成功的,不重复刷屏
+        target_key = f"{target_type}:{target}"
+        done = self._done_hashes(plan, target_key)
+        text_hash = "text:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
+        if text_hash not in done:
             try:
-                feishu.file_message(target, Path(x["file"]), target_type)
-                sent += 1
+                feishu.text(target, body, target_type)
+            except RuntimeError as e:
+                raise CommandError(f"文本发送失败,整批未发: {e}")
+            self._mark(plan, target_key, text_hash)
+
+        sent, skipped, failed = 0, 0, []
+        for x in items:
+            p = Path(x["file"])
+            digest = file_sha(p)
+            if digest in done:
+                skipped += 1
+                continue
+            try:
+                feishu.file_message(target, p, target_type)
             except RuntimeError as e:  # 单个失败不中断,最后汇总
-                failed.append(f"{Path(x['file']).name}: {e}")
+                failed.append(f"{p.name}: {e}")
+                continue
+            self._mark(plan, target_key, digest)
+            sent += 1
         if failed:
             raise CommandError(
-                f"已发 {sent}/{len(items)} 个 PDF,失败 {len(failed)} 个:\n  "
-                + "\n  ".join(failed[:10]))
+                f"已发 {sent} 个,跳过已发 {skipped} 个,失败 {len(failed)} 个"
+                "(重跑只会补失败/新增文件):\n  " + "\n  ".join(failed[:10]))
+        if sent == 0 and skipped:
+            self.stdout.write(self.style.WARNING(
+                f"全部 {skipped} 个文件此前已发过,跳过 → {target_type}:{target}"))
+            return
         self.stdout.write(self.style.SUCCESS(
-            f"已发飞书: {len(items)} 票货唛 + FBA 清单 → {target_type}:{target}"))
+            f"已发飞书: {sent} 个 PDF(跳过已发 {skipped})→ {target_type}:{target}"))
+
+    def _ledger_path(self, plan: str) -> Path:
+        return SENT_DIR / f"{plan}.json"
+
+    def _done_hashes(self, plan: str, target_key: str) -> set[str]:
+        p = self._ledger_path(plan)
+        try:
+            blob = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+        return set((blob.get("targets") or {}).get(target_key) or [])
+
+    def _mark(self, plan: str, target_key: str, digest: str) -> None:
+        """每成功一个立刻原子落账:进程中断后重跑不会重发。"""
+        p = self._ledger_path(plan)
+        try:
+            blob = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            blob = {}
+        targets = blob.setdefault("targets", {})
+        targets.setdefault(target_key, [])
+        if digest not in targets[target_key]:
+            targets[target_key].append(digest)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(p)
