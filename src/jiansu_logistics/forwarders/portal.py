@@ -247,11 +247,19 @@ def upload_form(site: str, path: str) -> dict:
 
 
 def cancel_shipment(site: str, row_id) -> tuple[bool, str]:
+    """提交取消请求。⚠️ 返回 True 只代表平台接受了请求,不等于已取消 ——
+    调用方必须 is_cancelled() 回查(有些平台/状态根本不支持接口取消)。"""
     try:
         env = get(site, "/rest/tms/wos/shipment/cancel?id=%s" % row_id, None)
     except RuntimeError as e:  # get() 对 success!=1 已抛错:平台拒绝/接口报错
         return False, f"平台拒绝取消: {e}"
     return True, (env or {}).get("info", "") if isinstance(env, dict) else ""
+
+
+def is_cancelled(site: str, sn: str) -> bool:
+    """按运单号查「已取消」页签,精确命中才算真取消。"""
+    rows, _ = shipments(site, tab="cancelled", size=50, keyword=sn)
+    return any(r["运单号"] == sn for r in rows)
 
 
 SCAN_ROWS, SCAN_COLS = 100, 50

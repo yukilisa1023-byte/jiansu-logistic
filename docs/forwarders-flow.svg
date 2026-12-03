@@ -611,8 +611,8 @@ rect.c-bg-rect { fill: var(--bg); }
         <text x="113" y="520" class="t-messagebus" font-size="7" text-anchor="middle">layout JSON 人工核对</text>
         </g>
 
-        <g id="node-cancel" data-node-id="cancel" data-node-label="fw_cancel" tabindex="0" role="button" aria-label="聚焦fw_cancel，--confirm 运单号, 异常与闸门 › 登录下单" aria-pressed="false" data-node-kind="security" data-node-sublabel="--confirm 运单号" data-node-tag="已收货平台拒取消" data-node-context="异常与闸门 › 登录下单">
-          <title>fw_cancel · --confirm 运单号 · 异常与闸门 › 登录下单 · 已收货平台拒取消</title>
+        <g id="node-cancel" data-node-id="cancel" data-node-label="fw_cancel" tabindex="0" role="button" aria-label="聚焦fw_cancel，--confirm 运单号, 异常与闸门 › 登录下单" aria-pressed="false" data-node-kind="security" data-node-sublabel="--confirm 运单号" data-node-tag="回查已取消才算成功" data-node-context="异常与闸门 › 登录下单">
+          <title>fw_cancel · --confirm 运单号 · 异常与闸门 › 登录下单 · 回查已取消才算成功</title>
           <rect x="497.4" y="464" width="120" height="68" rx="6" class="c-mask"/>
           <rect x="497.4" y="464" width="120" height="68" rx="6" class="c-security" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(503.4 470) scale(0.6875)">
@@ -621,7 +621,7 @@ rect.c-bg-rect { fill: var(--bg); }
           </g>
           <text data-node-label="" x="557.4" y="485" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">fw_cancel</text>
           <text x="557.4" y="502" class="t-muted" font-size="8" text-anchor="middle">--confirm 运单号</text>
-        <text x="557.4" y="520" class="t-security" font-size="7" text-anchor="middle">已收货平台拒取消</text>
+        <text x="557.4" y="520" class="t-security" font-size="7" text-anchor="middle">回查已取消才算成功</text>
         </g>
 
         <!-- Edge labels -->

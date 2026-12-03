@@ -156,7 +156,7 @@
       "type": "security",
       "label": "fw_cancel",
       "sublabel": "--confirm 运单号",
-      "tag": "已收货平台拒取消",
+      "tag": "回查已取消才算成功",
       "width": 120
     },
     {

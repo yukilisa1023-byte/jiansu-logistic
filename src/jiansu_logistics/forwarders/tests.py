@@ -170,6 +170,43 @@ class FileGateTest(SimpleTestCase):
             up.assert_called_once()
 
 
+class CancelGateTest(SimpleTestCase):
+    HIT = {"运单号": "YDT1", "FBA货件号列表": ["FBA15TEST001"],
+           "最新轨迹": "已下单", "_id": 9}
+
+    def _run(self, hit, cancelled, cancel_ok=True):
+        from django.core.management import call_command
+        out = io.StringIO()
+        with patch.object(portal, "find_by_sn", return_value=hit), \
+                patch.object(portal, "cancel_shipment",
+                             return_value=(cancel_ok, "" if cancel_ok else "平台拒绝")), \
+                patch.object(portal, "is_cancelled", return_value=cancelled), \
+                patch("jiansu_logistics.forwarders.management.commands.fw_cancel.time.sleep"):
+            call_command("fw_cancel", sn="YDT1", confirm="YDT1", stdout=out)
+        return out.getvalue()
+
+    def test_blocked_state_refused(self) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        hit = dict(self.HIT, 最新轨迹="已收货")
+        with patch.object(portal, "find_by_sn", return_value=hit), \
+                patch.object(portal, "cancel_shipment") as cancel, \
+                patch("jiansu_logistics.forwarders.management.commands.fw_cancel.time.sleep"):
+            with self.assertRaises(CommandError):
+                call_command("fw_cancel", sn="YDT1", confirm="YDT1",
+                             stdout=io.StringIO())
+        cancel.assert_not_called()
+
+    def test_accept_but_not_cancelled_errors(self) -> None:
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError) as ctx:
+            self._run(self.HIT, cancelled=False)
+        self.assertIn("没进「已取消」页签", str(ctx.exception))
+
+    def test_verified_cancelled_success(self) -> None:
+        self.assertIn("已取消 YDT1", self._run(self.HIT, cancelled=True))
+
+
 class UploadFormTest(SimpleTestCase):
     def test_upload_posts_json_data_uri(self) -> None:
         import base64
