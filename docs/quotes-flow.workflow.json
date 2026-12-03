@@ -61,7 +61,7 @@
       "type": "database",
       "label": "货代 Excel",
       "sublabel": "经济性排名 / 时效分层 / 原始表",
-      "tag": "xls 先存档",
+      "tag": "上传/Bot 文件回写此目录",
       "width": 160
     },
     {
@@ -184,6 +184,14 @@
       "from": "preview",
       "to": "out",
       "label": "渠道建议"
+    },
+    {
+      "id": "web-xlsx",
+      "from": "web_bot",
+      "to": "xlsx",
+      "label": "同步源表(QUOTE_SOURCE_DIR)",
+      "variant": "dashed",
+      "role": "branch"
     }
   ],
   "cards": [
@@ -193,7 +201,8 @@
       "items": [
         "业务只做欧洲:非欧国家入库与比价一律剔除",
         "同物流商+渠道(+国家)去重,只留最新两版(按来源采集时间)",
-        "Quote 一档一条:20/50/100KG;channel 与 channel_original 都保留"
+        "Quote 一档一条:20/50/100KG;channel 与 channel_original 都保留",
+        "上传/Bot Excel 回写 QUOTE_SOURCE_DIR 源表:同内容跳过,同名不同内容加时间戳"
       ]
     },
     {

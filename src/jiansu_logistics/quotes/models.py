@@ -16,6 +16,8 @@ class QuoteSource(models.Model):
     ref = models.CharField("出处", max_length=512, blank=True, default="", help_text="文件路径或消息 id")
     sha256 = models.CharField("文件指纹", max_length=64, blank=True, default="", help_text="防重复导入")
     note = models.TextField("备注", blank=True, default="")
+    synced_path = models.CharField("同步到源表", max_length=512, blank=True, default="",
+                                   help_text="上传/ bot 文件回写到货代源表目录的路径")
     captured_at = models.DateTimeField("采集时间", auto_now_add=True)
 
     class Meta:

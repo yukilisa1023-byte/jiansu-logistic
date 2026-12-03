@@ -333,6 +333,7 @@ uv run python manage.py quotes_channel_match                    # 报价渠道�
 ```
 
 - 页面 `http://127.0.0.1:8010/quotes/` 上传:同事转发货代文件后在这里上传;xlsx 经济性表自动解析,xls 先存档
+- **上传/Bot 文件同步源表**:配置 `.env` 的 `QUOTE_SOURCE_DIR`(当前指向货代源表目录),网页/Bot 收到的 Excel 会复制进去;同内容不重复写,同名不同内容加时间戳不覆盖历史;同步失败只告警,不影响入库。路径记在 `QuoteSource.synced_path`
 - 页面 `http://127.0.0.1:8010/quotes/compare/` 按国家+计费重+方式+产品关键词比价,从低到高
 - `quotes_import` 同路径重导会整体替换该文件旧行;原始整行进 `Quote.raw_json`
 - `Quote.channel` = 领星命名,`Quote.channel_original` = 货代原渠道名;两个都保留,原表有啥存啥,不改写

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_POST
 from .analysis import _ranks, candidates, cluster, cross_clusters, tier_rows
 from .importers import import_workbook
 from .models import Quote, QuoteSource
+from .source_sync import sync_to_source
 
 INBOX = Path(settings.BASE_DIR) / "data" / "quote_inbox"
 
@@ -36,19 +37,26 @@ def index(request):
                     out.write(chunk)
             import hashlib as _h
             sha = _h.sha256(path.read_bytes()).hexdigest()
+            synced, sync_err = sync_to_source(path, f.name)
             try:
                 rep = import_workbook(path, country, ref=f"upload:{sha}")
+                QuoteSource.objects.filter(ref=f"upload:{sha}").update(
+                    synced_path=str(synced) if synced else "")
                 message = (f"{f.name}: 解析={rep['parser']} 渠道={rep['channels']} "
                            f"报价行={rep['written']}(源行 {rep['rows']}, 跳过 {rep['skipped']})")
             except Exception as e:  # 解析不了就存档,留 sha + 文件副本,可补解析
                 QuoteSource.objects.update_or_create(
                     ref=f"archive:{sha}",
                     defaults={"kind": "excel", "sha256": sha,
+                              "synced_path": str(synced) if synced else "",
                               "note": f"{f.name} -> {path}"})
                 if path.suffix.lower() == ".xls":
                     message = f"{f.name}: 已存档(xls 暂不自动解析,sha {sha[:10]})"
                 else:
                     error = f"{f.name}: {e}"
+            sync_note = (f"源表未同步: {sync_err}" if sync_err
+                         else (f"已同步源表 {synced.name}" if synced else ""))
+            message = ";".join(x for x in (message, sync_note) if x)
     return render(request, "quotes/index.html", {
         "error": error,
         "message": message,
@@ -169,20 +177,28 @@ def bot(request):
     safe_mid = "".join(c for c in mid if c.isalnum() or c in "-_")[:40]
     path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S}_{safe_mid or 'bot'}_{file_name}"
     path.write_bytes(raw)
+    synced, sync_err = sync_to_source(path, file_name)
     try:
         sha = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
         rep = import_workbook(path, country, kind="bot",
                               ref=ref or f"bot:{mid}",
                               note=note or file_name)
+        QuoteSource.objects.filter(ref=ref or f"bot:{mid}").update(
+            synced_path=str(synced) if synced else "")
         return JsonResponse({"ok": True,
                              "message": f"解析={rep['parser']} 渠道={rep['channels']} "
-                                        f"报价行={rep['written']}",
-                             "quotes": rep["written"], "path": str(path)})
+                                        f"报价行={rep['written']}"
+                                        + (f";已同步源表 {synced.name}" if synced else "")
+                                        + (f";源表未同步: {sync_err}" if sync_err else ""),
+                             "quotes": rep["written"], "path": str(path),
+                             "synced_path": str(synced) if synced else "",
+                             "sync_error": sync_err or ""})
     except Exception as e:
         sha = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
         QuoteSource.objects.update_or_create(
             ref=ref or f"bot:{mid}",
-            defaults={"kind": "bot", "sha256": sha, "note": note or file_name})
+            defaults={"kind": "bot", "sha256": sha, "note": note or file_name,
+                      "synced_path": str(synced) if synced else ""})
         if ext == ".xls":
             return JsonResponse({"ok": True, "message": "xls 已存档", "quotes": 0,
                                  "path": str(path)})

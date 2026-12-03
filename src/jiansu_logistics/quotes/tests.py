@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from jiansu_logistics.carriers.models import Carrier
@@ -17,6 +17,25 @@ from jiansu_logistics.carriers.models import Carrier
 from . import analysis, importers, invoice_analysis, raw_importer
 from . import views as quote_views
 from .models import Quote, QuoteSource
+from .source_sync import sync_to_source
+
+
+class SourceSyncTest(SimpleTestCase):
+    def test_copies_and_never_overwrites_different_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "源表"; root.mkdir()
+            src = Path(tmp) / "a.xlsx"; src.write_bytes(b"v1")
+            with patch.dict(os.environ, {"QUOTE_SOURCE_DIR": str(root)}):
+                p1, err = sync_to_source(src, "德国报价.xlsx")
+                self.assertIsNone(err)
+                self.assertEqual(p1, root / "德国报价.xlsx")
+                p2, _ = sync_to_source(src, "德国报价.xlsx")
+                self.assertEqual(p2, p1)          # 同内容不重复写
+                src.write_bytes(b"v2")
+                p3, _ = sync_to_source(src, "德国报价.xlsx")
+                self.assertNotEqual(p3, p1)      # 同名不同内容加时间戳
+                self.assertTrue(p3.exists())
+                self.assertEqual(p1.read_bytes(), b"v1")
 
 
 class TierTests(TestCase):
@@ -102,10 +121,19 @@ class QuoteImportTest(TestCase):
         upload = SimpleUploadedFile(
             "德国测试.xlsx", path.read_bytes(),
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-        resp = self.client.post(reverse("quotes:index"), {"file": upload})
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "源表"; source.mkdir()
+            with patch.dict(os.environ, {"QUOTE_SOURCE_DIR": str(source)}), \
+                    patch.object(quote_views, "INBOX", Path(tmp) / "inbox"):
+                resp = self.client.post(reverse("quotes:index"), {"file": upload})
+            synced = QuoteSource.objects.exclude(synced_path="").first()
+            self.assertIsNotNone(synced)
+            self.assertTrue(Path(synced.synced_path).exists())
+            self.assertEqual(Path(synced.synced_path).parent, source)
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(Quote.objects.count(), 9)
         self.assertContains(resp, "报价行=9")
+        self.assertContains(resp, "已同步源表")
 
     def test_prefers_original_channel_name(self) -> None:
         import openpyxl
@@ -305,11 +333,14 @@ class BotApiTests(TestCase):
     @patch.dict(os.environ, {"WECHAT_BOT_TOKEN": "t0k"})
     def test_xlsx_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(quote_views, "INBOX", Path(tmp)):
+            source = Path(tmp) / "源表"; source.mkdir()
+            with patch.dict(os.environ, {"QUOTE_SOURCE_DIR": str(source)}), \
+                    patch.object(quote_views, "INBOX", Path(tmp) / "inbox"):
                 resp = self.client.post(reverse("quotes:bot"), data=json.dumps({
                     "sender": "同事", "message_id": "m2",
                     "file_name": "德国测试.xlsx", "file_b64": self._file_b64(),
                 }), content_type="application/json", HTTP_X_BOT_TOKEN="t0k")
+            self.assertTrue(Path(resp.json()["synced_path"]).exists())
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["quotes"], 1)
         self.assertEqual(Quote.objects.count(), 1)

@@ -5,9 +5,9 @@ from .models import Quote, QuoteSource
 
 @admin.register(QuoteSource)
 class QuoteSourceAdmin(admin.ModelAdmin):
-    list_display = ("kind", "ref", "sha256", "captured_at")
+    list_display = ("kind", "ref", "sha256", "synced_path", "captured_at")
     list_filter = ("kind",)
-    search_fields = ("ref", "note", "sha256")
+    search_fields = ("ref", "note", "sha256", "synced_path")
 
 
 @admin.register(Quote)
