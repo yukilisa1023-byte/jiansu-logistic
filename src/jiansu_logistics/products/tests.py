@@ -186,6 +186,27 @@ class MultiLineCustomsTest(TestCase):
         c = Customs.objects.get(src_file__contains="无国家.xlsx")
         self.assertEqual(c.country, "FR")   # 计划国家优先,文件名没有国家也无所谓
 
+    def test_plan_country_correction_does_not_duplicate(self) -> None:
+        import openpyxl
+        upsert_plan({"ispg_id": 78, "seq": "RP-CN2", "list": [
+            {"isp_id": 2, "sku": "KNEE-1", "msku": "M2", "nation": "法国"}]})
+        PlanItem.objects.update(raw_json={"mws_relate": [
+            {"shipment_mws_sn": "FBA15ABC9999"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "欧克"
+            d.mkdir()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["中文品名", "HS编码", "申报单价", "客户订单号"])
+            ws.append(["护膝", "6307909000", 2.5, "FBA15ABC9999"])
+            wb.save(d / "无国家2.xlsx")
+            sync.scan_customs(Path(tmp))
+            PlanItem.objects.update(nation="德国")
+            sync.scan_customs(Path(tmp))
+        rows = Customs.objects.filter(src_file__contains="无国家2.xlsx")
+        self.assertEqual(rows.count(), 1)
+        self.assertEqual(rows.first().country, "DE")
+
     def test_verdict_one_line_does_not_touch_other(self) -> None:
         from django.core.management import call_command
         self._scan()

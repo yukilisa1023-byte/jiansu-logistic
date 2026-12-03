@@ -186,6 +186,10 @@ def scan_customs(base_dir: Path) -> dict:
                     for s in skus:
                         if (str(f), s, "") in rejected:
                             continue
+                        # 计划国家纠正后,旧国家那条同源行要清掉,避免一国一版重复
+                        Customs.objects.filter(src_file=str(f), sku=s, provider=provider,
+                                               line_key="").exclude(
+                            country=row["country"]).delete()
                         Customs.objects.update_or_create(
                             src_file=str(f), sku=s, provider=provider,
                             country=row["country"],
@@ -200,9 +204,9 @@ def scan_customs(base_dir: Path) -> dict:
             if not fba:
                 items = scan_items(f, provider)
                 if items:
-                    # 无 FBA:先清旧的单行占位,再按产品行重建
-                    Customs.objects.filter(src_file=str(f), sku="", provider=provider,
-                                           country=row["country"], line_key="").delete()
+                    # 无 FBA:清旧占位/旧国家/已删行,再按产品行重建
+                    Customs.objects.filter(src_file=str(f), sku="",
+                                           provider=provider).delete()
                     base_key = unclaimed_key(str(f), row["country"])
                     Unclaimed.objects.filter(key__startswith=base_key).delete()
                     for idx, it in enumerate(items, 1):
@@ -228,6 +232,9 @@ def scan_customs(base_dir: Path) -> dict:
                     continue
             if (str(f), sku, "") in rejected:
                 continue
+            Customs.objects.filter(src_file=str(f), sku=sku, provider=provider,
+                                   line_key="").exclude(
+                country=row["country"]).delete()
             obj, _ = Customs.objects.update_or_create(
                 src_file=str(f), sku=sku, provider=provider, country=row["country"],
                 defaults={**{k: v for k, v in row.items()
