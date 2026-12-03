@@ -439,11 +439,13 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);上传网络异常返回「状态未知,先 fw_query 核实」;取消先拦已收货/转运等不可撤状态,接口接受后回查「已取消」页签才算成功——有些平台不支持接口取消,会明确要求去网页/联系货代,不假装成功;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
 
-`fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。
+`fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。查重排除「已取消」运单——取消后可以重下同一 FBA,标签也不会拿旧取消单。
 
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
+
+**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延必须 `--vat/--eori`(或同 FBA 真发票默认);报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

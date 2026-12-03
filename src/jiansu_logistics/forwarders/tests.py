@@ -60,6 +60,15 @@ class PortalParseTest(SimpleTestCase):
         self.assertIn("https://sheu56.nextsls.com", args)
         self.assertIn("欧克", args)
 
+    def test_find_by_fba_excludes_cancelled(self) -> None:
+        rows = [{"运单号": "A", "FBA货件号列表": ["FBA15TEST001"], "最新轨迹": "已取消"},
+                {"运单号": "B", "FBA货件号列表": ["FBA15TEST001"], "最新轨迹": "已下单"}]
+        with patch.object(portal, "shipments", return_value=(rows, 2)):
+            self.assertEqual([r["运单号"] for r in portal.find_by_fba("运达通", "FBA15TEST001")],
+                             ["B"])
+            self.assertEqual(len(portal.find_by_fba("运达通", "FBA15TEST001",
+                                                    include_cancelled=True)), 2)
+
     def test_provider_mapping(self) -> None:
         self.assertEqual(site_for_provider("百易卡航"), "百易")
         self.assertEqual(site_for_provider("运达通卡航"), "运达通")
@@ -168,6 +177,33 @@ class FileGateTest(SimpleTestCase):
             call_command("fw_import", file=str(p),
                          confirm="FBA000000001,FBA000000002", stdout=io.StringIO())
             up.assert_called_once()
+
+
+class FormBuildMarkerTest(TestCase):
+    def test_generated_form_is_unverified(self) -> None:
+        from django.core.management import call_command
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "f.xlsx"
+            out.write_bytes(b"x")
+            with patch("jiansu_logistics.forwarders.management.commands.form_build.packing_ops.sta_link_for_fba",
+                       return_value=({"sid": 1, "inbound_plan_id": "p"}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.track_ops.fetch_boxes",
+                          return_value=([{"box_id": "B1", "products": []}], None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.placement_ops.placement_options",
+                          return_value=({"options": [{"status": "ACCEPTED", "shipments": [
+                              {"shipment_id": "sh1", "wh": "BER8",
+                               "address": {"countryCode": "DE"}}]}]}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.sta_ops.fetch_detail",
+                          return_value=({"shipmentList": [
+                              {"shipmentId": "sh1",
+                               "shipmentConfirmationId": "FBA15TEST001"}]}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.form_builder.build_form",
+                          return_value=out), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.form_builder.invoice_defaults",
+                          return_value={}):
+                call_command("form_build", plan="RP1", fba="FBA15TEST001",
+                             provider="欧克", warehouse="BER8", stdout=io.StringIO())
+            self.assertTrue(Path(str(out) + ".UNVERIFIED").exists())
 
 
 class CancelGateTest(SimpleTestCase):

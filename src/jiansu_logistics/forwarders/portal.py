@@ -169,10 +169,14 @@ def all_shipments(site: str, keyword="", size=100) -> list[dict]:
     return out
 
 
-def find_by_fba(site: str, fba: str) -> list[dict]:
-    """按 FBA 号精确找运单(先模糊搜再精确过滤)。"""
+def find_by_fba(site: str, fba: str, include_cancelled: bool = False) -> list[dict]:
+    """按 FBA 号精确找运单(先模糊搜再精确过滤)。
+    默认排除已取消:取消后重下同一 FBA 时不能被旧单挡查重,也不能拿旧单去下标签。"""
     rows, _ = shipments(site, tab="all", size=100, keyword=fba)
-    return [r for r in rows if fba in r["FBA货件号列表"]]
+    rows = [r for r in rows if fba in r["FBA货件号列表"]]
+    if include_cancelled:
+        return rows
+    return [r for r in rows if "已取消" not in (r.get("最新轨迹") or "")]
 
 
 def find_by_sn(site: str, sn: str) -> dict | None:
@@ -319,7 +323,7 @@ def fbas_in_file(path: str) -> list[str]:
 
 def download_labels(site: str, ids: list[str], out_dir: Path,
                     label_type="system_parcel", data_type="one",
-                    tab="picked") -> tuple[Path | None, str | None]:
+                    tab="all") -> tuple[Path | None, str | None]:
     """下载系统标签(GET!POST 会 500)。ids = 列表行的 _id。"""
     q = {
         "data_type": data_type, "type": label_type, "form_id": "more-shipment-export",

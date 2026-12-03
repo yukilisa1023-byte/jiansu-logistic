@@ -25,8 +25,8 @@ class Command(BaseCommand):
         parser.add_argument("--template", default="", help="覆盖模板文件名(data/templates/ 下)")
         parser.add_argument("--out", default="", help="输出路径")
         parser.add_argument("--no-images", action="store_true", help="不嵌产品图")
-        parser.add_argument("--vat", default="", help="VAT号(递延/自税必填,如 FR90910819259)")
-        parser.add_argument("--eori", default="", help="EORI号(递延/自税必填,如 FRCN910819259)")
+        parser.add_argument("--vat", default="", help="VAT号(自税递延必填,按店铺,如 FR90910819259)")
+        parser.add_argument("--eori", default="", help="EORI号(自税递延必填,按店铺,如 FRCN910819259)")
 
     def handle(self, *args, plan: str, fba: str, provider: str, country: str,
                channel: str, warehouse: str, template: str, out: str,
@@ -100,8 +100,16 @@ class Command(BaseCommand):
         except ValueError as e:
             raise CommandError(str(e))
 
+        # 和 invoice_build 同一道闸:生成 ≠ 可下单,人工核对后 invoice_verify 清标记
+        from jiansu_logistics.products.management.commands.invoice_build import (
+            mark_unverified,
+        )
+        mark_unverified(Path(path), fba)
+
         self.stdout.write(self.style.SUCCESS(f"表单已生成: {path}"))
         self.stdout.write(f"  货代 {provider} / FBA {fba} / 仓码 {wh} / 国家 {ctry} / "
                           f"{len(boxes)} 箱")
-        self.stdout.write("人工核对货单和发票无误后再下单: "
+        self.stdout.write(self.style.WARNING(
+            f"未核验,不能下单。先核对: invoice_verify --file \"{path}\" --by <核对人>"))
+        self.stdout.write("核对后才下单: "
                           f"fw_import --site {provider} --file {path} --confirm {fba}")

@@ -209,22 +209,34 @@ def inherited_detail(ws, cols: dict, start: int) -> dict:
 
 
 def customs_row_for(sku: str, provider: str, country: str):
-    """SKU 报关行:同货代+国家优先;报关行按国家复用,同国其他货代也可用。"""
+    """SKU 报关行:精确 (SKU×规范货代×国家) 优先。
+    新货代还没自己的报关行时,允许借同国家且**唯一**的一条,并在生成时打警告;
+    同国多条/跨国一律不猜。"""
+    from jiansu_logistics.products.invoice_ops import resolve_customs
     from jiansu_logistics.products.models import Customs
+    row = resolve_customs(sku, provider, country)
+    if row:
+        return row, None
     base = Customs.objects.filter(sku=sku)
     if not base.exists():
         return None, f"{sku} 没有任何报关行"
-    exact = base.filter(provider=provider, country=country) if country else base.filter(provider=provider)
-    if exact.exists():
-        return exact.first(), None
     if country:
-        same_country = base.filter(country=country)
-        if same_country.exists():
-            return same_country.first(), None
+        same = list(base.filter(country=country))
+        if len(same) == 1:
+            r = same[0]
+            r._customs_note = (f"{sku} 没有 {provider}/{country} 精确报关行,"
+                               f"借用 {r.provider}/{r.country}")
+            return r, None
+        if len(same) > 1:
+            have = ", ".join(sorted({r.provider for r in same}))
+            return None, (f"{sku} 在 {country} 有多条报关行({have}),"
+                          f"必须补 {provider} 的精确行,不猜哪家")
         return None, (f"{sku} 在 {country} 没有报关行"
-                      f"(现有国家:{list(base.values_list('country', flat=True).distinct())})")
+                      f"(现有:{list(base.values_list('country', flat=True).distinct())})")
     if base.count() == 1:
-        return base.first(), None
+        r = base.first()
+        r._customs_note = f"{sku} 缺 --country,借用唯一报关行 {r.provider}/{r.country}"
+        return r, None
     return None, f"{sku} 有多国/多货代报关行,指定 --country"
 
 
@@ -284,15 +296,25 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                     missing.append(err)
                 else:
                     customs_by_sku[sku] = row
+                    note = getattr(row, "_customs_note", "")
+                    if note:
+                        print(f"注意: {note}")
     if missing:
         raise ValueError("报关行不全,停止生成:\n  " + "\n  ".join(sorted(set(missing))))
 
     # 头部
     from jiansu_logistics.products.models import Customs
+    defaults = lay.get("defaults") or {}
+    channel_used = (header_defaults.get("channel") or channel
+                    or defaults.get("channel") or "")
+    from jiansu_logistics.quotes.analysis import tax_of
+    tx = tax_of(channel_used)
+    tax_label = ("自税递延" if tx == "自税/递延"
+                 else (tx or defaults.get("tax") or ""))
     vals = {
-        "order": fba, "customs": (lay.get("defaults") or {}).get("customs") or "",
-        "channel": (header_defaults.get("channel") or channel
-                    or (lay.get("defaults") or {}).get("channel") or ""),
+        "order": fba, "customs": defaults.get("customs") or "",
+        "channel": channel_used,
+        "tax": tax_label, "remark": "",
         "warehouse": warehouse_code or "",
         "name": address.get("name") or address.get("shipperName") or "",
         "company": address.get("companyName") or "",
@@ -312,7 +334,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             ws[cell] = header_defaults[key] or None
             continue
         v = vals.get(key)
-        if key in ("vat", "eori", "phone"):  # 税号/电话绝不留模板样例值(12345678)
+        # 税号/电话/税制/备注绝不留模板样例值(旧票 VAT、包税样例、样例备注)
+        if key in ("vat", "eori", "phone", "tax", "remark"):
             if key == "phone" and str(v or "").strip() in ("0", "0.0"):
                 v = ""
             ws[cell] = v or None
@@ -323,8 +346,19 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
     if "box_count" in h:
         ws[h["box_count"]] = len(boxes)
 
-    # 明细:一箱每个 SKU 一行
-    base = inherited_detail(ws, cols, start)
+    # 自税递延必须有 VAT/EORI(按店铺绑定),没有来源就停,不生成空税号
+    if tax_label == "自税递延":
+        missing_tax = [k for k in ("vat", "eori")
+                       if k in h and not header_defaults.get(k)]
+        if missing_tax:
+            raise ValueError(
+                f"自税递延缺 {missing_tax}: 给 --vat/--eori,或用同 FBA 真发票作默认值;"
+                "不生成空税号")
+
+    # 明细:一箱每个 SKU 一行。
+    # 模板首行是上一票的样例产品,只继承「单位」这种非产品字段;
+    # 品名/HS/价格等一律来自报关行,缺就留空(交给人工核验),绝不拿样例顶。
+    base = {k: v for k, v in inherited_detail(ws, cols, start).items() if k == "unit"}
     totals = {}
     if lay.get("total_across_boxes"):
         for b in boxes:
