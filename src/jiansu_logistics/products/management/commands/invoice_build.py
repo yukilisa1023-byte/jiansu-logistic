@@ -90,6 +90,7 @@ class Command(BaseCommand):
                 call_command("form_build", plan=opts["plan"], fba=opts["fba"],
                              provider=provider, out=str(out),
                              warehouse=opts["warehouse"],
+                             channel=ctx.get("channel") or "",
                              vat=vat, eori=eori)
                 mark_unverified(out, opts["fba"])
                 self.stdout.write(self.style.SUCCESS(f"{provider} 发票已出: {out}"))

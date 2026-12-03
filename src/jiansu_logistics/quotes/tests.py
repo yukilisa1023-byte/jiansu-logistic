@@ -361,6 +361,24 @@ class BotApiTests(TestCase):
         self.assertEqual(Quote.objects.count(), 1)
         self.assertEqual(QuoteSource.objects.get().kind, "bot")
 
+    @patch.dict(os.environ, {"WECHAT_BOT_TOKEN": "t0k"})
+    def test_archived_xls_duplicate_is_idempotent(self) -> None:
+        payload = {"sender": "同事", "message_id": "m-xls",
+                   "file_name": "旧报价.xls",
+                   "file_b64": base64.b64encode(b"not really xls").decode()}
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(quote_views, "INBOX", Path(tmp) / "inbox"):
+            r1 = self.client.post(reverse("quotes:bot"), data=json.dumps(payload),
+                                  content_type="application/json",
+                                  HTTP_X_BOT_TOKEN="t0k")
+            r2 = self.client.post(reverse("quotes:bot"), data=json.dumps(payload),
+                                  content_type="application/json",
+                                  HTTP_X_BOT_TOKEN="t0k")
+        self.assertEqual(r1.status_code, 200)
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(r2.json().get("duplicate"))
+        self.assertEqual(QuoteSource.objects.count(), 1)
+
 
 class ChannelMatchTest(TestCase):
     def test_best_channel_provider_aware(self) -> None:

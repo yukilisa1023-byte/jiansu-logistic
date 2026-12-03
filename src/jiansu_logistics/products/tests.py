@@ -281,6 +281,19 @@ class MultiLineCustomsTest(TestCase):
         self.assertEqual(Customs.objects.get(line_key="L002").checked, "rejected")
         self.assertEqual(Verdict.objects.count(), 2)
 
+    def test_accept_clears_prior_reject(self) -> None:
+        from django.core.management import call_command
+        from .models import Verdict
+        self._scan()
+        call_command("products_verdict", file="海外DE.xlsx", sku="KNEE-1",
+                     verdict="reject", line="L001", stdout=io.StringIO())
+        self.assertTrue(Verdict.objects.filter(line_key="L001", verdict="reject").exists())
+        call_command("products_verdict", file="海外DE.xlsx", sku="KNEE-1",
+                     verdict="accept", line="L001", stdout=io.StringIO())
+        self.assertFalse(Verdict.objects.filter(line_key="L001", verdict="reject").exists())
+        self.assertTrue(Verdict.objects.filter(line_key="L001", verdict="accept").exists())
+        self.assertEqual(Customs.objects.get(line_key="L001").sku, "KNEE-1")
+
 
 class FindFbasTest(SimpleTestCase):
     def test_fba_from_filename_and_raw(self) -> None:

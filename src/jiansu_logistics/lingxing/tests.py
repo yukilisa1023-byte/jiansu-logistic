@@ -359,6 +359,13 @@ class StaRequeryTest(TestCase):
         with patch("jiansu_logistics.lingxing.client.call",
                    return_value=({"records": records}, None)):
             self.assertIsNone(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C"))
+            # 建单前严格回查:不唯一必须停,不能当成"没有"继续建
+            self.assertIs(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C", strict=True),
+                          sta_ops.TASK_UNCERTAIN)
+        with patch("jiansu_logistics.lingxing.client.call",
+                   return_value=(None, "接口超时")):
+            self.assertIs(sta_ops.find_task_by_plan_name(7, "RP-1-德国-C", strict=True),
+                          sta_ops.TASK_UNCERTAIN)
 
 
 class AcceptedStageTest(TestCase):

@@ -144,6 +144,16 @@ def row_signature(c: Customs) -> tuple:
             c.material or "", c.usage or "", c.brand or "", c.link or "")
 
 
+def item_identity(it: dict) -> tuple:
+    """报关产品身份:品名+HS+单价(换货代/国家后仍能认回同一产品)。"""
+    return ((it.get("name_cn") or "").strip(), it.get("hs_code") or "",
+            _price_key(it.get("price")))
+
+
+def row_identity(c: Customs) -> tuple:
+    return ((c.name_cn or "").strip(), c.hs_code or "", _price_key(c.price))
+
+
 def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
     key = f"customs:{Path(src_file).name}:{country or '-'}"
     return f"{key}:{line_key}" if line_key else key
@@ -257,7 +267,7 @@ def scan_customs(base_dir: Path) -> dict:
                     # 已人工挂过 SKU 的同产品行不再回填成未认领,避免一事两行
                     mapped_rows = list(Customs.objects.filter(src_file=str(f)).exclude(sku=""))
                     mapped_sigs = {row_signature(c) for c in mapped_rows}
-                    mapped_names = {(c.name_cn or "").strip() for c in mapped_rows} - {""}
+                    mapped_ids = {row_identity(c) for c in mapped_rows}
                     base_key = unclaimed_key(str(f), row["country"])
                     Unclaimed.objects.filter(key__startswith=base_key).delete()
                     for idx, it in enumerate(items, 1):
@@ -266,7 +276,7 @@ def scan_customs(base_dir: Path) -> dict:
                                 or (str(f), "", "") in rejected):
                             continue
                         if (item_signature(it) in mapped_sigs
-                                or (it.get("name_cn") or "").strip() in mapped_names):
+                                or item_identity(it) in mapped_ids):
                             continue
                         raw = {"header": it["header"], "data": it["data"]}
                         if review_note:
@@ -296,8 +306,10 @@ def scan_customs(base_dir: Path) -> dict:
                 continue
             # 有 FBA 的文件:先清旧泛未认领行(换货代/国家会留下孤儿)
             Customs.objects.filter(src_file=str(f), sku="", line_key="").delete()
+            gap_key = f"customs:{f.name}:{row['country']}"
             if not sku and Customs.objects.filter(src_file=str(f)).exclude(sku="").exists():
                 # 已有人工挂好的报关行,不再回填一条泛未认领
+                Unclaimed.objects.filter(key=gap_key).delete()
                 continue
             if sku:
                 # 国家/货代被计划纠正后,同 SKU 旧行别留两份
@@ -318,9 +330,11 @@ def scan_customs(base_dir: Path) -> dict:
             else:
                 Customs.objects.filter(pk=obj.pk, checked="suspect").update(checked="")
             stats["rows"] += 1
-            if not sku:
+            if sku:
+                Unclaimed.objects.filter(key=gap_key).delete()
+            else:
                 _, created = Unclaimed.objects.update_or_create(
-                    key=f"customs:{f.name}:{row['country']}",
+                    key=gap_key,
                     defaults={"msku": "", "reason": note or "模板行没挂到 SKU",
                               "detail": f"{provider} {row.get('name_cn') or ''}",
                               "seen_in": str(f)})
@@ -344,6 +358,25 @@ def find_fbas(src_file: str, raw_json: dict | None) -> list[str]:
 
 
 VERDICT_FILE = Path(__file__).resolve().parents[3] / "data" / "customs_verdicts.json"
+
+
+def drop_verdict(src_file: str, sku: str = "", line_key: str = "") -> None:
+    """删除判定(DB + 镜像):未认领行被 accept 后,旧的 reject 不能留。"""
+    import json
+
+    Verdict.objects.filter(src_file=src_file, sku=sku, line_key=line_key).delete()
+    if not VERDICT_FILE.exists():
+        return
+    try:
+        blob = json.loads(VERDICT_FILE.read_text(encoding="utf-8"))
+    except ValueError:
+        return
+    blob = [b for b in blob if not (b.get("src_file") == src_file
+                                    and b.get("sku") == sku
+                                    and (b.get("line_key") or "") == line_key)]
+    tmp = VERDICT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(blob, ensure_ascii=False, indent=1), encoding="utf-8")
+    tmp.replace(VERDICT_FILE)
 
 
 def record_verdict(src_file: str, sku: str, verdict: str, reason: str = "",

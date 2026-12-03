@@ -77,6 +77,7 @@ class Command(BaseCommand):
             except RuntimeError as e:
                 raise CommandError(f"文本发送失败,整批未发: {e}")
             self._mark(plan, target_key, text_hash)
+            done.add(text_hash)
 
         sent, skipped, failed = 0, 0, []
         for x in items:
@@ -91,6 +92,7 @@ class Command(BaseCommand):
                 failed.append(f"{p.name}: {e}")
                 continue
             self._mark(plan, target_key, digest)
+            done.add(digest)
             sent += 1
         if failed:
             raise CommandError(

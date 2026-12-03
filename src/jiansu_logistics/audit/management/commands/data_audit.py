@@ -81,8 +81,11 @@ class Command(BaseCommand):
             ctry = COUNTRY_TOKENS.get(nation or "", "")
             if ctry and tax_of(channel or "") == "自税/递延":
                 pairs.add((sid, ctry))
-        missing_tax = [f"{sid}/{ctry}" for sid, ctry in sorted(pairs)
-                       if not tax_lookup(sid, "", ctry)]
+        missing_tax = []
+        for sid, ctry in sorted(pairs, key=lambda x: (str(x[0]), x[1])):
+            tax = tax_lookup(sid, "", ctry)
+            if not (tax.get("vat") and tax.get("eori")):
+                missing_tax.append(f"{sid}/{ctry}")
         if missing_tax:
             add(f"[税号] {len(missing_tax)} 个自税递延计划缺店铺税号: "
                 f"{', '.join(missing_tax[:8])}")

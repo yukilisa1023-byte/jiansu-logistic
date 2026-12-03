@@ -110,9 +110,13 @@ DETAIL_PATH = "/amzStaServer/openapi/inbound-plan/detail"
 TASK_PAGE = "/amzStaServer/openapi/inbound-plan/page"
 
 
-def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
-    """异步建单回查:planName 必须**完全相等**,sid 必须匹配;
-    有效任务不止一个 → 不猜,返回 None(人工核对)。"""
+TASK_UNCERTAIN = object()   # 回查失败/同名任务不唯一:调用方必须停,不能当"没有"
+
+
+def find_task_by_plan_name(sid: int, plan_name: str, strict: bool = False):
+    """异步建单回查:planName 必须**完全相等**,sid 必须匹配。
+    有效任务唯一才返回 id;strict=True 时,接口失败/同名不唯一返回 TASK_UNCERTAIN,
+    不再把「查不清」当成「不存在」直接新建。"""
     from datetime import date, timedelta
     if not plan_name:
         return None
@@ -121,9 +125,11 @@ def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
         "page": 1, "length": 40, "dateBegin": str(today - timedelta(days=7)),
         "dateEnd": str(today), "dateType": 1})
     if err:
-        return None
+        return TASK_UNCERTAIN if strict else None
     recs = [t for t in (data or {}).get("records") or []
             if str(t.get("planName") or "") == plan_name]
+    if not recs:
+        return None
     if sid:
         recs = [t for t in recs
                 if str(t.get("sid") or t.get("shopId") or t.get("shop_id") or "") == str(sid)]
@@ -133,7 +139,9 @@ def find_task_by_plan_name(sid: int, plan_name: str) -> str | None:
         pid = t.get("inboundPlanId")
         if "VOID" not in st and pid:
             ids.add(str(pid))
-    return ids.pop() if len(ids) == 1 else None
+    if len(ids) == 1:
+        return ids.pop()
+    return TASK_UNCERTAIN if strict else None
 
 
 def fetch_detail(sid: int, inbound_plan_id: str):
@@ -185,7 +193,11 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
     sid = int(payload["sid"])
     plan_name = payload.get("plan_name") or ""
     if plan_name:
-        existing = find_task_by_plan_name(sid, plan_name) if adopt_existing else None
+        existing = (find_task_by_plan_name(sid, plan_name, strict=True)
+                    if adopt_existing else None)
+        if existing is TASK_UNCERTAIN:
+            return None, ("回查领星同名 STA 失败或结果不唯一,不能确认是否已建;"
+                          "先去 STA 页人工核对,避免重复建单")
         if existing:
             print(f"领星已有同名 STA {existing}(planName={plan_name}),复用不重建")
             return existing, None

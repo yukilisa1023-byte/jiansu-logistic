@@ -23,6 +23,9 @@ def pic_from_dir(root: Path, sku: str, msku: str) -> Path | None:
 
 def ask_pic(sku: str, msku: str) -> Path | None:
     """弹文件选择框要一张本地图片;无 GUI/非交互返回 None。"""
+    import sys
+    if not sys.stdin.isatty():   # cron/管线里别弹窗卡住
+        return None
     label = sku or msku or "?"
     try:
         import tkinter as tk

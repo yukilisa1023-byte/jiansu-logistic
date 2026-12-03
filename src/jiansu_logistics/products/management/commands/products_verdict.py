@@ -2,7 +2,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.products.models import Customs, Unclaimed, Verdict
-from jiansu_logistics.products.sync import record_verdict, unclaimed_key
+from jiansu_logistics.products.sync import drop_verdict, record_verdict, unclaimed_key
 
 
 class Command(BaseCommand):
@@ -54,6 +54,8 @@ class Command(BaseCommand):
             log_action("products_verdict.accept", target=f"{src}#{target.line_key}",
                        detail=f"{target.name_cn} → {sku}", before=before,
                        after={"sku": sku, "checked": "accepted"})
+            # 之前的 reject 必须撤掉,否则以后重扫还会跳过这一行
+            drop_verdict(src, "", target.line_key or "")
         else:
             targets = list(qs)
             if not (line or name or hs):

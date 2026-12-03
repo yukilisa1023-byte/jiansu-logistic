@@ -486,9 +486,29 @@ uv run python manage.py data_audit                 # 孤儿/缺口/待处理清�
 uv run python manage.py data_audit --notify        # 清单推飞书
 ```
 
-检查:产品缺净重、MSKU 未映射/一码多 SKU、报关行 SKU 不在产品库、未挂/兜底可疑、货代未建档案、非欧报价、导入失败来源、VAT 缺失、事故未关联、STA 中断标记、超 7 天未核验表单。
+检查:产品缺净重、MSKU 未映射、报关行 SKU 不在产品库、未挂/兜底可疑、货代未建档案、非欧报价、导入失败来源、VAT/EORI 缺失(两项都齐才算有)、事故未关联、STA 中断标记、超 7 天未核验表单。
+
+> MSKU 唯一键是 `(msku, sid)`,同 MSKU 不同店铺各挂各的 SKU 属正常,不再报「一码多 SKU」。
+
+每天跑一次(飞书清单):
+```bash
+0 9 * * * cd /opt/jiansu && uv run python manage.py data_audit --notify >> logs/audit.log 2>&1
+```
 
 操作审计:`AuditLog`(`/admin/audit/auditlog/`)记录 `carrier_score`、`shop_tax`、`products_verdict` 等人工写操作(前后值、操作人);Django admin 自带改动另有 LogEntry。
+
+代码审计 agent:`.claude/agents/backend-auditor.md`(只读,查猜测逻辑/fail-closed/确认闸/数据一致性;模型 `deepseek-v4-pro`,前后端完成、测试阶段再启用)。
+
+## 2026-12-03 后端自检修复
+
+- 领星:渠道时效未知不再默认 30 天/陆运,运输方式与送达档位必须人工选;`delivery_commit` 强校验。
+- STA:建单前回查 planName 完全相等 + sid;接口失败或同名任务不唯一返回 `TASK_UNCERTAIN`,停止建单而不是当「不存在」;提交前落 `data/sta_pending/` 防崩溃重复建。
+- 发票:自动调 `form_build` 时透传渠道,确保税制/清关/VAT 闸按计划渠道判定;缺图在非交互环境不再弹窗卡住。
+- 商品库:无 FBA 报关表同产品多箱只留一条;重扫按「品名+HS+单价」认回已挂产品,不覆盖人工结论;accept 会撤掉旧 reject;SKU 解析成功后清旧未认领。
+- 报价上传:网页/Bot 文件名消毒、网页补扩展名/20MB 校验;`.xls` 存档后重复 message_id 幂等。
+- 飞书发标签:同内容文件一次运行内去重,避免重复刷屏。
+- 审计:`data_audit` 修 None sid 排序;VAT/EORI 必须两项齐全才不报;`AuditLog` 覆盖人工写操作。
+- 当前真实数据缺口:2 条滑雪镜报关行缺 SKU(证据不足,待人工)、12 组店铺×国家缺 VAT/EORI(待运营)。
 
 ## 常用命令
 

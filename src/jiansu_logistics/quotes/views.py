@@ -20,6 +20,13 @@ from .source_sync import sync_to_source
 INBOX = Path(settings.BASE_DIR) / "data" / "quote_inbox"
 
 
+def _safe_name(name: str) -> str:
+    """上传文件名只留 basename + 去掉 Windows 非法字符,防路径/超长。"""
+    base = Path(str(name or "")).name
+    cleaned = "".join("_" if ch in '\\/:*?"<>|' else ch for ch in base).strip()
+    return (cleaned or "upload.xlsx")[:120]
+
+
 @staff_member_required
 def index(request):
     error = ""
@@ -27,17 +34,22 @@ def index(request):
     if request.method == "POST":
         f = request.FILES.get("file")
         country = (request.POST.get("country") or "").strip().upper()
+        f_name = _safe_name(f.name) if f else ""
         if not f:
             error = "没选文件"
+        elif Path(f_name).suffix.lower() not in ALLOWED_EXT:
+            error = "只收 xlsx/xls"
+        elif f.size > MAX_UPLOAD:
+            error = "文件超过 20MB"
         else:
             INBOX.mkdir(parents=True, exist_ok=True)
-            path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S_%f}_{f.name}"
+            path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S_%f}_{f_name}"
             with open(path, "wb") as out:
                 for chunk in f.chunks():
                     out.write(chunk)
             import hashlib as _h
             sha = _h.sha256(path.read_bytes()).hexdigest()
-            synced, sync_err = sync_to_source(path, f.name)
+            synced, sync_err = sync_to_source(path, f_name)
             try:
                 rep = import_workbook(path, country, ref=f"upload:{sha}")
                 QuoteSource.objects.filter(ref=f"upload:{sha}").update(
@@ -164,7 +176,7 @@ def bot(request):
                                    note=note or "(文本)")
         return JsonResponse({"ok": True, "message": "文本已存档", "quotes": 0})
 
-    file_name = Path(str(data.get("file_name") or "")).name
+    file_name = _safe_name(str(data.get("file_name") or ""))
     ext = Path(file_name).suffix.lower()
     if ext not in ALLOWED_EXT:
         return JsonResponse({"ok": False, "error": "只收 xlsx/xls"}, status=400)
@@ -200,7 +212,9 @@ def bot(request):
         sha = __import__("hashlib").sha256(path.read_bytes()).hexdigest()
         QuoteSource.objects.update_or_create(
             ref=ref or f"bot:{mid}",
-            defaults={"kind": "bot", "sha256": sha, "note": note or file_name,
+            # .xls 只存档不解:sha 留空,重复 message_id 才不会被当失败反复重导
+            defaults={"kind": "bot", "sha256": "" if ext == ".xls" else sha,
+                      "note": note or file_name,
                       "synced_path": str(synced) if synced else ""})
         if ext == ".xls":
             return JsonResponse({"ok": True, "message": "xls 已存档", "quotes": 0,

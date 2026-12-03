@@ -330,7 +330,8 @@ def delivery_commit_view(request):
         if not opt:
             return JsonResponse({"ok": False, "error": f"{sid} 没有 SPD 承运选项"},
                                 status=400)
-        mode = sel.get("transport_mode") or s.get("transport_mode") or "陆运"
+        # 不兜底陆运:渠道时效未知时必须让运营在页面选,空值交给 delivery_commit 拦
+        mode = sel.get("transport_mode") or s.get("transport_mode") or ""
         selections.append({"shipment_id": sid, "window_id": w["window_id"],
                            "start": w["start"], "end": w["end"],
                            "option_id": opt, "transport_mode": mode,
