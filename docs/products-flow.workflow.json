@@ -143,9 +143,19 @@
       "col": 3,
       "type": "external",
       "label": "form_build / invoice_build",
-      "sublabel": "取 Product / Customs / Listing",
+      "sublabel": "取 Product/Customs/Listing/税号",
       "tag": "缺报关行直接停",
       "width": 200
+    },
+    {
+      "id": "shoptax",
+      "lane": "db",
+      "col": 3,
+      "type": "database",
+      "label": "ShopTax 店铺税号",
+      "sublabel": "店铺×国家 → VAT/EORI",
+      "tag": "后台/命令维护",
+      "width": 170
     }
   ],
   "edges": [
@@ -192,8 +202,13 @@
       "id": "customs-consumers",
       "from": "customs",
       "to": "consumers",
-      "label": "报关行",
-      "variant": "emphasis"
+      "label": "报关行"
+    },
+    {
+      "id": "shoptax-consumers",
+      "from": "shoptax",
+      "to": "consumers",
+      "label": "VAT/EORI"
     }
   ],
   "cards": [

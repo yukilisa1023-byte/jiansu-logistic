@@ -380,6 +380,8 @@ uv run python manage.py customs_scan                  # 扫 Desktop\货件信息
 uv run python manage.py products_show --sku X         # 单 SKU 全貌
 uv run python manage.py products_gaps                 # 缺口
 uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject
+uv run python manage.py shop_tax --sid 7 --country FR --vat FR… --eori FR…   # 店铺税号档案
+uv run python manage.py shop_tax --list                # 列出全部店铺税号
 uv run python manage.py customs_attach                # 未挂 SKU 的报关行补挂(dry-run)
 uv run python manage.py customs_attach --online       # 读原始报关表逐行 + 领星箱子数量匹配
 uv run python manage.py customs_attach --online --write --confirm <条数>
@@ -394,6 +396,8 @@ uv run python manage.py customs_relabel --online    # 优先用箱号+装箱数�
 - 表里没有 FBA 的多为**海外仓单**(货件不走亚马逊 FBA),这批单独处理,暂不纳入补挂。
 
 规则:报关行键 = (SKU × 货代 × 国家);`sku` 空串 = 未挂(不猜,进待认领);判定镜像 `data/customs_verdicts.json`。
+
+店铺税号:表 `ShopTax`(店铺 sid/店铺名 × 国家 → VAT/EORI/注册公司/地址/店铺链接),后台 `/admin/products/shoptax/` 或 `shop_tax` 命令维护。自税递延出表单/发票时按发货店铺×国家自动取,取不到才报错;**优先级:命令行 `--vat/--eori` > 店铺税号档案 > 同 FBA 真发票默认值**。
 实测 2026-12-02:产品 507(净重/箱规全覆盖)、辅料 994、映射 216、报关行 113 行(未挂 8 条全为海外仓单,留专项;FBA 票全部挂上)。
 
 ## 物流发票(2026-12 收紧,生成 ≠ 可下单)
@@ -447,7 +451,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 
-**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延必须 `--vat/--eori`(或同 FBA 真发票默认);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
+**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延 VAT/EORI 按发货店铺×国家从 `ShopTax` 自动取,取不到才报错(`--vat/--eori` 可覆盖);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行精确(SKU×规范货代×国家)优先,新货代无精确行时只借同国家**唯一**一条并打印警告,同国多条/跨国不猜;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

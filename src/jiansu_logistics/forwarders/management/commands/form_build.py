@@ -83,6 +83,13 @@ class Command(BaseCommand):
             raise CommandError(f"不支持的货代 {provider}; 新货代先 template_scan 再用 --layout-file")
 
         try:
+            # 税号按发货店铺×国家取档案;命令行显式值优先
+            from jiansu_logistics.products.invoice_ops import plan_context
+            from jiansu_logistics.products.tax_ids import lookup as tax_lookup
+            ctx, _ = plan_context(plan, fba)
+            tax_db = tax_lookup((ctx or {}).get("sid"), "", ctry)
+            vat = vat or tax_db.get("vat", "")
+            eori = eori or tax_db.get("eori", "")
             defaults = form_builder.invoice_defaults(provider, fba)
             if vat:
                 defaults["vat"] = vat

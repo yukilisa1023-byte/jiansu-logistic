@@ -63,6 +63,35 @@ class Customs(models.Model):
         return f"{self.sku or '(未挂)'} {self.provider} {self.country} {self.hs_code}"
 
 
+class ShopTax(models.Model):
+    """发货店铺的税号档案:店铺 × 国家 → VAT/EORI(自税递延按店铺绑定)。
+    sid 优先;老数据只有店铺名时用 shop_name 兜底。"""
+
+    sid = models.BigIntegerField("店铺sid", null=True, blank=True)
+    shop_name = models.CharField("店铺名", max_length=128, blank=True, default="")
+    country = models.CharField("国家", max_length=8)
+    vat = models.CharField("VAT号", max_length=64, blank=True, default="")
+    eori = models.CharField("EORI号", max_length=64, blank=True, default="")
+    reg_company = models.CharField("注册公司", max_length=256, blank=True, default="")
+    reg_addr = models.CharField("注册地址", max_length=512, blank=True, default="")
+    shop_link = models.CharField("店铺链接", max_length=512, blank=True, default="")
+    note = models.CharField("备注", max_length=256, blank=True, default="")
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name = "店铺税号"
+        verbose_name_plural = "店铺税号"
+        constraints = [
+            models.UniqueConstraint(fields=["sid", "country"], name="uniq_shoptax_sid_country"),
+            models.UniqueConstraint(fields=["shop_name", "country"],
+                                    name="uniq_shoptax_name_country",
+                                    condition=~models.Q(shop_name="")),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.shop_name or self.sid}/{self.country} {self.vat}"
+
+
 class Aux(models.Model):
     """辅料与用量(发货单 aux_list 的数据源)。"""
 

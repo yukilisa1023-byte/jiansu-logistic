@@ -179,6 +179,46 @@ class FileGateTest(SimpleTestCase):
             up.assert_called_once()
 
 
+class FormBuildShopTaxTest(TestCase):
+    def test_vat_eori_from_shop_tax_db(self) -> None:
+        from django.core.management import call_command
+        from jiansu_logistics.products.models import ShopTax
+        ShopTax.objects.create(sid=7, country="FR", vat="FRV", eori="FRE")
+        captured = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "f.xlsx"
+            out.write_bytes(b"x")
+
+            def fake_build(*a, **kw):
+                captured.update(kw)
+                return out
+
+            with patch("jiansu_logistics.forwarders.management.commands.form_build.packing_ops.sta_link_for_fba",
+                       return_value=({"sid": 7, "inbound_plan_id": "p"}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.track_ops.fetch_boxes",
+                          return_value=([{"box_id": "B1", "products": []}], None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.placement_ops.placement_options",
+                          return_value=({"options": [{"status": "ACCEPTED", "shipments": [
+                              {"shipment_id": "sh1", "wh": "CDG7",
+                               "address": {"countryCode": "FR"}}]}]}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.sta_ops.fetch_detail",
+                          return_value=({"shipmentList": [
+                              {"shipmentId": "sh1",
+                               "shipmentConfirmationId": "FBA15TEST001"}]}, None)), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.form_builder.build_form",
+                          side_effect=fake_build), \
+                    patch("jiansu_logistics.forwarders.management.commands.form_build.form_builder.invoice_defaults",
+                          return_value={}), \
+                    patch("jiansu_logistics.products.invoice_ops.plan_context",
+                          return_value=({"sid": 7, "country": "FR"}, None)):
+                call_command("form_build", plan="RP1", fba="FBA15TEST001",
+                             provider="欧克", warehouse="CDG7",
+                             channel="法国 卡航 普货 自税递延 快递派", country="FR",
+                             stdout=io.StringIO())
+        self.assertEqual(captured["header_defaults"]["vat"], "FRV")
+        self.assertEqual(captured["header_defaults"]["eori"], "FRE")
+
+
 class FeishuDedupTest(SimpleTestCase):
     def test_rerun_skips_resent_files(self) -> None:
         import json as _json

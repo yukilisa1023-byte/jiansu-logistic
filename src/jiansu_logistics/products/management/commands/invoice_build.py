@@ -58,6 +58,14 @@ class Command(BaseCommand):
         ctx, ctx_err = invoice_ops.plan_context(opts["plan"], opts["fba"])
         if ctx_err:
             raise CommandError(ctx_err)
+        # 税号按发货店铺×国家取档案;命令行显式值优先
+        from jiansu_logistics.products.tax_ids import lookup as tax_lookup
+        tax_db = tax_lookup(ctx.get("sid"), "", ctx.get("country") or "")
+        vat = opts["vat"] or tax_db.get("vat", "")
+        eori = opts["eori"] or tax_db.get("eori", "")
+        reg_company = opts["reg_company"] or tax_db.get("reg_company", "")
+        reg_addr = opts["reg_addr"] or tax_db.get("reg_addr", "")
+        shop_link = opts["shop_link"] or tax_db.get("shop_link", "")
         if layout == "auto":
             provider = invoice_ops.norm_provider(ctx.get("provider") or "")
             if provider in form_builder.LAYOUTS:
@@ -67,7 +75,7 @@ class Command(BaseCommand):
                     raise CommandError(f"目标文件已存在: {out}(确认覆盖加 --overwrite)")
                 call_command("form_build", plan=opts["plan"], fba=opts["fba"],
                              provider=provider, out=str(out),
-                             vat=opts["vat"], eori=opts["eori"])
+                             vat=vat, eori=eori)
                 mark_unverified(out, opts["fba"])
                 self.stdout.write(self.style.SUCCESS(f"{provider} 发票已出: {out}"))
                 self._verify_notice(out)
@@ -82,9 +90,9 @@ class Command(BaseCommand):
             opts["fba"], opts["plan"], layout=layout,
             out=opts["out"] or None, images=not opts["no_images"],
             tax=opts["tax"], customs_mode=opts["customs_mode"],
-            clearance=opts["clearance"], vat=opts["vat"], eori=opts["eori"],
-            reg_company=opts["reg_company"], reg_addr=opts["reg_addr"],
-            shop_link=opts["shop_link"], insurance_amount=opts["insurance_amount"],
+            clearance=opts["clearance"], vat=vat, eori=eori,
+            reg_company=reg_company, reg_addr=reg_addr,
+            shop_link=shop_link, insurance_amount=opts["insurance_amount"],
             overwrite=opts["overwrite"])
         if err:
             raise CommandError(err)

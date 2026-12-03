@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Aux, Customs, Listing, Unclaimed, Verdict
+from .models import Aux, Customs, Listing, ShopTax, Unclaimed, Verdict
 
 
 @admin.register(Listing)
@@ -16,6 +16,13 @@ class CustomsAdmin(admin.ModelAdmin):
                     "currency", "src", "checked")
     list_filter = ("provider", "country", "src", "checked")
     search_fields = ("sku", "name_cn", "hs_code", "src_file")
+
+
+@admin.register(ShopTax)
+class ShopTaxAdmin(admin.ModelAdmin):
+    list_display = ("sid", "shop_name", "country", "vat", "eori", "updated_at")
+    list_filter = ("country",)
+    search_fields = ("sid", "shop_name", "vat", "eori")
 
 
 @admin.register(Aux)
