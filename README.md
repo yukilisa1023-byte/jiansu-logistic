@@ -4,7 +4,7 @@
 
 ## 技术栈
 
-- Django 6 + Python 3.13 + uv(包名 `jiansu_logistics`;apps:`lingxing` 领星对接、`forwarders` 货代平台、`products` 商品库/报关、`quotes` 报价、`carriers` 物流商)
+- Django 6 + Python 3.13 + uv(包名 `jiansu_logistics`;apps:`lingxing` 领星对接、`forwarders` 货代平台、`products` 商品库/报关、`quotes` 报价、`carriers` 物流商、`audit` 操作审计)
 - 库:SQLite 单文件(`data/db.sqlite3`,WAL + busy_timeout),与应用同机部署;20 人经 Web 访问,不直接碰库文件。扛不住再 `.env` 填 `DATABASE_URL` 切 PostgreSQL,ORM 同一套
 - 报价管理用 Django admin 后台(登录/权限/审计全部自带),复杂页面再做独立前端
 
@@ -478,6 +478,17 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 税号/电话/链接价不再继承模板样例值(旧票 GB 号、12345678 都不会再落表),没有就留空。
 
 **上传协议(2026-12 起)**:`excel_new_import_save` 从 multipart 改成 JSON `{name, file: "data:<mime>;base64,…"}`;旧 multipart 会被 nginx 403。`portal.upload_form` 已切换,`tests.py::UploadFormTest` 锁协议。
+
+## 数据审计 / 操作审计
+
+```bash
+uv run python manage.py data_audit                 # 孤儿/缺口/待处理清单(只读)
+uv run python manage.py data_audit --notify        # 清单推飞书
+```
+
+检查:产品缺净重、MSKU 未映射/一码多 SKU、报关行 SKU 不在产品库、未挂/兜底可疑、货代未建档案、非欧报价、导入失败来源、VAT 缺失、事故未关联、STA 中断标记、超 7 天未核验表单。
+
+操作审计:`AuditLog`(`/admin/audit/auditlog/`)记录 `carrier_score`、`shop_tax`、`products_verdict` 等人工写操作(前后值、操作人);Django admin 自带改动另有 LogEntry。
 
 ## 常用命令
 

@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "jiansu_logistics.audit",
     "jiansu_logistics.carriers",
     "jiansu_logistics.quotes",
     "jiansu_logistics.lingxing",

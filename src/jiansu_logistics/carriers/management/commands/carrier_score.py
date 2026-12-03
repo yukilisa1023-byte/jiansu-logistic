@@ -6,6 +6,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 from django.utils import timezone
 
+from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.carriers.models import Carrier
 from jiansu_logistics.carriers.services import carrier_for_name, name_variants, trust_score
 from jiansu_logistics.lingxing.models import Shipment
@@ -34,11 +35,13 @@ class Command(BaseCommand):
         c = carrier_for_name(carrier)
         if not c:
             raise CommandError(f"物流商不存在: {carrier}(先 carrier_sync/建档案)")
+        before = {"manual_score": c.manual_score, "manual_note": c.manual_note}
         if clear:
             c.manual_score = None
             c.manual_note = ""
             c.manual_updated_at = None
             c.save(update_fields=["manual_score", "manual_note", "manual_updated_at"])
+            log_action("carrier_score.clear", target=c.name, before=before, after={})
             self.stdout.write(self.style.SUCCESS(f"已清除 {c.name} 人工评分"))
             return
         if score is None or not 0 <= score <= 100:
@@ -47,14 +50,14 @@ class Command(BaseCommand):
         c.manual_note = (note or "").strip()[:256]
         c.manual_updated_at = timezone.now()
         c.save(update_fields=["manual_score", "manual_note", "manual_updated_at"])
+        log_action("carrier_score.set", target=c.name, detail=c.manual_note,
+                   before=before,
+                   after={"manual_score": c.manual_score, "manual_note": c.manual_note})
 
-        q = None
+        q = Q()
         for v in name_variants(c):
-            q = (q | __import__("django.db.models", fromlist=["Q"]).Q(
-                logistics_provider_name__contains=v)) if q else \
-                __import__("django.db.models", fromlist=["Q"]).Q(
-                    logistics_provider_name__contains=v)
-        ships = Shipment.objects.filter(q).count() if q else 0
+            q |= Q(logistics_provider_name__contains=v)
+        ships = Shipment.objects.filter(q).count()
         inc = c.incidents
         auto, _ = trust_score(ships, inc.filter(kind="lost").count(),
                               inc.filter(kind="delayed").count(),

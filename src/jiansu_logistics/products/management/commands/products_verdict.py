@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand, CommandError
 
+from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.products.models import Customs, Unclaimed, Verdict
 from jiansu_logistics.products.sync import record_verdict, unclaimed_key
 
@@ -46,9 +47,13 @@ class Command(BaseCommand):
             if len(targets) > 1:
                 raise CommandError(f"选择器命中 {len(targets)} 条,用更精确的 --line")
             target = targets[0]
+            before = {"sku": target.sku, "checked": target.checked}
             target.sku = sku
             target.checked = "accepted"
             target.save(update_fields=["sku", "checked", "updated_at"])
+            log_action("products_verdict.accept", target=f"{src}#{target.line_key}",
+                       detail=f"{target.name_cn} → {sku}", before=before,
+                       after={"sku": sku, "checked": "accepted"})
         else:
             targets = list(qs)
             if not (line or name or hs):
@@ -64,8 +69,12 @@ class Command(BaseCommand):
             if len(targets) > 1:
                 raise CommandError(f"选择器命中 {len(targets)} 条,用更精确的 --line")
             target = targets[0]
+            before = {"sku": target.sku, "checked": target.checked}
             target.checked = "rejected"
             target.save(update_fields=["checked", "updated_at"])
+            log_action("products_verdict.reject", target=f"{src}#{target.line_key}",
+                       detail=reason, before=before,
+                       after={"checked": "rejected"})
 
         record_verdict(src, target.sku if verdict == "reject" else sku,
                        verdict, reason, line_key=target.line_key)

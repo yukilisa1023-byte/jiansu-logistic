@@ -5,6 +5,7 @@
 """
 from django.core.management.base import BaseCommand, CommandError
 
+from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.lingxing.models import Seller
 from jiansu_logistics.products.models import ShopTax
 
@@ -43,15 +44,22 @@ class Command(BaseCommand):
             row = ShopTax.objects.filter(shop_name=shop_name, country=ctry).first()
         changed = {k: v for k, v in values.items() if v}   # 只改给了值的字段
         if row:
+            before = {k: getattr(row, k) for k in FIELDS}
             for k, v in changed.items():
                 setattr(row, k, v)
             if sid and not row.sid:
                 row.sid = sid
             row.save()
+            log_action("shop_tax.update", target=f"{row.sid}/{row.country}",
+                       detail=row.shop_name,
+                       before=before, after={k: getattr(row, k) for k in FIELDS})
             self.stdout.write(self.style.SUCCESS(f"已更新 {row}"))
         else:
             row = ShopTax.objects.create(sid=sid, shop_name=shop_name,
                                          country=ctry, **changed)
+            log_action("shop_tax.create", target=f"{row.sid}/{row.country}",
+                       detail=row.shop_name,
+                       after={k: getattr(row, k) for k in FIELDS})
             self.stdout.write(self.style.SUCCESS(f"已新增 {row}"))
         from jiansu_logistics.products.tax_ids import clear_missing
         clear_missing(row.sid, row.shop_name, row.country)
