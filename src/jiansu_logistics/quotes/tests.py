@@ -331,6 +331,21 @@ class BotApiTests(TestCase):
         self.assertIn("德国卡航", QuoteSource.objects.get().note)
 
     @patch.dict(os.environ, {"WECHAT_BOT_TOKEN": "t0k"})
+    def test_failed_import_can_retry_same_message_id(self) -> None:
+        bad = base64.b64encode(b"not an excel").decode()
+        resp = self.client.post(reverse("quotes:bot"), data=json.dumps({
+            "sender": "同事", "message_id": "m-retry",
+            "file_name": "坏.xlsx", "file_b64": bad,
+        }), content_type="application/json", HTTP_X_BOT_TOKEN="t0k")
+        self.assertEqual(resp.status_code, 400)
+        resp2 = self.client.post(reverse("quotes:bot"), data=json.dumps({
+            "sender": "同事", "message_id": "m-retry",
+            "file_name": "德国好.xlsx", "file_b64": self._file_b64(),
+        }), content_type="application/json", HTTP_X_BOT_TOKEN="t0k")
+        self.assertEqual(resp2.status_code, 200)
+        self.assertEqual(resp2.json()["quotes"], 1)
+
+    @patch.dict(os.environ, {"WECHAT_BOT_TOKEN": "t0k"})
     def test_xlsx_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "源表"; source.mkdir()
@@ -426,6 +441,23 @@ class ImportCoverageRegressionTest(TestCase):
         self.assertIn("开源通达", carriers)
         self.assertIn("百易卡航", carriers)
         self.assertEqual(len(rows), 9)
+
+
+class ReimportVersionTest(TestCase):
+    def test_reimport_refreshes_version_and_keeps_rows(self) -> None:
+        from datetime import timedelta
+        from django.utils import timezone
+        from jiansu_logistics.quotes.importers import import_workbook
+        path = QuoteImportTest()._book()
+        rep = import_workbook(path)
+        src = QuoteSource.objects.get()
+        old = timezone.now() - timedelta(days=20)
+        QuoteSource.objects.filter(pk=src.pk).update(captured_at=old)
+        rep2 = import_workbook(path)
+        src.refresh_from_db()
+        self.assertEqual(QuoteSource.objects.count(), 1)
+        self.assertGreater(src.captured_at, old)
+        self.assertEqual(Quote.objects.filter(source=src).count(), rep2["written"])
 
 
 class RetentionCrossCountryTest(TestCase):

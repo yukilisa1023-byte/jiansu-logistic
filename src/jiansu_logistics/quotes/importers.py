@@ -11,6 +11,7 @@ from pathlib import Path
 
 import openpyxl
 from django.db.models import Q
+from django.utils import timezone
 
 from jiansu_logistics.carriers.models import Carrier
 from jiansu_logistics.products.extraction import country_from_name
@@ -253,7 +254,8 @@ def import_workbook(path: Path, country: str = "", kind: str = "excel",
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     src, _ = QuoteSource.objects.update_or_create(
         ref=ref or str(path.resolve()),
-        defaults={"kind": kind, "sha256": sha, "note": note or path.name})
+        defaults={"kind": kind, "sha256": sha, "note": note or path.name,
+                      "captured_at": timezone.now()})
     Quote.objects.filter(source=src).delete()
     carriers: dict[str, Carrier] = {}
     objs = []

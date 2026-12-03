@@ -31,7 +31,7 @@ def index(request):
             error = "没选文件"
         else:
             INBOX.mkdir(parents=True, exist_ok=True)
-            path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S}_{f.name}"
+            path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S_%f}_{f.name}"
             with open(path, "wb") as out:
                 for chunk in f.chunks():
                     out.write(chunk)
@@ -148,8 +148,11 @@ def bot(request):
 
     mid = str(data.get("message_id") or "").strip()
     ref = f"bot:{mid}" if mid else ""
-    if ref and QuoteSource.objects.filter(ref=ref).exists():
+    old_src = QuoteSource.objects.filter(ref=ref).first() if ref else None
+    if old_src and (not old_src.sha256                     # 文本消息:已有记录即重复
+                    or Quote.objects.filter(source=old_src).exists()):
         return JsonResponse({"ok": True, "duplicate": True, "message": "已处理过"})
+    # 有 sha 但没 Quote = 上次导入失败,允许同一 message_id 重试
     sender = str(data.get("sender") or data.get("sender_id") or "")
     text = str(data.get("text") or "").strip()
     note = f"{sender} {text}".strip()[:500]
@@ -175,7 +178,7 @@ def bot(request):
     country = str(data.get("country") or "").strip().upper()
     INBOX.mkdir(parents=True, exist_ok=True)
     safe_mid = "".join(c for c in mid if c.isalnum() or c in "-_")[:40]
-    path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S}_{safe_mid or 'bot'}_{file_name}"
+    path = INBOX / f"{timezone.now():%Y%m%d_%H%M%S_%f}_{safe_mid or 'bot'}_{file_name}"
     path.write_bytes(raw)
     synced, sync_err = sync_to_source(path, file_name)
     try:

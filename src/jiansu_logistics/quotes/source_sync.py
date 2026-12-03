@@ -35,7 +35,7 @@ def sync_to_source(src: Path, file_name: str = "") -> tuple[Path | None, str | N
             return target, None       # 同内容已存在,不重复写
         if target.exists():           # 同名不同内容:保留原文件,加时间戳
             stem, suffix = target.stem, target.suffix
-            target = root / f"{stem}_{datetime.now():%Y%m%d-%H%M%S}{suffix}"
+            target = root / f"{stem}_{datetime.now():%Y%m%d-%H%M%S-%f}{suffix}"
         tmp = target.with_name(target.name + ".tmp")
         shutil.copyfile(src, tmp)
         os.replace(tmp, target)
