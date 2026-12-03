@@ -165,7 +165,26 @@ class MultiLineCustomsTest(TestCase):
         rows = list(Customs.objects.filter(sku="").order_by("line_key"))
         self.assertEqual([r.line_key for r in rows], ["L001", "L002"])
         self.assertEqual([r.name_cn for r in rows], ["护膝", "跑步灯"])
+        self.assertEqual({r.country for r in rows}, {"DE"})   # 无计划,文件名兜底
         self.assertEqual(Unclaimed.objects.filter(key__contains=":L00").count(), 2)
+
+    def test_country_prefers_plan_over_filename(self) -> None:
+        import openpyxl
+        upsert_plan({"ispg_id": 77, "seq": "RP-CN", "list": [
+            {"isp_id": 1, "sku": "KNEE-1", "msku": "M1", "nation": "法国"}]})
+        PlanItem.objects.update(raw_json={"mws_relate": [
+            {"shipment_mws_sn": "FBA15ABC1234"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "欧克"
+            d.mkdir()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["中文品名", "HS编码", "申报单价", "客户订单号"])
+            ws.append(["护膝", "6307909000", 2.5, "FBA15ABC1234"])
+            wb.save(d / "无国家.xlsx")
+            sync.scan_customs(Path(tmp))
+        c = Customs.objects.get(src_file__contains="无国家.xlsx")
+        self.assertEqual(c.country, "FR")   # 计划国家优先,文件名没有国家也无所谓
 
     def test_verdict_one_line_does_not_touch_other(self) -> None:
         from django.core.management import call_command

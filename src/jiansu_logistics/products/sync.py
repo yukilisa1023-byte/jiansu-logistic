@@ -131,6 +131,25 @@ def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
     return f"{key}:{line_key}" if line_key else key
 
 
+def _plan_country(fba: str, cache: dict | None = None) -> str:
+    """FBA → 发货计划行国家码(唯一时采用);查不到/多国返回空,由文件名兜底。"""
+    if cache is not None and fba in cache:
+        return cache[fba]
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+    nations = set()
+    for it in PlanItem.objects.values("raw_json", "nation"):
+        if fba in str(it.get("raw_json") or "") and it.get("nation"):
+            nations.add(it["nation"])
+    out = ""
+    if len(nations) == 1:
+        nation = next(iter(nations))
+        out = (COUNTRY_TOKENS.get(nation) if nation in COUNTRY_TOKENS
+               else (nation.upper() if re.fullmatch(r"[A-Za-z]{2}", nation) else ""))
+    if cache is not None:
+        cache[fba] = out
+    return out
+
+
 def scan_customs(base_dir: Path) -> dict:
     """扫 货件信息\\<货代>\\*.xls(x) → Customs。判定为 reject 的跳过。
     有 FBA 的按货件挂 SKU;无 FBA 的多产品表按行拆(各带 line_key),判定/认领按行走。"""
@@ -140,6 +159,7 @@ def scan_customs(base_dir: Path) -> dict:
         return {**stats, "error": f"目录不存在: {base_dir}"}
     rejected = {(v.src_file, v.sku, v.line_key or "")
                 for v in Verdict.objects.filter(verdict="reject")}
+    country_cache: dict[str, str] = {}
     for provider_dir in sorted(p for p in base_dir.iterdir() if p.is_dir()):
         provider = provider_dir.name
         for f in sorted(provider_dir.glob("*")):
@@ -156,6 +176,10 @@ def scan_customs(base_dir: Path) -> dict:
             fba_text = " ".join([f.name] + [
                 str(x) for x in (row.get("raw_json") or {}).get("data") or []])
             fba = re.search(r"FBA[0-9A-Z]{9}", fba_text)
+            # 国家:发货计划优先,文件名兜底(计划里 Nation 更可靠)
+            country = (_plan_country(fba.group(0), country_cache) if fba else "") \
+                or row["country"]
+            row = {**row, "country": country}
             if fba:
                 kind, skus, why = attach_sku(fba.group(0))
                 if kind == "parent":
