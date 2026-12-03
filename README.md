@@ -442,6 +442,8 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 `fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。
 
 **表单生成**(`form_build`):已确认分仓地址 + 领星箱(`listShipmentBoxes`,必须传 `shipmentConfirmationId`;箱号 `FBA…U000001` 与模板同口径)+ `Customs` 报关行按 SKU 填充。缺任何 SKU 报关行直接停,不猜。模板坐标移植自 meayll-kol(`data/templates/` 四家底版);DISPIMG 嵌入图片清掉;不做 WPS 公式重算——运达通老模板若含 VLOOKUP 需人工 WPS 另存一次。
+
+**新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

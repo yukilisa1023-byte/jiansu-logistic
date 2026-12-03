@@ -146,7 +146,7 @@
       "type": "messagebus",
       "label": "template_scan",
       "sublabel": "新货代表单模板",
-      "tag": "layout JSON 人工核对",
+      "tag": "生成 layout JSON",
       "width": 130
     },
     {
@@ -168,6 +168,16 @@
       "sublabel": "按 FBA 回查平台运单",
       "tag": "查不到 = 没下成功,停",
       "width": 150
+    },
+    {
+      "id": "layout_check",
+      "lane": "gate",
+      "col": 1,
+      "type": "frontend",
+      "label": "核对 layout",
+      "sublabel": "表头行/明细列/头部坐标",
+      "tag": "不核对不填单",
+      "width": 140
     }
   ],
   "edges": [
@@ -192,13 +202,6 @@
       "label": "上传 = 下单",
       "variant": "emphasis",
       "role": "main"
-    },
-    {
-      "from": "tpl",
-      "to": "form",
-      "label": "新货代",
-      "variant": "dashed",
-      "role": "branch"
     },
     {
       "from": "import",
@@ -232,6 +235,22 @@
       "from": "labels",
       "to": "send",
       "label": "PDF + FBA"
+    },
+    {
+      "id": "tpl-layout",
+      "from": "tpl",
+      "to": "layout_check",
+      "label": "生成 JSON",
+      "variant": "dashed",
+      "role": "branch"
+    },
+    {
+      "id": "layout-form",
+      "from": "layout_check",
+      "to": "form",
+      "label": "核对通过",
+      "variant": "dashed",
+      "role": "branch"
     }
   ],
   "cards": [

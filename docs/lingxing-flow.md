@@ -12,7 +12,7 @@
 | 3 | 分仓 | `placement_show/generate/confirm/rebuild` | 人工点确认 | 已装箱 STA | 领星分仓方案 ACCEPTED；本地写确认标记 | 确认报错回查 ACCEPTED；分到的仓≠目标仓→`placement_decide` 二选一(1刷仓/2接受当前)；刷仓作废→重建→搬箱→重分仓 | 网页端确认不写本地标记（状态可能偏早）；transport 串行慢 |
 | 3.5 | 配送预约 | `delivery_show/commit` | 人工 | ACCEPTED 方案 | 领星送达档位 + SPD | 服务端重建档位，过期选择拒绝 | `transport_list` 每货件 ~14s 串行，可并发 |
 | 4 | 箱唛 | `labels_fetch` / `pipeline_labels` | 自动 | FBA 货件 | PDF → data/labels | SHIPPED 后 code1000 只能页面导出 | 箱唛可提前到分仓确认成功即拉，缩窄断点窗口 |
-| 4.5 | 货代表单 | `form_build`（forwarders） | 自动 | 箱 + 报关行 + 地址 | 单票导入单 xlsx | 缺报关行停；自税递延必须 VAT/EORI；地址库编码口径告警 | 重分仓后发货单 provider 为空 → 报「未知货代」；建议分仓确认时把货代落到本地计划 |
+| 4.5 | 货代表单 | `form_build`（forwarders）；新货代先 `template_scan` → **人工核对 layout JSON**（sheet/detail_start/head/cols/template）→ `form_build --layout-file` | 自动 | 箱 + 报关行 + 地址 | 单票导入单 xlsx | 缺报关行停；自税递延必须 VAT/EORI；地址库编码口径告警；layout 未核对不当作可信模板 | 重分仓后发货单 provider 为空 → 报「未知货代」；建议分仓确认时把货代落到本地计划 |
 | 7 | 货代下单 | `fw_import` | 人工核对后确认 | 表单 + FBA | 货代平台运单 | 先查重（fail-closed）；确认闸=FBA；上传异常提示「状态未知先 fw_query」 | 新承运商（联航/拓进等）未在站点映射；可动态映射 |
 | 7.5 | 真实查单确认 | `fw_query --site X --fba FBA…`（`pipeline_labels` 也会按 FBA 回查） | 人工/自动 | 平台运单 | 运单号 + 逐箱码 | **查不到 = 可能没下成功，停**；`pipeline_labels` 查不到只告警不阻断 | 建议 pipeline_labels 前置硬闸；当前下单结果以平台运单为准 |
 | 5 | 追踪回填 | `pipeline_track` / `track_upload` | 自动 | 货代运单逐箱码 | 领星 updateShipmentTrack | 无码只报不写；LTL 走主运单 | 开放接口读不回，人工页面核；无法自动验证 |
