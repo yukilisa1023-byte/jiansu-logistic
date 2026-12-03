@@ -186,6 +186,28 @@ class MultiLineCustomsTest(TestCase):
         c = Customs.objects.get(src_file__contains="无国家.xlsx")
         self.assertEqual(c.country, "FR")   # 计划国家优先,文件名没有国家也无所谓
 
+    def test_provider_prefers_plan_channel(self) -> None:
+        import openpyxl
+        from jiansu_logistics.lingxing.models import Channel
+        Channel.objects.create(lingxing_id="1001", channel_name="测试渠道",
+                               provider_name="欧克国际")
+        upsert_plan({"ispg_id": 79, "seq": "RP-PV", "list": [
+            {"isp_id": 3, "sku": "KNEE-1", "msku": "M3", "nation": "德国",
+             "logistics_channel_id": "1001", "logistics_name": "测试渠道"}]})
+        PlanItem.objects.update(raw_json={"mws_relate": [
+            {"shipment_mws_sn": "FBA15ABC7777"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "临时文件夹"
+            d.mkdir()
+            wb = openpyxl.Workbook()
+            ws = wb.active
+            ws.append(["中文品名", "HS编码", "申报单价", "客户订单号"])
+            ws.append(["护膝", "6307909000", 2.5, "FBA15ABC7777"])
+            wb.save(d / "表单.xlsx")
+            sync.scan_customs(Path(tmp))
+        c = Customs.objects.get(src_file__contains="表单.xlsx")
+        self.assertEqual(c.provider, "欧克国际")
+
     def test_plan_country_correction_does_not_duplicate(self) -> None:
         import openpyxl
         upsert_plan({"ispg_id": 78, "seq": "RP-CN2", "list": [

@@ -131,6 +131,28 @@ def unclaimed_key(src_file: str, country: str, line_key: str = "") -> str:
     return f"{key}:{line_key}" if line_key else key
 
 
+def _plan_provider(fba: str, cache: dict | None = None) -> str:
+    """FBA → 发货计划渠道 → 渠道货代名;唯一时才用,文件夹名兜底。"""
+    if cache is not None and fba in cache:
+        return cache[fba]
+    from jiansu_logistics.lingxing.models import Channel
+    provider_names = set()
+    for it in PlanItem.objects.values("raw_json", "logistics_channel_id", "logistics_name"):
+        if fba not in str(it.get("raw_json") or ""):
+            continue
+        ch = None
+        if it.get("logistics_channel_id"):
+            ch = Channel.objects.filter(lingxing_id=str(it["logistics_channel_id"])).first()
+        if ch is None and it.get("logistics_name"):
+            ch = Channel.objects.filter(channel_name=it["logistics_name"]).first()
+        if ch and ch.provider_name:
+            provider_names.add(ch.provider_name)
+    out = next(iter(provider_names)) if len(provider_names) == 1 else ""
+    if cache is not None:
+        cache[fba] = out
+    return out
+
+
 def _plan_country(fba: str, cache: dict | None = None) -> str:
     """FBA → 发货计划行国家码(唯一时采用);查不到/多国返回空,由文件名兜底。"""
     if cache is not None and fba in cache:
@@ -160,6 +182,7 @@ def scan_customs(base_dir: Path) -> dict:
     rejected = {(v.src_file, v.sku, v.line_key or "")
                 for v in Verdict.objects.filter(verdict="reject")}
     country_cache: dict[str, str] = {}
+    provider_cache: dict[str, str] = {}
     for provider_dir in sorted(p for p in base_dir.iterdir() if p.is_dir()):
         provider = provider_dir.name
         for f in sorted(provider_dir.glob("*")):
@@ -179,6 +202,9 @@ def scan_customs(base_dir: Path) -> dict:
             # 国家:发货计划优先,文件名兜底(计划里 Nation 更可靠)
             country = (_plan_country(fba.group(0), country_cache) if fba else "") \
                 or row["country"]
+            # 货代:计划渠道→货代优先,文件夹名兜底
+            provider = (_plan_provider(fba.group(0), provider_cache) if fba else "") \
+                or provider
             row = {**row, "country": country}
             if fba:
                 kind, skus, why = attach_sku(fba.group(0))
@@ -187,9 +213,9 @@ def scan_customs(base_dir: Path) -> dict:
                         if (str(f), s, "") in rejected:
                             continue
                         # 计划国家纠正后,旧国家那条同源行要清掉,避免一国一版重复
-                        Customs.objects.filter(src_file=str(f), sku=s, provider=provider,
+                        Customs.objects.filter(src_file=str(f), sku=s,
                                                line_key="").exclude(
-                            country=row["country"]).delete()
+                            country=row["country"], provider=provider).delete()
                         Customs.objects.update_or_create(
                             src_file=str(f), sku=s, provider=provider,
                             country=row["country"],
@@ -205,8 +231,7 @@ def scan_customs(base_dir: Path) -> dict:
                 items = scan_items(f, provider)
                 if items:
                     # 无 FBA:清旧占位/旧国家/已删行,再按产品行重建
-                    Customs.objects.filter(src_file=str(f), sku="",
-                                           provider=provider).delete()
+                    Customs.objects.filter(src_file=str(f), sku="").delete()
                     base_key = unclaimed_key(str(f), row["country"])
                     Unclaimed.objects.filter(key__startswith=base_key).delete()
                     for idx, it in enumerate(items, 1):
@@ -232,9 +257,9 @@ def scan_customs(base_dir: Path) -> dict:
                     continue
             if (str(f), sku, "") in rejected:
                 continue
-            Customs.objects.filter(src_file=str(f), sku=sku, provider=provider,
+            Customs.objects.filter(src_file=str(f), sku=sku,
                                    line_key="").exclude(
-                country=row["country"]).delete()
+                country=row["country"], provider=provider).delete()
             obj, _ = Customs.objects.update_or_create(
                 src_file=str(f), sku=sku, provider=provider, country=row["country"],
                 defaults={**{k: v for k, v in row.items()
