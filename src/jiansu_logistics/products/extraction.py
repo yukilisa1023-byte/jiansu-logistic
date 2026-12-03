@@ -94,19 +94,26 @@ def map_fields(header: list, data: list) -> dict:
     out = {k: "" for k in HEADER_KEYS}
     for key, aliases in HEADER_KEYS.items():
         idx = None
-        for i, h in enumerate(header):
-            hu = h.strip().upper()
-            if not hu:
-                continue
-            # 中文品名别被「产品英文品名」先命中(欧克模板英文列在中文列前面)
-            if key == "name_cn" and ("英文" in h or "ENGLISH" in hu):
-                continue
-            if key == "hs_code":
-                match = any(a.upper() == hu or a.upper() in hu for a in aliases)
-            else:
-                match = any(a in h for a in aliases)
-            if match:
-                idx = i
+        # 按别名优先级找列(申报单价 > 单价 > 售价),不是按表头从左到右
+        for a in aliases:
+            for i, h in enumerate(header):
+                hu = h.strip().upper()
+                if not hu:
+                    continue
+                # 中文品名别被「产品英文品名」先命中(欧克模板英文列在中文列前面)
+                if key == "name_cn" and ("英文" in h or "ENGLISH" in hu):
+                    continue
+                # 售价别拿「链接销售价格」:那不是申报单价
+                if key == "price" and ("链接" in h or "URL" in hu or "销售" in h):
+                    continue
+                if key == "hs_code":
+                    match = a.upper() == hu or a.upper() in hu
+                else:
+                    match = a in h
+                if match:
+                    idx = i
+                    break
+            if idx is not None:
                 break
         if idx is not None:
             out[key] = _cell(data, idx)
@@ -181,10 +188,12 @@ def scan_file(path: Path, provider: str) -> dict | None:
     """扫描单个模板/表单,返回报关行 dict;认不出表头返回 None。"""
     rows = read_rows(path)
     hi = find_header(rows)
-    if hi < 0 or hi + 1 >= len(rows):
+    if hi < 0:
         return None
-    header, data = rows[hi], rows[hi + 1]
-    if not " ".join(data).strip():
+    header = rows[hi]
+    # 表头后可能有空行/分隔行,取第一条真正有内容的
+    data = next((r for r in rows[hi + 1:hi + 11] if " ".join(r).strip()), None)
+    if not data:
         return None
     fields = map_fields(header, data)
     return {

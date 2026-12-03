@@ -57,12 +57,17 @@ def enrich_products(skus: list[str]) -> tuple[int, str | None]:
                 Product.objects.create(
                     lingxing_id=_int(r.get("id")) or _stable_id(sku), sku=sku, **defaults)
             n += 1
-            for a in r.get("aux_relation_list") or []:
+            aux_list = r.get("aux_relation_list")
+            keep = []
+            for a in aux_list or []:
                 if a.get("aux_sku"):
+                    keep.append(a["aux_sku"])
                     Aux.objects.update_or_create(
                         sku=sku, aux_sku=a["aux_sku"],
                         defaults={"aux_name": a.get("aux_name") or "",
                                   "qty": _dec(a.get("aux_qty")) or 0})
+            if aux_list is not None:
+                Aux.objects.filter(sku=sku).exclude(aux_sku__in=keep).delete()
     return n, None
 
 
@@ -76,9 +81,13 @@ def link_listings() -> dict:
             defaults={"fnsku": it["fnsku"] or "", "sku": it["sku"] or "",
                       "shop_name": it["shop_name"] or ""})
         stats["listing"] += 1
-        if not it["sku"]:
+        key = f"msku:{it['msku']}"
+        if it["sku"]:
+            # 映射补上了就清掉旧待认领,别让缺口列表永远挂着
+            Unclaimed.objects.filter(key=key).delete()
+        else:
             _, created = Unclaimed.objects.update_or_create(
-                key=f"msku:{it['msku']}",
+                key=key,
                 defaults={"msku": it["msku"], "reason": "计划明细没给 sku",
                           "detail": f"fnsku={it['fnsku'] or ''}", "seen_in": "计划明细"})
             stats["unclaimed"] += bool(created)

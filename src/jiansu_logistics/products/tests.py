@@ -33,6 +33,12 @@ class ExtractionTest(SimpleTestCase):
         self.assertEqual(str(f["price"]), "2.5")
         self.assertEqual(f["currency"], "USD")
 
+    def test_price_prefers_declared_not_link_price(self) -> None:
+        header = ["产品链接销售价格", "产品申报单价", "产品海关编码"]
+        data = ["8.99", "1.5", "6307909000"]
+        f = extraction.map_fields(header, data)
+        self.assertEqual(str(f["price"]), "1.5")
+
     def test_name_cn_skips_english_column(self) -> None:
         # 欧克模板「产品英文品名」在「产品中文品名」前面,不能把英文当中文名
         header = ["产品英文品名*", "产品中文品名*", "产品海关编码*", "产品申报单价*"]
@@ -55,6 +61,21 @@ class ExtractionTest(SimpleTestCase):
         self.assertEqual(row["country"], "DE")
         self.assertEqual(row["src"], "template")
         self.assertEqual(row["hs_code"], "9004909000")
+
+    def test_scan_file_skips_blank_rows_after_header(self) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["品名", "HS编码", "单价"])
+        ws.append([])
+        ws.append(["", "", ""])
+        ws.append(["护膝", "6307909000", 2.5])
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "欧克护膝DE.xlsx"
+            wb.save(p)
+            row = extraction.scan_file(p, "欧克")
+        self.assertIsNotNone(row)
+        self.assertEqual(row["name_cn"], "护膝")
 
 
 class LinkTest(TestCase):
@@ -91,6 +112,27 @@ class LinkTest(TestCase):
         self.assertEqual(stats["listing"], 2)
         self.assertEqual(Listing.objects.get(msku="M9").sku, "")
         self.assertTrue(sync.Unclaimed.objects.filter(key="msku:M9").exists())
+
+    def test_link_listings_clears_stale_unclaimed(self) -> None:
+        self._plan([{"isp_id": 1, "sku": "", "msku": "M9", "fnsku": "X9", "sid": 7}])
+        sync.link_listings()
+        self.assertTrue(sync.Unclaimed.objects.filter(key="msku:M9").exists())
+        PlanItem.objects.filter(msku="M9").update(sku="FIXED-SKU")
+        sync.link_listings()
+        self.assertFalse(sync.Unclaimed.objects.filter(key="msku:M9").exists())
+
+    def test_enrich_removes_stale_aux(self) -> None:
+        from jiansu_logistics.lingxing.models import Product
+        from .models import Aux
+        Product.objects.create(lingxing_id=1, sku="P1")
+        Aux.objects.create(sku="P1", aux_sku="OLD", qty=1)
+        data = ([{"sku": "P1", "aux_relation_list": [
+            {"aux_sku": "NEW", "aux_name": "新辅料", "aux_qty": 2}]}], None)
+        with patch("jiansu_logistics.products.sync.client.call", return_value=data):
+            n, err = sync.enrich_products(["P1"])
+        self.assertIsNone(err)
+        self.assertEqual(list(Aux.objects.filter(sku="P1").values_list("aux_sku", flat=True)),
+                         ["NEW"])
 
     def test_verdict_mirrors_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

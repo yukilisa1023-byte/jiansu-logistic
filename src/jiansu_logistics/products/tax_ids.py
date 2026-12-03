@@ -34,7 +34,8 @@ def resolve(sid=None, shop_name: str = "", country: str = "",
     db = lookup(sid, shop_name, country)
     got_vat = vat or db.get("vat", "")
     got_eori = eori or db.get("eori", "")
-    how = "命令行" if vat or eori else ("店铺税号档案" if db else "未找到")
+    has_db = bool(db.get("vat") or db.get("eori"))
+    how = "命令行" if vat or eori else ("店铺税号档案" if has_db else "未找到")
     return got_vat, got_eori, how
 
 
