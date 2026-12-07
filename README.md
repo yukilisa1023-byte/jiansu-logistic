@@ -81,7 +81,7 @@ uv run python manage.py pipeline_labels --plan RP…              # 下单后从
 
 `pipeline_labels` 按计划里的 FBA 查货代运单，下载系统标签到 `data/fw_labels/<货代>/<计划>/`;会话失效先 `fw_login --site <货代>`。
 
-多票加速(2026-12-07):`pipeline_run` 各票发票生成、`pipeline_labels` 各票查单下载、`pipeline_track` 各票追踪查询都并发跑(输出仍按 FBA 顺序);每票内部有写接口或确认闸的步骤未并发。
+多票加速(2026-12-07):`pipeline_run` 各票发票生成、`pipeline_labels` 各票查单下载、`pipeline_track` 各票追踪查询都并发跑(输出仍按 FBA 顺序);每票内部有写接口或确认闸的步骤未并发。实测(经服务器 SOCKS 隧道):发货单详情 1.05s、`plan_context` 1.2s;`pipeline_status --online` 10 计划串行 23.0s → 并发 17.5s,余下时间是客户端 0.6s/次限流间隔。
 
 建 STA 防重复(2026-12-03):提交前按 planName **完全相等**+sid 回查领星:唯一有效任务才复用,多个候选拒绝;提交前落 `data/sta_pending/` 标记,进程在回写 inboundPlanId 前死掉时重跑会被拦下,确认领星没建出来后删标记再重试。成功回写本地后标记自动清。
 
