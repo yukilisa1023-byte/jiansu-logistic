@@ -91,7 +91,7 @@ class Command(BaseCommand):
                              provider=provider, out=str(out),
                              warehouse=opts["warehouse"],
                              channel=ctx.get("channel") or "",
-                             vat=vat, eori=eori)
+                             vat=vat, eori=eori, stdout=self.stdout)
                 mark_unverified(out, opts["fba"])
                 self.stdout.write(self.style.SUCCESS(f"{provider} 发票已出: {out}"))
                 self._verify_notice(out)

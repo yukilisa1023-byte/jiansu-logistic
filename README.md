@@ -81,6 +81,8 @@ uv run python manage.py pipeline_labels --plan RP…              # 下单后从
 
 `pipeline_labels` 按计划里的 FBA 查货代运单，下载系统标签到 `data/fw_labels/<货代>/<计划>/`;会话失效先 `fw_login --site <货代>`。
 
+多票加速(2026-12-07):`pipeline_run` 各票发票生成、`pipeline_labels` 各票查单下载、`pipeline_track` 各票追踪查询都并发跑(输出仍按 FBA 顺序);每票内部有写接口或确认闸的步骤未并发。
+
 建 STA 防重复(2026-12-03):提交前按 planName **完全相等**+sid 回查领星:唯一有效任务才复用,多个候选拒绝;提交前落 `data/sta_pending/` 标记,进程在回写 inboundPlanId 前死掉时重跑会被拦下,确认领星没建出来后删标记再重试。成功回写本地后标记自动清。
 
 发飞书给打包：
@@ -157,7 +159,7 @@ uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
 uv run python manage.py pipeline_status --limit 30
 ```
 
-页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档 —— 命令加 `--online` 逐计划查 STA 详情/装箱/分仓校正(需 SOCKS 隧道,较慢):
+页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档 —— 命令加 `--online` 逐计划查 STA 详情/装箱/分仓校正(需 SOCKS 隧道;跨计划并发查,限流仍由客户端串行):
 
 ```bash
 uv run python manage.py pipeline_status --limit 30 --online

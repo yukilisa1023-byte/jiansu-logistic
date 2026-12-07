@@ -6,6 +6,8 @@
   有箱    → 读分仓;没确认 → 停在人工分仓
   已确认  → 自动出箱唛 + 各家发票/货单 → 停在人工核对后下单
 """
+import io
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.conf import settings
@@ -89,28 +91,20 @@ class Command(BaseCommand):
         if not fbas:
             raise CommandError("分仓货件没带 FBA 号")
 
+        # 每票的货代解析 + 发票生成互不依赖:并发跑(每票输出缓冲后按顺序打印)
+        with ThreadPoolExecutor(max_workers=min(3, len(fbas))) as pool:
+            results = list(pool.map(
+                lambda f: self._generate(plan, f, overwrite, warehouse), fbas))
+
         produced = []
         errors = []
-        for fba in fbas:
-            provider = provider_of(fba) or norm_provider(plan_provider(plan))
-            if provider in form_builder.LAYOUTS:
-                out = FORMS_DIR / f"{provider}_{fba}.xlsx"
-            elif provider == "开源通达":
-                out = FORMS_DIR / f"开源通达发票_{fba}.xlsx"
+        for r in results:
+            if r.get("log"):
+                self.stdout.write(r["log"].rstrip())
+            if r.get("error"):
+                errors.append(r["error"])
             else:
-                errors.append(
-                    f"{fba}: 未知货代 {provider or '-'}(分仓确认时未快照货代,"
-                    "先 sync_master --only plans 并确认渠道有货代名)")
-                continue
-            if out.exists() and not overwrite:
-                produced.append((fba, provider, out, "已存在,跳过"))
-                continue
-            try:
-                call_command("invoice_build", fba=fba, plan=plan, out=str(out),
-                             overwrite=overwrite, warehouse=warehouse)
-                produced.append((fba, provider, out, "新生成"))
-            except Exception as e:  # 单票失败不影响其他票
-                errors.append(f"{fba}: {e}")
+                produced.append((r["fba"], r["provider"], r["path"], r["note"]))
 
         self.stdout.write("\n结果:")
         for fba, provider, path, note in produced:
@@ -129,6 +123,30 @@ class Command(BaseCommand):
                 f"  fw_import --site {provider} --file \"{path}\" --confirm {fba}")
         if errors:
             raise CommandError("有票未出单,先补报关行/模板再重跑")
+
+    def _generate(self, plan: str, fba: str, overwrite: bool,
+                  warehouse: str) -> dict:
+        """单票(线程内跑):解析货代 → 出发票,输出收进缓冲,主线程按序打印。"""
+        provider = provider_of(fba) or norm_provider(plan_provider(plan))
+        if provider in form_builder.LAYOUTS:
+            out = FORMS_DIR / f"{provider}_{fba}.xlsx"
+        elif provider == "开源通达":
+            out = FORMS_DIR / f"开源通达发票_{fba}.xlsx"
+        else:
+            return {"fba": fba, "error": (
+                f"{fba}: 未知货代 {provider or '-'}(分仓确认时未快照货代,"
+                "先 sync_master --only plans 并确认渠道有货代名)")}
+        if out.exists() and not overwrite:
+            return {"fba": fba, "provider": provider, "path": out, "note": "已存在,跳过"}
+        buf = io.StringIO()
+        try:
+            call_command("invoice_build", fba=fba, plan=plan, out=str(out),
+                         overwrite=overwrite, warehouse=warehouse,
+                         stdout=buf, stderr=buf)
+            return {"fba": fba, "provider": provider, "path": out, "note": "新生成",
+                    "log": buf.getvalue()}
+        except Exception as e:  # 单票失败不影响其他票
+            return {"fba": fba, "error": f"{fba}: {e}", "log": buf.getvalue()}
 
     def _create_sta(self, plan: str, confirm: str):
         if PlanItem.objects.filter(plan__seq=plan).exclude(sta_inbound_plan_id="").exists():

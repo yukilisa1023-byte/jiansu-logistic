@@ -4,6 +4,7 @@
 只读货代平台,不下单、不改状态。会话失效先 fw_login。
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.conf import settings
@@ -57,39 +58,16 @@ class Command(BaseCommand):
 
         done = 0
         manifests: dict[Path, list] = {}
-        for code in fbas:
-            ctx, _ = plan_context(plan, code)
-            provider = (ctx or {}).get("provider") or plan_provider(plan)
-            site = site_for_provider(provider)
-            if not site:
-                self.stdout.write(self.style.WARNING(
-                    f"{code}: {unknown_site_hint(provider)}"))
+        # 每票 FBA 的货代查询/下载互不依赖:并发,打印按 FBA 顺序
+        with ThreadPoolExecutor(max_workers=min(4, len(fbas))) as pool:
+            results = list(pool.map(
+                lambda c: self._fetch(plan, c, sid_of.get(c, 0)), fbas))
+        for it in results:
+            if it.get("warning"):
+                self.stdout.write(self.style.WARNING(it["warning"]))
                 continue
-            try:
-                rows = portal.find_by_fba(site, code)
-            except portal.SessionExpired as e:
-                raise CommandError(f"{e}\n先跑: fw_login --site {site}")
-            if not rows:
-                self.stdout.write(self.style.WARNING(f"{code} @ {site}: 还没下单"))
-                continue
-            ids = [r["_id"] for r in rows]
-            boxes, _ = track_ops.fetch_boxes(sid_of.get(code, 0), code)
-            skus = {p.get("sku") for b in boxes or [] for p in b.get("products") or []
-                    if p.get("sku")}
-            name_by_sku = {p.sku: p.product_name
-                           for p in Product.objects.filter(sku__in=skus)}
-            goods = goods_by_box(boxes or [], name_by_sku)
-            out_dir = (Path(settings.BASE_DIR) / "data" / "fw_labels" / site / plan)
-            path, err = portal.download_labels(site, ids, out_dir)
-            if err:
-                raise CommandError(f"{code} 下载标签失败: {err}")
-            self.stdout.write(self.style.SUCCESS(
-                f"{code} {rows[0]['运单号']} → {path}"))
-            manifests.setdefault(out_dir, []).append({
-                "fba": code, "sn": rows[0]["运单号"], "site": site,
-                "file": str(path), "country": (ctx or {}).get("country") or "",
-                "box_count": len(boxes or []), "goods": goods,
-            })
+            self.stdout.write(self.style.SUCCESS(it["msg"]))
+            manifests.setdefault(it["out_dir"], []).append(it["manifest"])
             done += 1
         for out_dir, items in manifests.items():
             (out_dir / "manifest.json").write_text(
@@ -105,3 +83,37 @@ class Command(BaseCommand):
         self.stdout.write(f"完成 {done}/{len(fbas)} 票")
         self.stdout.write(f"下一步: 发打包群 → feishu_send_labels --plan {plan};"
                           f"次日追踪 → pipeline_track --plan {plan}")
+
+    def _fetch(self, plan: str, code: str, sid: int) -> dict:
+        """单票(线程内跑):查货代运单 + 下载系统标签 PDF。"""
+        ctx, _ = plan_context(plan, code)
+        provider = (ctx or {}).get("provider") or plan_provider(plan)
+        site = site_for_provider(provider)
+        if not site:
+            return {"warning": f"{code}: {unknown_site_hint(provider)}"}
+        try:
+            rows = portal.find_by_fba(site, code)
+        except portal.SessionExpired as e:
+            raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+        if not rows:
+            return {"warning": f"{code} @ {site}: 还没下单"}
+        ids = [r["_id"] for r in rows]
+        boxes, _ = track_ops.fetch_boxes(sid, code)
+        skus = {p.get("sku") for b in boxes or [] for p in b.get("products") or []
+                if p.get("sku")}
+        name_by_sku = {p.sku: p.product_name
+                       for p in Product.objects.filter(sku__in=skus)}
+        goods = goods_by_box(boxes or [], name_by_sku)
+        sn = rows[0]["运单号"]
+        out_dir = Path(settings.BASE_DIR) / "data" / "fw_labels" / site / plan
+        path, err = portal.download_labels(site, ids, out_dir)
+        if err:
+            raise CommandError(f"{code} 下载标签失败: {err}")
+        return {
+            "ok": True, "msg": f"{code} {sn} → {path}", "out_dir": out_dir,
+            "manifest": {
+                "fba": code, "sn": sn, "site": site, "file": str(path),
+                "country": (ctx or {}).get("country") or "",
+                "box_count": len(boxes or []), "goods": goods,
+            },
+        }

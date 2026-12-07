@@ -15,6 +15,7 @@
 import hashlib
 import io as _io
 import re
+import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
@@ -160,7 +161,10 @@ def _download_pic(url: str) -> Path | None:
         im.verify()
         ext = "." + (im.format or "JPEG").lower().replace("jpeg", "jpg")
         dst = IMG_DIR / (key + ext)
-        dst.write_bytes(data)
+        # 并发下载时写临时文件再原子替换,别让另一个线程读到半张图
+        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(data)
+        tmp.replace(dst)
         return dst
     except Exception:
         return None
@@ -197,11 +201,55 @@ def _shipment_has_fba(ship, fba: str) -> bool:
     return bool(got and fba in got)
 
 
+# FBA -> 候选发货单索引。每次调用都全表 string(raw_json) 太慢(1499 行 ≈ 0.2s,
+# 一次管线要扫好几遍);按 (行数, 最后同步时间) 失效,同步落库后自动重建。
+_FBA_INDEX: dict[str, list] | None = None
+_FBA_INDEX_KEY: tuple | None = None
+_INDEX_LOCK = threading.Lock()
+
+
+def _fba_index() -> dict[str, list]:
+    from django.db.models import Count, Max
+
+    global _FBA_INDEX, _FBA_INDEX_KEY
+    agg = Shipment.objects.aggregate(n=Count("id"), latest=Max("synced_at"))
+    key = (agg["n"], agg["latest"])
+    if _FBA_INDEX is not None and key == _FBA_INDEX_KEY:
+        return _FBA_INDEX
+    with _INDEX_LOCK:
+        if _FBA_INDEX is not None and key == _FBA_INDEX_KEY:
+            return _FBA_INDEX
+        idx = _build_fba_index()
+        _FBA_INDEX, _FBA_INDEX_KEY = idx, key
+        return idx
+
+
+def _build_fba_index() -> dict[str, list]:
+    from types import SimpleNamespace
+
+    idx: dict[str, list] = {}
+    rows = Shipment.objects.only(
+        "shipment_sn", "logistics_channel_name", "logistics_provider_name",
+        "destination_fulfillment_center_id", "raw_json").order_by("id")
+    for s in rows:
+        keys = set()
+        for tok in re.findall(r"FBA[0-9A-Z]{6,}", str(s.raw_json or "")):
+            keys.update((tok, tok[:12]))   # 箱号/长串取前 12 位货件号
+        if not keys:
+            continue
+        ns = SimpleNamespace(
+            shipment_sn=s.shipment_sn,
+            logistics_channel_name=s.logistics_channel_name,
+            logistics_provider_name=s.logistics_provider_name,
+            destination_fulfillment_center_id=s.destination_fulfillment_center_id)
+        for f in keys:
+            idx.setdefault(f, []).append(ns)
+    return idx
+
+
 def shipment_for_fba(fba: str):
-    for s in Shipment.objects.only("shipment_sn", "logistics_channel_name",
-                                   "logistics_provider_name",
-                                   "destination_fulfillment_center_id", "raw_json"):
-        if fba in str(s.raw_json or "") and _shipment_has_fba(s, fba):
+    for s in _fba_index().get(fba, []):
+        if _shipment_has_fba(s, fba):
             return s
     return None
 

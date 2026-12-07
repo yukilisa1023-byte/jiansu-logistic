@@ -1,5 +1,6 @@
 """计划阶段判定(本地数据,不打接口)。"""
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.conf import settings
@@ -93,6 +94,17 @@ def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
             return 1
         return vals[0]
 
+    # --online:跨计划并发核对(每计划 3-4 个串行接口太慢);全局限流锁仍在 client 里
+    online_states: dict[str, tuple] = {}
+    if online:
+        todo = [seq for seq, items in items_by_plan.items()
+                if any(it.sta_inbound_plan_id for it in items)
+                or any((it.raw_json or {}).get("mws_relate") for it in items)]
+        if todo:
+            with ThreadPoolExecutor(max_workers=min(6, len(todo))) as pool:
+                for seq, state in zip(todo, pool.map(_online_state, todo)):
+                    online_states[seq] = state
+
     out = []
     for seq, items in items_by_plan.items():
         first = items[0]
@@ -108,7 +120,7 @@ def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
         accepted = True if first.plan.placement_accepted_at else None
         online_err = ""
         if online and has_sta:
-            st, oerr = _online_state(seq)
+            st, oerr = online_states.get(seq, (None, "状态未取到"))
             if st:
                 fbas = st["fbas"]
                 if st["boxes_known"]:

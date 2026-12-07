@@ -8,6 +8,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 
+from .management.commands import pipeline_labels, pipeline_track
 from .management.commands.pipeline_run import provider_of
 from .management.commands.pipeline_track import ready_pairs
 from .models import Shipment
@@ -88,6 +89,39 @@ class StaCrashWindowTest(TestCase):
         self.assertIsNone(pid)
         self.assertIn("中断", err)
         call.assert_not_called()
+
+
+class ParallelInspectTest(TestCase):
+    """并发查单的单元部件:单票 helper 的行为(线程池只是包一层)。"""
+
+    def test_track_inspect_found_and_not_found(self):
+        cmd = pipeline_track.Command()
+        with patch.object(pipeline_track, "plan_context",
+                          return_value=({"provider": "欧克国际"}, None)), \
+                patch.object(pipeline_track.portal, "find_by_fba",
+                             side_effect=[[{"运单号": "SN1", "_id": 1}], []]), \
+                patch.object(pipeline_track.portal, "box_tracking_map",
+                             return_value={"FBA1U000001": "TRK1"}):
+            hit = cmd._inspect("RP1", {"fba": "FBA15AAA111", "ship_id": "sh1"})
+            miss = cmd._inspect("RP1", {"fba": "FBA15BBB222", "ship_id": "sh2"})
+        self.assertEqual(hit["sn"], "SN1")
+        self.assertEqual(hit["pairs"], [{"box_id": "FBA1U000001", "tracking_id": "TRK1"}])
+        self.assertTrue(miss["not_found"])
+
+    def test_labels_fetch_warns_and_succeeds(self):
+        cmd = pipeline_labels.Command()
+        with patch.object(pipeline_labels, "plan_context",
+                          return_value=({"provider": "欧克国际"}, None)), \
+                patch.object(pipeline_labels.portal, "find_by_fba",
+                             side_effect=[[{"运单号": "SN1", "_id": 7}], []]), \
+                patch.object(pipeline_labels.track_ops, "fetch_boxes",
+                             return_value=([], None)), \
+                patch.object(pipeline_labels.portal, "download_labels",
+                             return_value=(Path("data/fw_labels/SN1.pdf"), None)):
+            ok = cmd._fetch("RP1", "FBA15AAA111", 1)
+            miss = cmd._fetch("RP1", "FBA15BBB222", 1)
+        self.assertEqual(ok["manifest"]["sn"], "SN1")
+        self.assertIn("还没下单", miss["warning"])
 
 
 class OnlineStageTest(TestCase):

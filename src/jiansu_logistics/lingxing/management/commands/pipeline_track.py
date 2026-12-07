@@ -2,6 +2,8 @@
 
 默认 dry-run,只查/打印;--write 才写,且必须 --confirm <批次号>。
 """
+from concurrent.futures import ThreadPoolExecutor
+
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import portal
@@ -36,32 +38,28 @@ class Command(BaseCommand):
         if not ships:
             raise CommandError("STA 里没有 FBA 货件")
 
+        # 各票货代查询互不依赖:并发查,打印仍按 FBA 顺序
+        with ThreadPoolExecutor(max_workers=min(4, len(ships))) as pool:
+            infos = list(pool.map(lambda s: self._inspect(plan, s), ships))
+
         todo = []
-        for s in ships:
-            provider = self._provider(plan, s["fba"])
-            site = site_for_provider(provider)
-            if not site:
-                raise CommandError(f"{s['fba']}: {unknown_site_hint(provider)}")
-            try:
-                rows = portal.find_by_fba(site, s["fba"])
-            except portal.SessionExpired as e:
-                raise CommandError(f"{e}\n先跑: fw_login --site {site}")
-            if not rows:
-                self.stdout.write(f"{s['fba']} @ {site}: 货代平台查不到,可能还没下单")
+        for it in infos:
+            fba = it["fba"]
+            if it.get("not_found"):
+                self.stdout.write(f"{fba} @ {it['site']}: 货代平台查不到,可能还没下单")
                 continue
-            sn = rows[0]["运单号"]
-            boxes = portal.box_tracking_map(site, sn)
-            pairs = ready_pairs(boxes)
+            sn, pairs = it["sn"], it["pairs"]
             if not pairs:
-                self.stdout.write(f"{s['fba']} {sn}: 还没出逐箱追踪码")
+                self.stdout.write(f"{fba} {sn}: 还没出逐箱追踪码")
                 continue
-            if len(pairs) < len(boxes or {}):
+            if len(pairs) < it["n_boxes"]:
                 self.stdout.write(self.style.WARNING(
-                    f"{s['fba']} {sn}: {len(pairs)}/{len(boxes)} 箱有码,缺的等下轮"))
-            self.stdout.write(f"{s['fba']} {sn}:")
+                    f"{fba} {sn}: {len(pairs)}/{it['n_boxes']} 箱有码,缺的等下轮"))
+            self.stdout.write(f"{fba} {sn}:")
             for p in pairs:
                 self.stdout.write(f"  {p['box_id']} <- {p['tracking_id']}")
-            todo.append({**s, "site": site, "sn": sn, "pairs": pairs})
+            todo.append({"fba": fba, "ship_id": it["ship_id"],
+                         "site": it["site"], "sn": sn, "pairs": pairs})
 
         if not todo:
             self.stdout.write(self.style.WARNING("没有可回填的追踪码"))
@@ -86,3 +84,21 @@ class Command(BaseCommand):
     def _provider(self, plan: str, fba: str) -> str:
         ctx, _ = plan_context(plan, fba)
         return (ctx or {}).get("provider") or plan_provider(plan)
+
+    def _inspect(self, plan: str, ship: dict) -> dict:
+        """单票只读查询(线程内跑):货代查单 + 逐箱追踪码。"""
+        fba = ship["fba"]
+        provider = self._provider(plan, fba)
+        site = site_for_provider(provider)
+        if not site:
+            raise CommandError(f"{fba}: {unknown_site_hint(provider)}")
+        try:
+            rows = portal.find_by_fba(site, fba)
+        except portal.SessionExpired as e:
+            raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+        if not rows:
+            return {**ship, "site": site, "not_found": True}
+        sn = rows[0]["运单号"]
+        boxes = portal.box_tracking_map(site, sn)
+        return {**ship, "site": site, "sn": sn,
+                "pairs": ready_pairs(boxes), "n_boxes": len(boxes or {})}

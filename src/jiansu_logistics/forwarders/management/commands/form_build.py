@@ -117,12 +117,10 @@ class Command(BaseCommand):
         if not ctry:
             raise CommandError("地址里没有国家码,给 --country")
 
+        from jiansu_logistics.products.invoice_ops import plan_context
+        ctx, _ = plan_context(plan, fba)   # 渠道也用它,别再扫一遍发货单表
         if not channel:
-            from jiansu_logistics.lingxing.models import Shipment
-            ship_row = next((s for s in Shipment.objects.only("logistics_channel_name", "raw_json")
-                             if fba in str(s.raw_json or "")), None)
-            if ship_row:
-                channel = ship_row.logistics_channel_name
+            channel = (ctx or {}).get("channel") or ""
 
         layout_override = None
         if layout_file:
@@ -135,9 +133,7 @@ class Command(BaseCommand):
 
         try:
             # 税号按发货店铺×国家取档案;命令行显式值优先
-            from jiansu_logistics.products.invoice_ops import plan_context
             from jiansu_logistics.products.tax_ids import lookup as tax_lookup
-            ctx, _ = plan_context(plan, fba)
             tax_db = tax_lookup((ctx or {}).get("sid"), "", ctry)
             vat = vat or tax_db.get("vat", "")
             eori = eori or tax_db.get("eori", "")

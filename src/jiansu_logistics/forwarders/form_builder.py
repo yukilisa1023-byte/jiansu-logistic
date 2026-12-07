@@ -104,6 +104,7 @@ ADDR_FIELDS = ("name", "company", "addr1", "addr2", "addr3",
                "city", "state", "zip", "country", "phone", "email")
 
 INVOICE_DIR = Path.home() / "Desktop" / "货件信息"
+_DEFAULTS_CACHE: dict[tuple[str, str, str], dict] = {}
 # 发票头部字段全部按「标签→右侧值」读:各家模板坐标不同,不能共用一套固定坐标
 INVOICE_LABELS = {
     "channel": ("服务", "渠道"),
@@ -154,9 +155,14 @@ def _sheet_cells(path: Path) -> dict:
 
 
 def invoice_defaults(provider: str, fba: str) -> dict:
-    """同 FBA 已有真发票 → 复用其渠道/税号等头部值(不猜别的渠道)。"""
+    """同 FBA 已有真发票 → 复用其渠道/税号等头部值(不猜别的渠道)。
+    结果按目录+货代+FBA 缓存:一次管线里多票 FBA 不重复扫同一堆历史发票。"""
+    key = (str(INVOICE_DIR), provider, fba)
+    if key in _DEFAULTS_CACHE:
+        return dict(_DEFAULTS_CACHE[key])
     folder = INVOICE_DIR / provider
     if not folder.exists():
+        _DEFAULTS_CACHE[key] = {}
         return {}
     hits = []
     for f in sorted(folder.iterdir()):
@@ -173,13 +179,15 @@ def invoice_defaults(provider: str, fba: str) -> dict:
             f"同 FBA {fba} 命中 {len(hits)} 份历史发票({', '.join(f.name for f, _ in hits)}),"
             "不能自动选默认值;先清理到只剩一份")
     if not hits:
+        _DEFAULTS_CACHE[key] = {}
         return {}
     out = {}
     for k, labels in INVOICE_LABELS.items():
         v = label_value(hits[0][1], labels)
         if v:
             out[k] = v
-    return out
+    _DEFAULTS_CACHE[key] = out
+    return dict(out)
 
 
 def _num(v):
