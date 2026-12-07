@@ -469,9 +469,19 @@ def build_rows(ctx: dict, boxes: list[dict], lay: dict | None = None
     return rows, mixed, missing
 
 
-def derive_tax(channel: str) -> str:
+# 国家 → 税制(业务口径:法国、英国走自税递延;德国走包税)。
+# 渠道名里常带「递延」二字(运输术语),不能拿来判税制。
+COUNTRY_TAX = {"DE": "包税", "FR": "自税递延", "GB": "自税递延"}
+
+
+def derive_tax(channel: str, country: str = "") -> str:
+    ctry = (country or "").upper().strip()
+    if ctry in COUNTRY_TAX:
+        return COUNTRY_TAX[ctry]
     text = channel or ""
-    if "自税" in text or "递延" in text or "VAT" in text.upper() or "PVA" in text:
+    if "自税" in text or "VAT" in text.upper() or "PVA" in text:
+        return "自税递延"
+    if "递延" in text:
         return "自税递延"
     if "包税" in text:
         return "包税"
@@ -500,7 +510,7 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     if not ctx["sid"]:
         return None, f"批次 {plan_seq} 没有店铺 sid"
 
-    tax = tax or derive_tax(ctx.get("channel") or "")
+    tax = tax or derive_tax(ctx.get("channel") or "", ctx.get("country") or "")
     if not tax:
         return None, "无法从渠道名推断交税方式:给 --tax(包税/自税递延)"
     need_tax_id = layout_has(lay, "vat") and ("自税" in tax or "递延" in tax)

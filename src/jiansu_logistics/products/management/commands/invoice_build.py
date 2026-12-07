@@ -68,7 +68,7 @@ class Command(BaseCommand):
         reg_company = opts["reg_company"] or tax_db.get("reg_company", "")
         reg_addr = opts["reg_addr"] or tax_db.get("reg_addr", "")
         shop_link = opts["shop_link"] or tax_db.get("shop_link", "")
-        tax_label = opts["tax"] or invoice_ops.derive_tax(ctx.get("channel") or "")
+        tax_label = opts["tax"] or invoice_ops.derive_tax(ctx.get("channel") or "", ctx.get("country") or "")
         if tax_label == "自税递延" and not (vat and eori):
             from jiansu_logistics.products.tax_ids import note_missing
             key = note_missing(ctx.get("sid"), "", ctx.get("country") or "",
