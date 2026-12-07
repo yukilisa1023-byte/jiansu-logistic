@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 
 import requests
@@ -25,6 +26,8 @@ IP_CACHE_TTL = 600
 
 _token = None
 _LAST_REQ = [0.0]
+# 多线程 web/gunicorn 下限流计数要串行;命令单线程时无额外开销
+_RATE_LOCK = threading.Lock()
 
 _PATH_GAP = {
     "/erp/sc/data/fba_report/shipmentPlanLists": 3.0,
@@ -170,11 +173,12 @@ def call(path: str, body: dict | None = None, method: str = "POST"):
     cred = _cred()
     host = cred["host"]
     for attempt in (0, 1, 2, 3, 4):
-        gap = time.time() - _LAST_REQ[0]
-        need = max(0.6, _PATH_GAP.get(path, 0))
-        if gap < need:
-            time.sleep(need - gap)
-        _LAST_REQ[0] = time.time()
+        with _RATE_LOCK:
+            gap = time.time() - _LAST_REQ[0]
+            need = max(0.6, _PATH_GAP.get(path, 0))
+            if gap < need:
+                time.sleep(need - gap)
+            _LAST_REQ[0] = time.time()
         token, err = get_token(force=attempt == 1)
         if err:
             return None, err

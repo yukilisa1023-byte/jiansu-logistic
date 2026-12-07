@@ -11,6 +11,7 @@ import base64
 import json
 
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -40,6 +41,10 @@ class SessionExpired(Exception):
     pass
 
 
+class TransientError(RuntimeError):
+    """网络抖动(可安全重试的读请求);仍是 RuntimeError,调用方原有捕获不变。"""
+
+
 def cookies(site: str) -> str:
     st = state_path(site)
     if not st.exists():
@@ -66,11 +71,21 @@ def _request(site: str, path: str, body=None, method=None, timeout=30):
             raise SessionExpired(f"HTTP {e.code}(会话多半失效,重跑 fw_login --site {site})")
         raise RuntimeError(f"{site} 接口 HTTP {e.code}")
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise RuntimeError(f"连不上 {site}: {getattr(e, 'reason', e)}")
+        raise TransientError(f"连不上 {site}: {getattr(e, 'reason', e)}")
 
 
-def get(site: str, path: str, body=None, method=None):
-    raw = _request(site, path, body, method)
+def get(site: str, path: str, body=None, method=None, retries: int = 0):
+    """retries 只给只读查询用;取消/下单等有副作用的 GET 保持 0,绝不自动重发。"""
+    attempt = 0
+    while True:
+        try:
+            raw = _request(site, path, body, method)
+            break
+        except TransientError:
+            if attempt >= retries:
+                raise
+            attempt += 1
+            time.sleep(attempt)
     try:
         env = json.loads(raw)
     except ValueError:
@@ -145,7 +160,7 @@ def parse_shipments(data: dict) -> list[dict]:
 def shipments(site: str, tab="all", page=1, size=100, keyword=""):
     body = {"timeLimit": 0, "page": page, "pageSize": size, "activeTab": tab,
             "scenes": 0, "keywords": keyword}
-    data = get(site, ENDPOINTS["shipments"], body)
+    data = get(site, ENDPOINTS["shipments"], body, retries=1)
     total = (((data or {}).get("components") or {}).get("gridView") or {}).get(
         "table", {}).get("pagination", {}).get("total")
     return parse_shipments(data), total
@@ -202,7 +217,7 @@ def box_tracking_map(site: str, sn: str):
     hit = find_by_sn(site, sn)
     if not hit:
         return None
-    d = get(site, ENDPOINTS["detail"], {"id": hit["_id"]})
+    d = get(site, ENDPOINTS["detail"], {"id": hit["_id"]}, retries=1)
     out = {}
     for obj in _walk_objs(d, "outer_carrier_code"):
         box = next((x for x in _lines(obj.get("number"))

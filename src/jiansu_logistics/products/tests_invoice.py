@@ -1,6 +1,8 @@
+from unittest.mock import patch
+
 from django.test import SimpleTestCase, TestCase
 
-from jiansu_logistics.lingxing.models import Product
+from jiansu_logistics.lingxing.models import Product, Shipment
 from jiansu_logistics.products import invoice_ops
 from jiansu_logistics.products.models import Customs
 
@@ -19,6 +21,34 @@ class InvoicePureTests(SimpleTestCase):
     def test_qty_totals_across_boxes(self):
         rows = [{"sku": "A", "qty": 205}, {"sku": "B", "qty": 205}, {"sku": "B", "qty": 205}]
         self.assertEqual(invoice_ops.qty_totals(rows), {"A": 205, "B": 410})
+
+
+class ShipmentFbaCacheTests(TestCase):
+    def setUp(self):
+        invoice_ops._FBA_SET_CACHE.clear()
+
+    def test_detail_called_once_per_shipment(self):
+        # 一张发货单含两个 FBA:两个 FBA 都核验,只打一次详情接口
+        ship = Shipment.objects.create(
+            lingxing_id=5, shipment_sn="SPX1",
+            raw_json={"relate_list": [{"shipment_id": "FBA15AAA111"},
+                                      {"shipment_id": "FBA15BBB222"}]})
+        detail = {"box_list": [{"box_skus": [{"shipment_id": "FBA15AAA111"},
+                                             {"shipment_id": "FBA15BBB222"}]}]}
+        with patch.object(invoice_ops.client, "call",
+                          return_value=(detail, None)) as call:
+            self.assertTrue(invoice_ops._shipment_has_fba(ship, "FBA15AAA111"))
+            self.assertTrue(invoice_ops._shipment_has_fba(ship, "FBA15BBB222"))
+        self.assertEqual(call.call_count, 1)
+
+    def test_detail_error_fails_closed_and_cached(self):
+        ship = Shipment.objects.create(lingxing_id=6, shipment_sn="SPX2",
+                                       raw_json={})
+        with patch.object(invoice_ops.client, "call",
+                          return_value=(None, "网络错误")) as call:
+            self.assertFalse(invoice_ops._shipment_has_fba(ship, "FBA15AAA111"))
+            self.assertFalse(invoice_ops._shipment_has_fba(ship, "FBA15BBB222"))
+        self.assertEqual(call.call_count, 1)
 
 
 class InvoiceDbTests(TestCase):

@@ -1,5 +1,7 @@
 import io
+import json
 import tempfile
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -68,6 +70,26 @@ class PortalParseTest(SimpleTestCase):
                              ["B"])
             self.assertEqual(len(portal.find_by_fba("运达通", "FBA15TEST001",
                                                     include_cancelled=True)), 2)
+
+    def test_get_retries_transient_read_once(self) -> None:
+        class Resp:
+            def read(self):
+                return json.dumps({"success": 1, "data": {"x": 1}}).encode()
+        with patch.object(portal, "_OPENER") as opener, \
+                patch.object(portal, "cookies", return_value="a=b"), \
+                patch.object(portal.time, "sleep"):
+            opener.open.side_effect = [urllib.error.URLError("boom"), Resp()]
+            self.assertEqual(portal.get("欧克", "/rest/x", {}, retries=1),
+                             {"x": 1})
+            self.assertEqual(opener.open.call_count, 2)
+
+    def test_get_no_retry_by_default(self) -> None:
+        with patch.object(portal, "_OPENER") as opener, \
+                patch.object(portal, "cookies", return_value="a=b"):
+            opener.open.side_effect = urllib.error.URLError("boom")
+            with self.assertRaises(portal.TransientError):
+                portal.get("欧克", "/rest/tms/wos/shipment/cancel?id=1", None)
+            self.assertEqual(opener.open.call_count, 1)
 
     def test_provider_mapping(self) -> None:
         self.assertEqual(site_for_provider("百易卡航"), "百易")

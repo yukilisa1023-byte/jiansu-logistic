@@ -437,7 +437,7 @@ uv run python manage.py invoice_build --fba FBA… --plan RP… --no-images     
 - 一箱一行;混装箱(一箱多 SKU)**不自动拆**,列出来人工处理;混装箱走 `form_build`(它一箱多行展开),`invoice_build` 只适合单 SKU 箱。
 - `invoice_build --layout auto` 依赖 provider 解析(见上文断点②),解析不到就显式给 `--provider`。
 - 箱/箱内 SKU/图片取 `listShipmentBoxes`;报关字段取 `Customs(SKU×货代×国家)`,英文名从报关源表 `raw_json` 的「英文品名」列取;采购价/净重/描述取 `Product`。
-- 缺报关行/图片不静默:逐箱报 `缺 cn/en/hs/price` 或 `图片没拿到`。
+- 缺报关行/图片不静默:逐箱报 `缺 cn/en/hs/price` 或 `图片没拿到`;图片按 SKU 去重后并发下载(最多 6 张),整单缺一张仍失败。
 - 模板:`Desktop\货件信息\物流下单发票-资料填写 - 海外仓.xlsx`(通用)、`开源通达\开源通达滑雪镜德国.xlsx`;产物 `data/forms/<布局>发票_<FBA>.xlsx`,图片缓存 `data/img_cache/`。
 
 ## 货代平台
@@ -456,7 +456,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 货代名到平台站点:只认 `sites.py` 显式映射,不做名字包含猜测;未登记直接报「未接入」,先补映射。配送预览 `delivery_view` 改为货件并发查 transport_list(原 14s/货件串行)。
 
-货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);上传网络异常返回「状态未知,先 fw_query 核实」;取消先拦已收货/转运等不可撤状态,接口接受后回查「已取消」页签才算成功——有些平台不支持接口取消,会明确要求去网页/联系货代,不假装成功;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
+货代侧护栏:查单解析不出结构直接报错(查重 fail-closed);只读查询(运单列表/明细)网络抖动自动重试一次,取消/下单等有副作用的请求绝不自动重发;上传网络异常返回「状态未知,先 fw_query 核实」;取消先拦已收货/转运等不可撤状态,接口接受后回查「已取消」页签才算成功——有些平台不支持接口取消,会明确要求去网页/联系货代,不假装成功;运达通自税递延必须 `--channel`(不默认包税);不带 `--warehouse` 会用分仓仓码并打印告警(地址库要「仓码-邮编」)。飞书只发箱唛/货唛两类 PDF(命令内 allowlist)。
 
 `fw_import` 表单口径:只收 .xls/.xlsx;客户单号扫全部 sheet 前 100 行×50 列,大小写归一;公式无缓存值时读公式串兜底;文件含多个 FBA 时 `--confirm` 必须逗号原样列全(查重也覆盖全部)。查重排除「已取消」运单——取消后可以重下同一 FBA,标签也不会拿旧取消单。
 

@@ -16,6 +16,7 @@ import hashlib
 import io as _io
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -175,23 +176,25 @@ def _clear_detail(ws, start: int):
 
 
 _DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
-_verified: dict[tuple[str, str], bool] = {}
+# 发货单号 -> 实时核验过的 FBA 集合;None = 详情接口失败(本次进程内不再重试)
+_FBA_SET_CACHE: dict[str, frozenset[str] | None] = {}
 
 
 def _shipment_has_fba(ship, fba: str) -> bool:
-    key = (ship.shipment_sn, fba)
-    if key in _verified:
-        return _verified[key]
-    detail, err = client.call(_DETAIL, {"shipment_sn": ship.shipment_sn})
-    ok = False
-    if not err:
-        for b in (detail or {}).get("box_list") or []:
-            for p in b.get("box_skus") or []:
-                if p.get("shipment_id") == fba:
-                    ok = True
-                    break
-    _verified[key] = ok
-    return ok
+    """本地 raw 只当线索;必须用实时发货单详情确认这张 FBA 还在单里。
+    一张发货单只查一次详情:同单多 FBA / 同批次重复调用不再重复打接口。"""
+    sn = ship.shipment_sn
+    if sn not in _FBA_SET_CACHE:
+        detail, err = client.call(_DETAIL, {"shipment_sn": sn})
+        got = None
+        if not err:
+            got = frozenset(
+                p.get("shipment_id")
+                for b in (detail or {}).get("box_list") or []
+                for p in b.get("box_skus") or [] if p.get("shipment_id"))
+        _FBA_SET_CACHE[sn] = got
+    got = _FBA_SET_CACHE[sn]
+    return bool(got and fba in got)
 
 
 def shipment_for_fba(fba: str):
@@ -459,13 +462,17 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     if err:
         return rep, err
 
-    # 图片先全部验证,缺一张就失败
+    # 图片先全部验证,缺一张就失败;按 SKU 去重后并发下载(外链 CDN,串行太慢)
     pics: dict[str, Path | None] = {}
     if images and lay.get("cols", {}).get("pic"):
+        urls: dict[str, str] = {}
         for row in rows:
-            if row["sku"] not in pics:
-                pics[row["sku"]] = _download_pic(row.get("pic") or "")
-            if not pics[row["sku"]]:
+            urls.setdefault(row["sku"], row.get("pic") or "")
+        with ThreadPoolExecutor(max_workers=min(6, len(urls) or 1)) as pool:
+            pics_list = list(pool.map(_download_pic, urls.values()))
+        pics = dict(zip(urls, pics_list))
+        for row in rows:
+            if not pics.get(row["sku"]):
                 missing.append({"箱号": row["box"], "sku": row["sku"],
                                 "原因": "产品图片没拿到/解码失败"})
     if missing:
