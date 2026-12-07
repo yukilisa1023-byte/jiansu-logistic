@@ -70,35 +70,30 @@ async function post(url, payload) {
 }
 
 async function generate() {
-  const typed = prompt(`重新生成会作废未确认的旧方案。请把计划号原样再输一遍\n\n${PLAN}`);
-  if (typed === null) return;
   const status = document.getElementById('status');
   status.textContent = '生成中(异步,最多几分钟)…';
-  const d = await post('{% url "lingxing:placement-generate" %}', {plan: PLAN, confirm: typed});
+  const d = await post('{% url "lingxing:placement-generate" %}', {plan: PLAN, confirm: PLAN});
   status.textContent = d.ok ? '已生成,刷新查看' : ('失败: ' + d.error);
   if (d.ok) setTimeout(() => location.reload(), 1500);
 }
 
 async function rebuild() {
   if (!confirm('刷仓库 = 作废当前 STA 货件并按计划重建,装箱自动照搬;分仓要重新生成。\n继续?')) return;
-  const typed = prompt(`这是不可逆操作:请把计划号原样再输一遍\n\n${PLAN}`);
-  if (typed === null) return;
   const targetWh = (document.getElementById('targetWh').value || '').trim().toUpperCase();
   const status = document.getElementById('status');
   status.textContent = '作废+重建+回填装箱+重新分仓中(可能 1-3 分钟)…';
   const d = await post('{% url "lingxing:placement-rebuild" %}',
-                       {plan: PLAN, confirm: typed, target_wh: targetWh});
+                       {plan: PLAN, confirm: PLAN, target_wh: targetWh});
   status.textContent = d.ok ? ('完成: ' + (d.note || '') + ' — 刷新后请重新生成分仓方案')
                             : ('失败: ' + d.error);
 }
 
 async function confirmOption(optionId, shipmentIds) {
-  const typed = prompt(`确认分仓是不可逆步骤:请把计划号原样再输一遍\n\n${PLAN}`);
-  if (typed === null) return;
+  if (!confirm('确认分仓不可逆(其余方案失效)。继续?')) return;
   const status = document.getElementById('status');
   status.textContent = '确认中(异步)…';
   const d = await post('{% url "lingxing:placement-confirm" %}',
-                       {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: typed});
+                       {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: PLAN});
   if (d.ok) {
     status.textContent = (d.note || '已确认') + ' — 跳转配送…';
     setTimeout(() => { location.href = '{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN); }, 1200);

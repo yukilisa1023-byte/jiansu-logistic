@@ -80,15 +80,13 @@ async function submitAll() {
     return {shipment_id: s.shipment_id, window_id: wid, start: w.start || '', end: w.end || '',
             option_id: spd, transport_mode: pick('mode').value, ship_date: SHIP_DATE};
   });
-  const confirm = prompt(`提交配送预约:请把计划号原样再输一遍\n\n${PLAN}`);
-  if (confirm === null) return;
   const status = document.getElementById('status');
   status.textContent = '提交中(逐货件 锁时段→定服务)…';
   try {
     const resp = await fetch('{% url "lingxing:delivery-commit" %}', {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
-      body: JSON.stringify({plan: PLAN, confirm: confirm, selections: selections})
+      body: JSON.stringify({plan: PLAN, confirm: PLAN, selections: selections})
     });
     const d = await resp.json();
     if (d.error) { status.textContent = '失败: ' + d.error; return; }

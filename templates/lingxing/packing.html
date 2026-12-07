@@ -289,14 +289,12 @@ function payloadBoxes() {
 
 async function savePacking() {
   const status = document.getElementById('status');
-  const confirm = prompt(`确认写入领星:请把计划号原样再输一遍\n\n${PLAN}`);
-  if (confirm === null) return;
   status.textContent = '提交中…';
   try {
     const resp = await fetch('{% url "lingxing:packing-save" %}', {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
-      body: JSON.stringify({plan: PLAN, confirm: confirm, boxes: payloadBoxes()})
+      body: JSON.stringify({plan: PLAN, confirm: PLAN, boxes: payloadBoxes()})
     });
     const data = await resp.json();
     if (data.ok) {
