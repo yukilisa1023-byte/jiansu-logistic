@@ -212,9 +212,10 @@ def _walk_objs(node, key):
     return out
 
 
-def box_tracking_map(site: str, sn: str):
-    """{领星箱号: 承运商单号} —— 每箱一个单号,不是共用主单号。"""
-    hit = find_by_sn(site, sn)
+def box_tracking_map(site: str, sn: str, row_id=None):
+    """{领星箱号: 承运商单号} —— 每箱一个单号,不是共用主单号。
+    已有列表行(_id)时传入 row_id,省一次 find_by_sn 查询。"""
+    hit = {"_id": row_id} if row_id is not None else find_by_sn(site, sn)
     if not hit:
         return None
     d = get(site, ENDPOINTS["detail"], {"id": hit["_id"]}, retries=1)

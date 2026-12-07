@@ -307,15 +307,19 @@ def address_for_fba(plan_seq: str, fba: str) -> tuple[dict | None, str | None]:
     link, err = packing_ops.sta_link_for_fba(plan_seq, fba)
     if err:
         return None, err
-    view, err = placement_ops.placement_options(plan_seq, fba)
-    if err:
-        return None, err
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_view = pool.submit(placement_ops.placement_options, plan_seq, fba)
+        f_detail = pool.submit(sta_ops.fetch_detail, link["sid"],
+                               link["inbound_plan_id"])
+        view, err = f_view.result()
+        if err:
+            return None, err
+        detail, err = f_detail.result()
+        if err:
+            return None, f"读 STA 详情失败: {err}"
     accepted = [o for o in view.get("options") or [] if is_accepted(o.get("status"))]
     if not accepted:
         return None, "分仓还没确认,不能出发票"
-    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-    if err:
-        return None, f"读 STA 详情失败: {err}"
     shid_to_fba = {s.get("shipmentId"): s.get("shipmentConfirmationId")
                    for s in (detail or {}).get("shipmentList") or []}
     for opt in accepted:
@@ -495,20 +499,23 @@ def build(fba: str, plan_seq: str, layout: str | None = None,
     if country_up not in CURRENCY_BY_COUNTRY:
         return None, (f"没有 {ctx.get('country') or '空'} 的申报币种映射;"
                       "先在 invoice_ops.CURRENCY_BY_COUNTRY 补,不默认 EUR")
-    boxes, err = fetch_boxes(ctx["sid"], fba)
-    if err:
-        return None, err
-    rows, mixed, missing = build_rows(ctx, boxes, lay)
-    rep = {"fba": fba, "path": None, "rows": len(rows), "images": 0,
-           "boxes": len(boxes), "mixed": mixed, "missing": missing}
-    if mixed or missing:
-        tips = [f"混装箱 {m['箱号']} {m['内容']}" for m in mixed]
-        tips += [f"{m.get('箱号')} {m.get('sku', '')}: {m['原因']}" for m in missing]
-        return rep, "发票不能生成(整单失败,不落盘):\n  " + "\n  ".join(tips)
-
-    addr, err = address_for_fba(plan_seq, fba)
-    if err:
-        return rep, err
+    # 箱明细与分仓地址互不依赖,并发拉;build_rows 在等地址时先算
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_boxes = pool.submit(fetch_boxes, ctx["sid"], fba)
+        f_addr = pool.submit(address_for_fba, plan_seq, fba)
+        boxes, err = f_boxes.result()
+        if err:
+            return None, err
+        rows, mixed, missing = build_rows(ctx, boxes, lay)
+        rep = {"fba": fba, "path": None, "rows": len(rows), "images": 0,
+               "boxes": len(boxes), "mixed": mixed, "missing": missing}
+        if mixed or missing:
+            tips = [f"混装箱 {m['箱号']} {m['内容']}" for m in mixed]
+            tips += [f"{m.get('箱号')} {m.get('sku', '')}: {m['原因']}" for m in missing]
+            return rep, "发票不能生成(整单失败,不落盘):\n  " + "\n  ".join(tips)
+        addr, aerr = f_addr.result()
+    if aerr:
+        return rep, aerr
 
     # 图片先全部验证,缺一张就失败;按 SKU 去重后并发下载(外链 CDN,串行太慢)
     pics: dict[str, Path | None] = {}

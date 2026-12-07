@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
@@ -85,22 +86,26 @@ class Command(BaseCommand):
         link, err = packing_ops.sta_link_for_fba(plan, fba)
         if err:
             raise CommandError(err)
-        boxes, err = track_ops.fetch_boxes(link["sid"], fba)
-        if err:
-            raise CommandError(f"查箱失败: {err}")
-        if not boxes:
-            raise CommandError("该 FBA 没有箱子(分仓/装箱未完成?)")
-
-        # 收件人地址:已确认分仓方案里对应这个 FBA 的货件
-        view, err = placement_ops.placement_options(plan, fba)
-        if err:
-            raise CommandError(err)
+        # 箱/分仓方案/STA 详情三个只读接口互不依赖,并发拉
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            f_boxes = pool.submit(track_ops.fetch_boxes, link["sid"], fba)
+            f_view = pool.submit(placement_ops.placement_options, plan, fba)
+            f_detail = pool.submit(sta_ops.fetch_detail, link["sid"],
+                                   link["inbound_plan_id"])
+            boxes, err = f_boxes.result()
+            if err:
+                raise CommandError(f"查箱失败: {err}")
+            if not boxes:
+                raise CommandError("该 FBA 没有箱子(分仓/装箱未完成?)")
+            view, err = f_view.result()
+            if err:
+                raise CommandError(err)
+            detail, err = f_detail.result()
+            if err:
+                raise CommandError(f"读 STA 详情失败: {err}")
         accepted = [o for o in view["options"] if is_accepted(o["status"])]
         if not accepted:
             raise CommandError("分仓还没确认,不能生成表单")
-        detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-        if err:
-            raise CommandError(f"读 STA 详情失败: {err}")
         fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
                        for s in (detail or {}).get("shipmentList") or []}
         ship = next((s for s in accepted[0]["shipments"]

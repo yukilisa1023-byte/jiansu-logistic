@@ -2,6 +2,8 @@
 
 默认 dry-run;--write 必须 --confirm <发货单号>。只发 status=0(待发货)。
 """
+from concurrent.futures import ThreadPoolExecutor
+
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import client, sp_ops
@@ -20,8 +22,12 @@ class Command(BaseCommand):
     def handle(self, *args, sn: str, write: bool, confirm: str, **opts):
         sns = [s.strip() for s in sn.split(",") if s.strip()]
         ready = []
-        for sno in sns:
+        def read(sno):
             detail, err = client.call(DETAIL, {"shipment_sn": sno})
+            return sno, detail, err
+        with ThreadPoolExecutor(max_workers=min(4, len(sns))) as pool:
+            results = list(pool.map(read, sns))
+        for sno, detail, err in results:
             if err:
                 raise CommandError(f"{sno} 读发货单失败: {err}")
             status = detail.get("status")

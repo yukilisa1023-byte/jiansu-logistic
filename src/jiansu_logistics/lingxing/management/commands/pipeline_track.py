@@ -99,6 +99,6 @@ class Command(BaseCommand):
         if not rows:
             return {**ship, "site": site, "not_found": True}
         sn = rows[0]["运单号"]
-        boxes = portal.box_tracking_map(site, sn)
+        boxes = portal.box_tracking_map(site, sn, row_id=rows[0].get("_id"))
         return {**ship, "site": site, "sn": sn,
                 "pairs": ready_pairs(boxes), "n_boxes": len(boxes or {})}

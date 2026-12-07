@@ -26,7 +26,7 @@ class Command(BaseCommand):
                         f"{r['运单号']} | FBA {', '.join(r['FBA货件号列表'])} | "
                         f"{r['服务']} | {r['国家']} {r['邮编']} | {r['箱数']} 箱 | "
                         f"{r['最新轨迹']}")
-                    boxes = portal.box_tracking_map(site, r["运单号"])
+                    boxes = portal.box_tracking_map(site, r["运单号"], row_id=r.get("_id"))
                     if boxes is None:
                         self.stdout.write("   (还没出逐箱追踪码,或箱明细解析失败)")
                     for box, code in (boxes or {}).items():
@@ -35,7 +35,7 @@ class Command(BaseCommand):
                 hit = portal.find_by_sn(site, sn)
                 if not hit:
                     raise CommandError(f"{site} 查不到运单 {sn}")
-                boxes = portal.box_tracking_map(site, sn)
+                boxes = portal.box_tracking_map(site, sn, row_id=hit.get("_id"))
                 self.stdout.write(f"{hit['运单号']} | FBA {', '.join(hit['FBA货件号列表'])} | {hit['最新轨迹']}")
                 for box, code in (boxes or {}).items():
                     self.stdout.write(f"   {box} <- {code or '(未出单号)'}")

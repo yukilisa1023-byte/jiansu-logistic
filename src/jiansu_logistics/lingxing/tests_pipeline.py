@@ -94,6 +94,25 @@ class StaCrashWindowTest(TestCase):
 class ParallelInspectTest(TestCase):
     """并发查单的单元部件:单票 helper 的行为(线程池只是包一层)。"""
 
+    def test_run_generate_buffers_and_reports(self):
+        from .management.commands import pipeline_run as pr
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.object(pr, "FORMS_DIR", Path(tmp)), \
+                patch.object(pr, "provider_of", return_value="欧克"), \
+                patch.object(pr, "call_command",
+                             side_effect=lambda name, **kw: kw["stdout"].write("发票ok")):
+            ok = pr.Command()._generate("RP1", "FBA15AAA111", False, "CDG7-60300")
+        self.assertEqual(ok["note"], "新生成")
+        self.assertEqual(ok["log"], "发票ok")
+        self.assertEqual(ok["path"].name, "欧克_FBA15AAA111.xlsx")
+
+    def test_run_generate_unknown_provider(self):
+        from .management.commands import pipeline_run as pr
+        with patch.object(pr, "provider_of", return_value=""), \
+                patch.object(pr, "plan_provider", return_value=""):
+            r = pr.Command()._generate("RP1", "FBA15AAA111", False, "")
+        self.assertIn("未知货代", r["error"])
+
     def test_track_inspect_found_and_not_found(self):
         cmd = pipeline_track.Command()
         with patch.object(pipeline_track, "plan_context",
