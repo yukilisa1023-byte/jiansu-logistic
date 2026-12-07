@@ -39,6 +39,18 @@ class DataAuditTest(TestCase):
         self.assertIn("待人工核查", text)
         self.assertIn("货代未建档案", text)
 
+    def test_reports_mixed_plan_needing_split(self) -> None:
+        from jiansu_logistics.lingxing.sync import upsert_plan
+        upsert_plan({"ispg_id": 77, "seq": "RP-MIX", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国", "status": 5},
+            {"isp_id": 2, "sku": "B", "msku": "M2", "nation": "法国", "status": 5},
+        ]})
+        out = io.StringIO()
+        call_command("data_audit", stdout=out)
+        text = out.getvalue()
+        self.assertIn("混国家/多STA", text)
+        self.assertIn("RP-MIX", text)
+
     def test_same_msku_across_shops_not_flagged(self) -> None:
         # 同 MSKU 在不同店铺挂不同 SKU 是正常情况(唯一键 msku+sid)
         from jiansu_logistics.products.models import Listing

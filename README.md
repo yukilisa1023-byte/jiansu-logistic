@@ -168,7 +168,7 @@ uv run python manage.py pipeline_status --limit 30 --online
 ## 计划规则(用户 2026-11-30 定,已告知运营)
 
 **一个 R 计划 = 一个国家 + 一个目标仓**。RP 是批次，可以包含多个国家/多个 R 计划；别把 RP 当计划硬拒。
-工具护栏:`plan_batches` 发现混国家计划警告;`packing_*` 发现计划挂多个 STA 直接拒绝并列出批次,要求拆批次。
+工具护栏:`plan_batches` 发现混国家计划警告;`packing_*` 发现计划挂多个 STA 直接拒绝并列出批次,要求拆批次。**不做工具内拆批(用户 2026-12-07 定):混国家/多 STA 计划一律拒绝,运营在领星线外拆成单国家计划再用工具;`data_audit` 每日列出待拆计划(未处理行),拆完自动消失。**
 `sta_create` 成功后把返回的 inboundPlanId 回写到本地计划行(不再靠 planName 猜)。
 
 ## 第②步 装箱

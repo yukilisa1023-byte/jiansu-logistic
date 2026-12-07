@@ -90,6 +90,22 @@ class Command(BaseCommand):
             add(f"[税号] {len(missing_tax)} 个自税递延计划缺店铺税号: "
                 f"{', '.join(missing_tax[:8])}")
 
+        # 计划规则:一张计划=一个国家+一个目标仓;混国家/多 STA 运营线外拆,工具不处理
+        by_seq: dict[str, list] = {}
+        for r in PlanItem.objects.values("plan__seq", "nation",
+                                         "sta_inbound_plan_id", "status"):
+            by_seq.setdefault(r["plan__seq"], []).append(r)
+        split_needed = []
+        for seq, its in by_seq.items():
+            nations = sorted({i["nation"] for i in its if i["nation"]})
+            stas = {i["sta_inbound_plan_id"] for i in its if i["sta_inbound_plan_id"]}
+            if (len(nations) > 1 or len(stas) > 1) and any(i["status"] != 10 for i in its):
+                tail = f",{len(stas)}STA" if len(stas) > 1 else ""
+                split_needed.append(f"{seq}({'/'.join(nations)}{tail})")
+        if split_needed:
+            add(f"[计划] {len(split_needed)} 个计划混国家/多STA,必须运营在领星拆成"
+                f"单国家计划后再用工具(不拆不给用): {', '.join(sorted(split_needed)[:8])}")
+
         # 物流商事故
         unlinked = CarrierIncident.objects.filter(shipment__isnull=True).exclude(reference="").count()
         if unlinked:
