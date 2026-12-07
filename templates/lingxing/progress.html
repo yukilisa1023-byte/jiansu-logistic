@@ -1,32 +1,19 @@
-<!doctype html>
-<html lang="zh-hans">
-<head>
-<meta charset="utf-8">
-<title>物流进度 · 见素物流板块</title>
-<style>
-  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1200px; color: #222; }
-  table { border-collapse: collapse; width: 100%; margin: .5rem 0 2rem; }
-  th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: 13px; }
-  th { background: #f5f5f5; white-space: nowrap; }
-  h3 { margin: 1.5rem 0 .3rem; }
-  .muted { color: #666; font-size: 13px; }
-  .empty { color: #999; padding: .5rem 0; }
-</style>
-</head>
-<body>
-<h2>物流进度 <span class="muted">(<a href="{% url 'lingxing:pipeline' %}">管线阶段</a> · <a href="{% url 'lingxing:packing' %}">装箱</a> · <a href="{% url 'lingxing:placement' %}">分仓</a> · <a href="{% url 'lingxing:delivery' %}">配送预约</a> · <a href="{% url 'lingxing:index' %}">领星 API 自检</a>)</span></h2>
-<p class="muted">发货单数据最后同步:{{ last_sync|default:"从未" }}。数据来自 `sync_master` + `sync_shipments`,已发货的不出现在此页。</p>
+{% extends "base.html" %}
+{% block title %}物流进度 · 见素物流{% endblock %}
+{% block content %}
+<h1>物流进度</h1>
+<p class="muted">最后同步 {{ last_sync|default:"从未" }} · 数据来自 sync_master + sync_shipments,已发货的不出现</p>
 
-<h3>待生成发货单({{ n_generate }})</h3>
+<h2>待生成发货单 <span class="muted">{{ n_generate }}</span></h2>
 <p class="muted">发货计划明细行,尚未建 STA 货件、未关联 FBA/SP 单。</p>
 {% if to_generate %}
 <table>
-  <thead><tr><th>计划号</th><th>SKU</th><th>MSKU</th><th>品名</th><th>数量</th><th>箱数</th><th>国家</th><th>方式</th><th>计划发货日</th></tr></thead>
+  <thead><tr><th>计划号</th><th>SKU</th><th>MSKU</th><th>品名</th><th class="num">数量</th><th class="num">箱数</th><th>国家</th><th>方式</th><th>计划发货日</th></tr></thead>
   <tbody>
   {% for it in to_generate %}
     <tr>
       <td>{{ it.plan.seq }}</td><td>{{ it.sku }}</td><td>{{ it.msku }}</td><td>{{ it.product_name }}</td>
-      <td>{{ it.quantity }}</td><td>{{ it.box_num|default:"" }}</td><td>{{ it.nation }}</td>
+      <td class="num">{{ it.quantity }}</td><td class="num">{{ it.box_num|default:"" }}</td><td>{{ it.nation }}</td>
       <td>{{ it.method_name }}</td><td>{{ it.shipment_date|date:"Y-m-d" }}</td>
     </tr>
   {% endfor %}
@@ -34,7 +21,8 @@
 </table>
 {% else %}<p class="empty">无</p>{% endif %}
 
-<h3>待配货({{ n_pick }}) <span class="muted">— 采购管理侧动作,不经本工具</span></h3>
+<h2>待配货 <span class="muted">{{ n_pick }}</span></h2>
+<p class="muted">采购管理侧动作,不经本工具。</p>
 {% if to_pick %}
 <table>
   <thead><tr><th>发货单号</th><th>货代</th><th>渠道</th><th>目的仓</th><th>预期到仓</th><th>创建人</th><th>更新时间</th></tr></thead>
@@ -51,7 +39,7 @@
 </table>
 {% else %}<p class="empty">无</p>{% endif %}
 
-<h3>待发货({{ n_ship }})</h3>
+<h2>待发货 <span class="muted">{{ n_ship }}</span></h2>
 {% if to_ship %}
 <table>
   <thead><tr><th>发货单号</th><th>货代</th><th>渠道</th><th>目的仓</th><th>预期到仓</th><th>创建人</th><th>更新时间</th></tr></thead>
@@ -67,5 +55,4 @@
   </tbody>
 </table>
 {% else %}<p class="empty">无</p>{% endif %}
-</body>
-</html>
+{% endblock %}

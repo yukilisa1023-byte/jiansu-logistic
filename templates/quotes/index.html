@@ -1,40 +1,20 @@
-<!doctype html>
-<html lang="zh-hans">
-<head>
-<meta charset="utf-8">
-<title>报价导入 · 见素物流</title>
-<style>
-  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1100px; color: #222; }
-  h2 { margin-bottom: .3rem; }
-  .muted { color: #666; font-size: 13px; }
-  .msg { padding: .6rem .8rem; border-radius: 6px; margin: .8rem 0; font-size: 14px; }
-  .ok { background: #e8f5e9; color: #1b5e20; }
-  .err { background: #ffebee; color: #b71c1c; }
-  form { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; background: #fafafa; }
-  input[type=file] { padding: .3rem; }
-  input[type=text] { width: 100px; padding: .3rem; }
-  button { padding: .45rem 1rem; border: 0; border-radius: 6px; background: #0071e3; color: #fff; cursor: pointer; }
-  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
-  th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: 13px; }
-  th { background: #f5f5f5; }
-</style>
-</head>
-<body>
-<h2>报价导入 <span class="muted">({{ n_quote }} 条报价 / {{ n_source }} 个来源 · <a href="{% url 'quotes:compare' %}">比价</a> · <a href="{% url 'quotes:tiers' %}">时效分层</a>)</span></h2>
-<p class="muted">同事转发货代文件后，在这里上传。xlsx 经济性表自动解析入库；xls 先存档，后续人工处理。</p>
+{% extends "base.html" %}
+{% block title %}报价导入 · 见素物流{% endblock %}
+{% block content %}
+<h1>报价导入</h1>
+<p class="muted">{{ n_quote }} 条报价 / {{ n_source }} 个来源 · 同事转发货代文件后在这里上传。xlsx 经济性表自动解析入库;xls 先存档,后续人工处理。</p>
 
 {% if message %}<div class="msg ok">{{ message }}</div>{% endif %}
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 
-<form method="post" enctype="multipart/form-data">
+<form method="post" enctype="multipart/form-data" class="row">
   {% csrf_token %}
   <input type="file" name="file" accept=".xlsx,.xls" required>
-  <label class="muted">国家码(可空，默认从文件名认)</label>
-  <input type="text" name="country" placeholder="DE">
-  <button type="submit">上传导入</button>
+  <label class="row" style="margin:0">国家码(可空) <input type="text" name="country" placeholder="DE" style="width:70px"></label>
+  <button type="submit" class="primary">上传导入</button>
 </form>
 
-<h3>最近来源</h3>
+<h2>最近来源</h2>
 <table>
   <thead><tr><th>类型</th><th>出处/文件</th><th>备注</th><th>时间</th></tr></thead>
   <tbody>
@@ -50,5 +30,4 @@
   {% endfor %}
   </tbody>
 </table>
-</body>
-</html>
+{% endblock %}

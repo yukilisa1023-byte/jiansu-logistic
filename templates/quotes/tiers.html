@@ -1,29 +1,11 @@
-<!doctype html>
-<html lang="zh-hans">
-<head>
-<meta charset="utf-8">
-<title>时效分层比价 · 见素物流</title>
-<style>
-  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1280px; color: #222; }
-  .muted { color: #666; font-size: 13px; }
-  form { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; background: #fafafa; }
-  input, select { padding: .35rem; margin-right: .5rem; }
-  button { padding: .45rem 1rem; border: 0; border-radius: 6px; background: #0071e3; color: #fff; cursor: pointer; }
-  h3 { margin: 1.5rem 0 .3rem; }
-  .cluster { font-weight: 700; background: #eef5ff; padding: .35rem .5rem; margin-top: 1rem; border-radius: 4px; }
-  table { border-collapse: collapse; width: 100%; margin: .3rem 0 1rem; }
-  th, td { border: 1px solid #ddd; padding: .3rem .45rem; text-align: center; font-size: 13px; }
-  th { background: #f5f5f5; white-space: nowrap; }
-  td.path { text-align: left; min-width: 260px; }
-  a { color: #0071e3; text-decoration: none; }
-</style>
-</head>
-<body>
-<h2>时效分层比价 <span class="muted">(<a href="{% url 'quotes:index' %}">导入</a> · <a href="{% url 'quotes:compare' %}">单重量比价</a>)</span></h2>
-<p class="muted">同速簇 = 最快可达时效相差 ≤2 天；跨路径 = 不同运输方式但交付窗口相接/重叠。价格排名仅簇内参考，先看税制列。</p>
+{% extends "base.html" %}
+{% block title %}时效分层比价 · 见素物流{% endblock %}
+{% block content %}
+<h1>时效分层比价</h1>
+<p class="muted">同速簇 = 最快可达时效相差 ≤2 天;跨路径 = 不同运输方式但交付窗口相接/重叠。价格排名仅簇内参考,先看税制列。</p>
 
-<form method="get">
-  <input name="country" value="{{ country }}" placeholder="国家 DE" size="6" required>
+<form method="get" class="row">
+  <label class="row" style="margin:0">国家 <input name="country" value="{{ country }}" placeholder="DE" size="6" required></label>
   <select name="product">
     <option value="">选产品/通用渠道</option>
     {% if has_generic %}
@@ -41,7 +23,7 @@
 {% endif %}
 
 {% for c in clusters %}
-  <div class="cluster">时效簇：{{ c.label }}（{{ c.rows|length }} 条渠道）</div>
+  <div class="cluster">时效簇:{{ c.label }}({{ c.rows|length }} 条渠道)</div>
   <table>
     <thead><tr><th>路径</th><th>物流商</th><th>货代原渠道</th><th>领星命名</th><th>时效</th><th>税制</th>
       <th>20KG</th><th>排名</th><th>50KG</th><th>排名</th><th>100KG</th><th>排名</th></tr></thead>
@@ -59,7 +41,7 @@
 {% endfor %}
 
 {% for c in cross %}
-  <div class="cluster">跨路径近时效：{{ c.label }}（{{ c.rows|length }} 条）</div>
+  <div class="cluster">跨路径近时效:{{ c.label }}({{ c.rows|length }} 条)</div>
   <table>
     <thead><tr><th>路径</th><th>物流商</th><th>货代原渠道</th><th>领星命名</th><th>时效</th><th>税制</th>
       <th>20KG</th><th>排名</th><th>50KG</th><th>排名</th><th>100KG</th><th>排名</th></tr></thead>
@@ -77,7 +59,6 @@
 {% endfor %}
 
 {% if country and not clusters %}
-  <p class="muted">没有命中数据（这个产品可能只有单档价格或没有时效）。</p>
+  <p class="muted">没有命中数据(这个产品可能只有单档价格或没有时效)。</p>
 {% endif %}
-</body>
-</html>
+{% endblock %}

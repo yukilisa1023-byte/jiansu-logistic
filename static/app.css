@@ -1,0 +1,109 @@
+/* 见素物流 · 内部工具样式。token 见 DESIGN.md */
+:root {
+  --text: #1f2328;
+  --muted: #59636e;
+  --line: #d1d9e0;
+  --bg: #ffffff;
+  --surface: #f6f8fa;
+  --accent: #0969da;
+  --danger: #cf222e;
+  --ok: #1a7f37;
+  --warn: #9a6700;
+}
+* { box-sizing: border-box; }
+body {
+  font-family: system-ui, "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  margin: 0;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+/* 顶栏 */
+.topbar {
+  display: flex; align-items: center; gap: 1.2rem;
+  padding: 0 1.2rem; height: 44px;
+  border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; background: var(--bg); z-index: 10;
+}
+.brand { font-weight: 600; font-size: 15px; white-space: nowrap; }
+.topbar nav { display: flex; gap: .15rem; flex-wrap: wrap; }
+.topbar nav a {
+  color: var(--text); padding: .3rem .55rem; border-radius: 6px;
+  white-space: nowrap;
+}
+.topbar nav a:hover { background: var(--surface); text-decoration: none; }
+.topbar nav a.active { background: var(--surface); font-weight: 600; }
+.topbar nav .sep { width: 1px; background: var(--line); margin: .3rem .5rem; }
+
+main.page { max-width: 1280px; margin: 0 auto; padding: 1.2rem 1.2rem 4rem; }
+h1 { font-size: 20px; margin: 0 0 .4rem; }
+h2 { font-size: 15px; margin: 1.6rem 0 .4rem; }
+h2:first-of-type { margin-top: .8rem; }
+
+.muted { color: var(--muted); font-size: 12px; }
+.empty { color: var(--muted); padding: .4rem 0; }
+.ok { color: var(--ok); }
+.err { color: var(--danger); }
+.warn { color: var(--warn); }
+.bad { color: var(--danger); font-weight: 600; }
+
+/* 表格 */
+table { border-collapse: collapse; width: 100%; margin: .4rem 0 1.2rem; }
+th, td {
+  border-bottom: 1px solid var(--line);
+  padding: .35rem .5rem; text-align: left; vertical-align: top;
+}
+th {
+  background: var(--surface); font-size: 12px; font-weight: 600;
+  color: var(--muted); white-space: nowrap;
+  border-top: 1px solid var(--line);
+}
+td.num, th.num, .num { text-align: right; font-variant-numeric: tabular-nums; }
+tr:hover td { background: #fbfcfd; }
+
+/* 表单 */
+input, select, button, textarea {
+  font: inherit; font-size: 13px; height: 28px;
+  border: 1px solid var(--line); border-radius: 6px;
+  padding: 0 .5rem; background: var(--bg); color: var(--text);
+}
+textarea { height: auto; padding: .35rem .5rem; }
+input:focus-visible, select:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent);
+}
+button { cursor: pointer; background: var(--surface); }
+button:hover { background: #eef1f4; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: #0a5fc2; }
+button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.danger:hover { background: #b91c27; }
+.row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin: .5rem 0; }
+form.inline { display: inline-flex; gap: .4rem; align-items: center; flex-wrap: wrap; margin: .4rem 0; }
+
+/* 组件 */
+h3 { font-size: 15px; margin: 1.4rem 0 .4rem; }
+.panel { border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; margin: .8rem 0; }
+.panel.accepted { border-color: var(--ok); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.panel h3 { margin: 0 0 .4rem; }
+.msg { padding: .5rem .75rem; border: 1px solid var(--line); border-radius: 6px; margin: .8rem 0; }
+.msg.ok { border-color: var(--ok); color: var(--ok); background: #f2fbf4; }
+.msg.err { border-color: var(--danger); color: var(--danger); background: #fff5f5; white-space: pre-wrap; }
+.cluster { font-weight: 600; background: var(--surface); padding: .35rem .55rem; border-radius: 6px; margin: 1.2rem 0 .2rem; }
+td.path { min-width: 240px; }
+table.kv { width: auto; min-width: 360px; }
+table.kv th { width: 10rem; }
+code { background: var(--surface); padding: .1rem .3rem; border-radius: 4px; font-size: 12px; }
+input[type=number] { width: 90px; }
+input.short { width: 90px; }
+.panel table { margin: .3rem 0; }
+.panel table th, .panel table td { border-left: 0; border-right: 0; }
+#status { white-space: pre-wrap; }
+
+@media (max-width: 640px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: .4rem .8rem; }
+  main.page { padding: .8rem .8rem 3rem; }
+}

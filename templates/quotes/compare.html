@@ -1,27 +1,11 @@
-<!doctype html>
-<html lang="zh-hans">
-<head>
-<meta charset="utf-8">
-<title>报价比价 · 见素物流</title>
-<style>
-  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 1200px; color: #222; }
-  .muted { color: #666; font-size: 13px; }
-  form { border: 1px solid #ddd; border-radius: 8px; padding: 1rem; margin: 1rem 0; background: #fafafa; }
-  input, select { padding: .35rem; margin-right: .5rem; }
-  button { padding: .45rem 1rem; border: 0; border-radius: 6px; background: #0071e3; color: #fff; cursor: pointer; }
-  .err { background: #ffebee; color: #b71c1c; padding: .6rem .8rem; border-radius: 6px; }
-  table { border-collapse: collapse; width: 100%; margin-top: .8rem; }
-  th, td { border: 1px solid #ddd; padding: .35rem .5rem; text-align: left; font-size: 13px; }
-  th { background: #f5f5f5; white-space: nowrap; }
-  .price { font-weight: 600; white-space: nowrap; }
-  a { color: #0071e3; text-decoration: none; }
-</style>
-</head>
-<body>
-<h2>报价比价 <span class="muted">(<a href="{% url 'quotes:index' %}">返回导入</a>)</span></h2>
-<form method="get">
-  <input name="country" value="{{ country }}" placeholder="国家 DE" size="6" required>
-  <input name="weight" value="{{ weight }}" placeholder="计费重 kg" size="8" required>
+{% extends "base.html" %}
+{% block title %}报价比价 · 见素物流{% endblock %}
+{% block content %}
+<h1>报价比价</h1>
+
+<form method="get" class="row">
+  <label class="row" style="margin:0">国家 <input name="country" value="{{ country }}" placeholder="DE" size="6" required></label>
+  <label class="row" style="margin:0">计费重 <input name="weight" value="{{ weight }}" placeholder="kg" size="8" required></label>
   <select name="mode">
     <option value="">全部方式</option>
     {% for code, label in modes %}
@@ -32,15 +16,15 @@
   <button type="submit">查</button>
 </form>
 
-{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 
 {% if rows %}
 <table>
-  <thead><tr><th>单价</th><th>币种</th><th>物流商</th><th>产品</th><th>方式</th><th>货代原渠道</th><th>领星命名</th><th>时效</th></tr></thead>
+  <thead><tr><th class="num">单价</th><th>币种</th><th>物流商</th><th>产品</th><th>方式</th><th>货代原渠道</th><th>领星命名</th><th>时效</th></tr></thead>
   <tbody>
   {% for q in rows %}
     <tr>
-      <td class="price">{{ q.price }}</td>
+      <td class="num"><b>{{ q.price }}</b></td>
       <td>{{ q.currency }}/kg</td>
       <td>{{ q.carrier.name }}</td>
       <td>{{ q.product|default:"-" }}</td>
@@ -55,5 +39,4 @@
 {% elif country and weight and not error %}
 <p class="muted">没有命中报价</p>
 {% endif %}
-</body>
-</html>
+{% endblock %}

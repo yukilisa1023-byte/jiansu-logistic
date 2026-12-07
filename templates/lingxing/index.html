@@ -1,45 +1,31 @@
-<!doctype html>
-<html lang="zh-hans">
-<head>
-<meta charset="utf-8">
-<title>领星 API 自检 · 见素物流板块</title>
-<style>
-  body { font-family: system-ui, "Microsoft YaHei", sans-serif; margin: 2rem auto; max-width: 860px; color: #222; }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
-  th, td { border: 1px solid #ddd; padding: .4rem .6rem; text-align: left; font-size: 14px; }
-  th { background: #f5f5f5; }
-  .ok { color: #1a7f37; font-weight: 600; }
-  .fail { color: #cf222e; font-weight: 600; }
-  .muted { color: #666; font-size: 13px; }
-  button { padding: .5rem 1.2rem; font-size: 15px; cursor: pointer; }
-  code { background: #f5f5f5; padding: .1rem .3rem; border-radius: 3px; }
-</style>
-</head>
-<body>
-<h2>领星 API 自检</h2>
-<p><a href="{% url 'lingxing:progress' %}">→ 物流进度看板</a></p>
-<table>
+{% extends "base.html" %}
+{% block title %}领星 API 自检 · 见素物流{% endblock %}
+{% block content %}
+<h1>领星 API 自检</h1>
+<table class="kv">
   <tr><th>app_id</th><td>{{ app_id }}</td></tr>
   <tr><th>host</th><td>{{ host }}</td></tr>
   <tr><th>出口 IP</th><td id="ip">(点自检后显示)</td></tr>
 </table>
 <p class="muted">{{ proxy_note }}</p>
 <p class="muted">报「IP白名单未放行」:去领星后台 设置→业务配置→全局→开放接口 加出口 IP。</p>
-<p>
-  <button id="run">跑接口自检</button>
+<div class="row">
+  <button id="run" class="primary">跑接口自检</button>
   <span id="status" class="muted"></span>
-</p>
+</div>
 <table id="result" hidden>
   <thead><tr><th>接口</th><th>结果</th><th>耗时</th><th>信息</th></tr></thead>
   <tbody></tbody>
 </table>
 
-<h3>本地已同步数据</h3>
-<table>
-  {% for name, n in counts.items %}<tr><th>{{ name }}</th><td>{{ n }}</td></tr>{% endfor %}
+<h2>本地已同步数据</h2>
+<table class="kv">
+  {% for name, n in counts.items %}<tr><th>{{ name }}</th><td class="num">{{ n }}</td></tr>{% endfor %}
 </table>
-<p class="muted">同步命令: <code>uv run python manage.py sync_master</code> / <code>sync_shipments</code></p>
+<p class="muted">同步命令:<code>uv run python manage.py sync_master</code> / <code>sync_shipments</code></p>
+{% endblock %}
 
+{% block scripts %}
 <script>
 document.getElementById('run').addEventListener('click', async () => {
   const status = document.getElementById('status');
@@ -60,7 +46,7 @@ document.getElementById('run').addEventListener('click', async () => {
       tr.appendChild(Object.assign(document.createElement('td'), {textContent: cells[0]}));
       const okTd = document.createElement('td');
       okTd.textContent = c.ok ? 'OK' : 'FAIL';
-      okTd.className = c.ok ? 'ok' : 'fail';
+      okTd.className = c.ok ? 'ok' : 'err';
       tr.appendChild(okTd);
       tr.appendChild(Object.assign(document.createElement('td'), {textContent: cells[2]}));
       tr.appendChild(Object.assign(document.createElement('td'), {textContent: cells[3]}));
@@ -73,5 +59,4 @@ document.getElementById('run').addEventListener('click', async () => {
   }
 });
 </script>
-</body>
-</html>
+{% endblock %}
