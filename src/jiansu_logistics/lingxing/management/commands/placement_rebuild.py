@@ -9,14 +9,15 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--target-wh", default="", help="目标亚马逊仓代码(如 BER8),可空")
+        parser.add_argument("--rounds", type=int, default=1, help="max rounds 1-10, stop when target wh matched")
         parser.add_argument("--confirm", default="", help="确认闸:原样输批次号(不可逆,会作废当前 STA)")
 
-    def handle(self, *args, plan: str, target_wh: str, confirm: str, **opts):
+    def handle(self, *args, plan: str, target_wh: str, confirm: str, rounds: int = 1, **opts):
         err = sp_ops.require_confirm(confirm, {plan})
         if err:
             raise CommandError(err)
         self.stdout.write("作废 + 重建 + 回填装箱 + 重新分仓中(可能 1-3 分钟)…")
-        result, err = placement_ops.rebuild_placement(plan, target_wh=target_wh)
+        result, err = placement_ops.rebuild_placement(plan, target_wh=target_wh, rounds=rounds)
         if err:
             raise CommandError(err)
         self.stdout.write(self.style.SUCCESS(

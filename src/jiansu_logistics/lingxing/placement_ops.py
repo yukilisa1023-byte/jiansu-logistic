@@ -166,7 +166,7 @@ def options_with_warehouse(options: list[dict], wh: str) -> list[dict]:
             if wh in {str(s.get("wh") or "").upper() for s in o.get("shipments") or []}]
 
 
-def rebuild_placement(plan_seq: str, target_wh: str = ""):
+def _rebuild_once(plan_seq: str, target_wh: str = ""):
     """刷仓库(用户定)= 作废当前 STA 货件 → 按发货计划原样重建,装箱照搬 → 重新分仓
     → 检查新方案是否分到目标亚马逊仓(如 BER8)。
 
@@ -280,3 +280,24 @@ def rebuild_placement(plan_seq: str, target_wh: str = ""):
     return {"inbound_plan_id": new_pid, "matched_options": [],
             "note": f"{note};新方案没分到目标仓 {target_wh.upper()},实际仓库 {whs} —— "
                     "可再刷一次,或人工处理"}, None
+
+
+def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
+    """刷仓库多轮:每轮 作废→重建→装箱照搬→重新分仓;命中目标仓即停(最多 10 轮)。"""
+    rounds = max(1, min(int(rounds or 1), 10))
+    result = {}
+    for i in range(rounds):
+        one, err = _rebuild_once(plan_seq, target_wh)
+        if err:
+            return one, err
+        result = one or {}
+        if result.get("matched_options"):
+            result["rounds_used"] = i + 1
+            return result, None
+        if not target_wh:
+            result["rounds_used"] = i + 1
+            return result, None
+    result["rounds_used"] = rounds
+    base_note = result.get("note") or ""
+    result["note"] = f"刷了 {rounds} 轮都没分到目标仓 {(target_wh or '').upper()};" + base_note
+    return result, None

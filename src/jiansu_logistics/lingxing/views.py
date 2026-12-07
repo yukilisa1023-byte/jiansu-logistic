@@ -282,12 +282,17 @@ def placement_rebuild_view(request):
     err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
     if err:
         return JsonResponse({"ok": False, "error": err})
+    try:
+        rounds = int(body.get("rounds") or 1)
+    except (TypeError, ValueError):
+        rounds = 1
     result, err = placement_ops.rebuild_placement(
-        plan, target_wh=str(body.get("target_wh") or ""))
+        plan, target_wh=str(body.get("target_wh") or ""), rounds=rounds)
     if err:
         return JsonResponse({"ok": False, "error": err})
     return JsonResponse({"ok": True, "note": result.get("note") or "",
                          "inbound_plan_id": result.get("inbound_plan_id"),
+                         "rounds_used": result.get("rounds_used"),
                          "matched_options": result.get("matched_options") or []})
 
 

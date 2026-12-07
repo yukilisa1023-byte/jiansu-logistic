@@ -19,6 +19,7 @@
   <span class="row" style="margin:0">
     目标仓
     <input id="targetWh" type="text" placeholder="BER8" style="width:80px;text-transform:uppercase">
+    刷几轮 <input id="rebuildRounds" type="number" min="1" max="10" value="1" style="width:64px">
     <button type="button" class="danger" onclick="rebuild()">刷仓库(作废 STA 重建)</button>
   </span>
 </div>
@@ -80,10 +81,11 @@ async function generate() {
 async function rebuild() {
   if (!confirm('刷仓库 = 作废当前 STA 货件并按计划重建,装箱自动照搬;分仓要重新生成。\n继续?')) return;
   const targetWh = (document.getElementById('targetWh').value || '').trim().toUpperCase();
+  const rounds = parseInt(document.getElementById('rebuildRounds').value, 10) || 1;
   const status = document.getElementById('status');
-  status.textContent = '作废+重建+回填装箱+重新分仓中(可能 1-3 分钟)…';
+  status.textContent = `作废+重建+分仓中:最多 ${rounds} 轮,每轮约 1-3 分钟,命中目标仓即停…`;
   const d = await post('{% url "lingxing:placement-rebuild" %}',
-                       {plan: PLAN, confirm: PLAN, target_wh: targetWh});
+                       {plan: PLAN, confirm: PLAN, target_wh: targetWh, rounds: rounds});
   status.textContent = d.ok ? ('完成: ' + (d.note || '') + ' — 刷新后请重新生成分仓方案')
                             : ('失败: ' + d.error);
 }
