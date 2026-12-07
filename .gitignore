@@ -26,3 +26,4 @@ data/
 backups/
 docs/*.visual-check*
 docs/_svg_preview.png
+staticfiles/
