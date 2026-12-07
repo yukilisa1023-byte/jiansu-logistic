@@ -31,6 +31,7 @@
     <li>每箱填:长、宽、高(cm,正数)、重量(kg,正数)——四项缺一不可。</li>
     <li>两种装法都支持:<strong>①一箱一 SKU(整箱同款)</strong> —— 本箱只填一个 SKU 的数量,其余留空;
         <strong>②一箱多 SKU(混装)</strong> —— 本箱填多个 SKU 的数量。页面上每箱列出全部 SKU,按需填即可,不要用「计划外 SKU」。</li>
+    <li>同款箱只填一次:数量按「每箱装多少」写,<strong>份数</strong>写箱数,提交时自动展开成 N 个箱。</li>
     <li>所有箱子合计,每个 SKU 的装箱数必须<strong>正好等于</strong>计划量,一件不能多、不能少。</li>
     <li>校验全绿再「保存到领星」,弹框输计划号原样确认;一次只提交一个包装组。</li>
     <li>先装箱后分仓(positionType=1):装箱保存后亚马逊才会出分仓方案。</li>
@@ -96,25 +97,25 @@ const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getEleme
 const CAN_WRITE = {{ can_write|yesno:'true,false' }};
 const SKU_NAMES = SKUS.map(s => s.msku);
 
-// 数据形状:{name, l, w, h, kg, qty:{msku: number}}
+// 数据形状:{l, w, h, kg, n(份数), qty:{msku: 每箱数量}}
 let boxes = ARCHIVED.map(b => {
   const q = {};
   (b.items || []).forEach(it => { if (it.msku) q[it.msku] = Number(it.quantity) || 0; });
   return {
-    name: b.boxName || '',
     l: (b.dimensions || {}).length || DEFAULTS.length || '',
     w: (b.dimensions || {}).width || DEFAULTS.width || '',
     h: (b.dimensions || {}).height || DEFAULTS.height || '',
     kg: (b.weight || {}).value || DEFAULTS.weight || '',
+    n: 1,
     qty: q,
   };
 });
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function multOf(b) { return Math.max(1, parseInt(b.n, 10) || 1); }
 
 function addBox() {
-  const q = {};
-  boxes.push({name: '', l: DEFAULTS.length || '', w: DEFAULTS.width || '', h: DEFAULTS.height || '', kg: DEFAULTS.weight || '', qty: q});
+  boxes.push({l: DEFAULTS.length || '', w: DEFAULTS.width || '', h: DEFAULTS.height || '', kg: DEFAULTS.weight || '', n: 1, qty: {}});
   render();
 }
 
@@ -126,17 +127,20 @@ function fillRemaining() {
   const got = packedBySku();
   SKUS.forEach(s => {
     const left = s.quantity - (got[s.msku] || 0);
-    if (left > 0) last.qty[s.msku] = (Number(last.qty[s.msku]) || 0) + left;
+    if (left > 0) last.qty[s.msku] = (Number(last.qty[s.msku]) || 0) + Math.ceil(left / multOf(last));
   });
   render();
 }
 
 function packedBySku() {
   const got = {};
-  boxes.forEach(b => SKU_NAMES.forEach(m => {
-    const v = Number(b.qty[m]) || 0;
-    if (v > 0) got[m] = (got[m] || 0) + v;
-  }));
+  boxes.forEach(b => {
+    const n = multOf(b);
+    SKU_NAMES.forEach(m => {
+      const v = Number(b.qty[m]) || 0;
+      if (v > 0) got[m] = (got[m] || 0) + v * n;
+    });
+  });
   return got;
 }
 
@@ -147,7 +151,7 @@ function render() {
   const root = document.getElementById('boxes');
   root.innerHTML = '';
   if (!boxes.length) {
-    root.innerHTML = '<p class="empty">还没有箱子,点「加一箱」开始;每箱按 SKU 直接填数量。</p>';
+    root.innerHTML = '<p class="empty">还没有箱子,点「加一箱」开始;每箱按 SKU 直接填数量,同款箱用「份数」。</p>';
     updateTotals();
     return;
   }
@@ -162,12 +166,15 @@ function render() {
       </tr>`).join('');
     div.innerHTML = `
       <div class="box-head">
-        <strong>箱 ${bi + 1}</strong>
+        <strong>箱组 ${bi + 1}</strong>
         <span class="dims">长<input class="dim" type="number" step="0.1" value="${esc(b.l)}" oninput="setBoxVal(${bi},'l',this.value)">
         宽<input class="dim" type="number" step="0.1" value="${esc(b.w)}" oninput="setBoxVal(${bi},'w',this.value)">
         高<input class="dim" type="number" step="0.1" value="${esc(b.h)}" oninput="setBoxVal(${bi},'h',this.value)">cm
         重<input class="dim" type="number" step="0.01" value="${esc(b.kg)}" oninput="setBoxVal(${bi},'kg',this.value)">kg</span>
-        <span style="margin-left:auto"><button type="button" onclick="removeBox(${bi})">删除箱</button></span>
+        <span class="dims" style="margin-left:auto">
+          份数<input class="dim" type="number" min="1" step="1" value="${esc(multOf(b))}" oninput="setBoxVal(${bi},'n',this.value)">
+          <button type="button" onclick="removeBox(${bi})">删除</button>
+        </span>
       </div>
       <table>
         <thead><tr><th>MSKU</th><th class="num">计划</th><th class="num">本箱数量</th></tr></thead>
@@ -194,34 +201,44 @@ function updateTotals() {
   document.getElementById('totals').innerHTML = tbody;
 
   boxes.forEach((b, bi) => {
-    let n = 0, w = 0;
+    let n = 0;
     SKU_NAMES.forEach(m => { n += Number(b.qty[m]) || 0; });
+    const mult = multOf(b);
     const el = document.getElementById(`boxsum-${bi}`);
     if (el) {
       let err = '';
-      if (n <= 0) err = `箱 ${bi + 1} 没有商品`;
+      if (n <= 0) err = `箱组 ${bi + 1} 没有商品`;
       else if (![b.l, b.w, b.h, b.kg].every(v => Number(v) > 0))
-        err = `箱 ${bi + 1} 尺寸/重量没填全或不是正数(长宽高cm+重量kg 都要数值)`;
-      el.textContent = err || `本箱 ${n} 件`;
+        err = `箱组 ${bi + 1} 尺寸/重量没填全或不是正数(长宽高cm+重量kg 都要数值)`;
+      el.textContent = err || `每箱 ${n} 件 × ${mult} 份 = ${n * mult} 件`;
       el.className = 'box-foot ' + (err ? 'bad' : 'muted');
     }
   });
 
-  const totalW = boxes.reduce((a, b) => a + (Number(b.kg) || 0), 0);
+  const totalN = boxes.reduce((a, b) => a + multOf(b), 0);
+  const totalW = boxes.reduce((a, b) => a + (Number(b.kg) || 0) * multOf(b), 0);
   const foot = document.getElementById('summary-foot');
   foot.className = allOk ? 'box-foot ok' : 'box-foot bad';
-  foot.textContent = `共 ${boxes.length} 箱 · ${totalW.toFixed(2)} kg · ` + (allOk ? '总量全部对上' : '总量没对上,不能保存');
+  foot.textContent = `共 ${totalN} 箱 · ${totalW.toFixed(2)} kg · ` + (allOk ? '总量全部对上' : '总量没对上,不能保存');
 }
 
 function payloadBoxes() {
-  // 载荷形状 = build_boxes 的 boxes 入参(仅 dimensions/weight/items)
-  return boxes.map(b => ({
-    dimensions: {length: b.l, width: b.w, height: b.h},
-    weight: {value: b.kg},
-    items: SKU_NAMES
+  // 载荷形状 = build_boxes 的 boxes 入参;份数 N 展开成 N 个同规格箱
+  const out = [];
+  boxes.forEach(b => {
+    const mult = multOf(b);
+    const items = SKU_NAMES
       .filter(m => Number(b.qty[m]) > 0)
-      .map(m => ({msku: m, quantity: Number(b.qty[m])})),
-  }));
+      .map(m => ({msku: m, quantity: Number(b.qty[m])}));
+    for (let i = 0; i < mult; i++) {
+      out.push({
+        dimensions: {length: b.l, width: b.w, height: b.h},
+        weight: {value: b.kg},
+        items: items.map(it => ({...it})),
+      });
+    }
+  });
+  return out;
 }
 
 async function savePacking() {

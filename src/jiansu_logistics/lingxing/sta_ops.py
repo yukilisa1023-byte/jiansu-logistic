@@ -146,6 +146,9 @@ def find_task_by_plan_name(sid: int, plan_name: str, strict: bool = False):
             ids.add(str(pid))
     if len(ids) == 1:
         return ids.pop()
+    if not ids:
+        # 同名任务全是已作废(如刚取消过)——等于没有,不能报「不确定」
+        return None
     return TASK_UNCERTAIN if strict else None
 
 
