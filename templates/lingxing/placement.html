@@ -78,14 +78,24 @@ async function generate() {
   if (d.ok) setTimeout(() => location.reload(), 1500);
 }
 
+function lockActions(on) {
+  document.querySelectorAll('.confirm-opt, .toolbar button, .row button').forEach(b => { b.disabled = on; });
+}
+
 async function rebuild() {
   if (!confirm('刷仓库 = 作废当前 STA 货件并按计划重建,装箱自动照搬;分仓要重新生成。\n继续?')) return;
   const targetWh = (document.getElementById('targetWh').value || '').trim().toUpperCase();
   const rounds = parseInt(document.getElementById('rebuildRounds').value, 10) || 1;
   const status = document.getElementById('status');
-  status.textContent = `作废+重建+分仓中:最多 ${rounds} 轮,每轮约 1-3 分钟,命中目标仓即停…`;
-  const d = await post('{% url "lingxing:placement-rebuild" %}',
-                       {plan: PLAN, confirm: PLAN, target_wh: targetWh, rounds: rounds});
+  status.textContent = `作废+重建+分仓中:最多 ${rounds} 轮,每轮约 1-3 分钟,命中目标仓即停…(别关页面/别点其他按钮)`;
+  lockActions(true);
+  let d;
+  try {
+    d = await post('{% url "lingxing:placement-rebuild" %}',
+                   {plan: PLAN, confirm: PLAN, target_wh: targetWh, rounds: rounds});
+  } finally {
+    lockActions(false);
+  }
   status.textContent = d.ok ? ('完成: ' + (d.note || '') + ' — 刷新后请重新生成分仓方案')
                             : ('失败: ' + d.error);
 }

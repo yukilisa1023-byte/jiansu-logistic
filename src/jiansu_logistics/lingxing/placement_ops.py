@@ -7,6 +7,7 @@
 - 承运固定「其他承运人 + SPD」:GROUND_SMALL_PARCEL + USE_YOUR_OWN_CARRIER(预约配送时用)
 """
 import time
+import threading
 
 from . import client, packing_ops, sta_ops
 from .util import is_accepted
@@ -282,8 +283,29 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
                     "可再刷一次,或人工处理"}, None
 
 
+_BUSY: set[str] = set()
+_BUSY_LOCK = threading.Lock()
+
+
+def is_busy(plan_seq: str) -> bool:
+    with _BUSY_LOCK:
+        return plan_seq in _BUSY
+
+
 def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
     """刷仓库多轮:每轮 作废→重建→装箱照搬→重新分仓;命中目标仓即停(最多 10 轮)。"""
+    with _BUSY_LOCK:
+        if plan_seq in _BUSY:
+            return None, "该计划正在刷仓库/重建中,等它跑完再来(别并发操作)"
+        _BUSY.add(plan_seq)
+    try:
+        return _rebuild_rounds(plan_seq, target_wh, rounds)
+    finally:
+        with _BUSY_LOCK:
+            _BUSY.discard(plan_seq)
+
+
+def _rebuild_rounds(plan_seq: str, target_wh: str, rounds: int):
     rounds = max(1, min(int(rounds or 1), 10))
     result = {}
     for i in range(rounds):
