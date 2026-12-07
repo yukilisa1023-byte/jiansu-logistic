@@ -1,7 +1,41 @@
 {% extends "base.html" %}
 {% block title %}装箱 · 见素物流{% endblock %}
+{% block head %}
+<style>
+  .pack-grid { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 1.2rem; align-items: start; }
+  @media (max-width: 900px) { .pack-grid { grid-template-columns: 1fr; } }
+  .box-card { border: 1px solid var(--line); border-radius: 6px; margin: .8rem 0; }
+  .box-head { display: flex; align-items: center; gap: .6rem; padding: .5rem .8rem; background: var(--surface); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .box-head .dims { display: flex; gap: .4rem; align-items: center; color: var(--muted); font-size: 12px; }
+  .box-head input.dim { width: 64px; height: 24px; padding: 0 .3rem; }
+  .box-card table { margin: 0; }
+  .box-card td, .box-card th { padding: .25rem .6rem; }
+  .box-card input.qty { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  .box-foot { padding: .4rem .8rem; border-top: 1px solid var(--line); }
+  .summary { position: sticky; top: 56px; border: 1px solid var(--line); border-radius: 6px; }
+  .summary h3 { margin: 0; padding: .5rem .8rem; border-bottom: 1px solid var(--line); background: var(--surface); }
+  .summary table { margin: 0; }
+  .summary td, .summary th { padding: .3rem .6rem; }
+  .ok-cell { color: var(--ok); font-weight: 600; }
+  .bad-cell { color: var(--danger); font-weight: 600; }
+  .toolbar { display: flex; gap: .5rem; align-items: center; margin: .6rem 0; flex-wrap: wrap; }
+</style>
+{% endblock %}
 {% block content %}
 <h1>装箱</h1>
+
+<details open>
+  <summary class="muted">装箱方法(必须照此填,否则保存会被拒)</summary>
+  <ol class="muted" style="margin:.4rem 0 .8rem 1.2rem;padding:0;line-height:1.7">
+    <li>一张发货计划 = 一个国家 + 一个目标仓,只能有一个 STA;混批计划直接报错,先让运营拆。</li>
+    <li>每箱填:长、宽、高(cm,正数)、重量(kg,正数)——四项缺一不可。</li>
+    <li>两种装法都支持:<strong>①一箱一 SKU(整箱同款)</strong> —— 本箱只填一个 SKU 的数量,其余留空;
+        <strong>②一箱多 SKU(混装)</strong> —— 本箱填多个 SKU 的数量。页面上每箱列出全部 SKU,按需填即可,不要用「计划外 SKU」。</li>
+    <li>所有箱子合计,每个 SKU 的装箱数必须<strong>正好等于</strong>计划量,一件不能多、不能少。</li>
+    <li>校验全绿再「保存到领星」,弹框输计划号原样确认;一次只提交一个包装组。</li>
+    <li>先装箱后分仓(positionType=1):装箱保存后亚马逊才会出分仓方案。</li>
+  </ol>
+</details>
 
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">
@@ -18,29 +52,32 @@
 {% if plan and not error %}
 <div class="row">
   <strong>批次 {{ plan }}</strong>
-  {% if archive %}<span class="muted">本地归档 {{ archive.saved_at }} · {{ archive.boxes|length }} 箱</span>{% endif %}
+  {% if archive %}<span class="muted">本地归档 {{ archive.saved_at }}</span>{% endif %}
 </div>
 
-<h2>包装组计划量</h2>
-<table>
-  <thead><tr><th>MSKU</th><th class="num">计划数量</th><th>labelOwner/prepOwner</th></tr></thead>
-  <tbody>
-  {% for s in skus %}
-    <tr><td>{{ s.msku }}</td><td class="num">{{ s.quantity }}</td><td>{{ s.labelOwner }}/{{ s.prepOwner }}</td></tr>
-  {% endfor %}
-  </tbody>
-</table>
-
-<h2>箱子</h2>
-<div id="boxes"></div>
-<div class="row">
-  <button type="button" onclick="addBox()">加一箱</button>
-  <button type="button" class="danger" onclick="savePacking()">保存到领星</button>
-  <span id="status" class="muted"></span>
+<div class="pack-grid">
+  <div>
+    <div class="toolbar">
+      {% if can_write %}
+      <button type="button" onclick="addBox()">加一箱</button>
+      <button type="button" onclick="fillRemaining()">自动填剩余到最后一箱</button>
+      <button type="button" class="danger" onclick="savePacking()">保存到领星</button>
+      {% else %}
+      <span class="muted">只读账号:可查看装箱,不能修改或保存(写权限需「管理员/运营/采购」角色)</span>
+      {% endif %}
+      <span id="status" class="muted"></span>
+    </div>
+    <div id="boxes"></div>
+  </div>
+  <aside class="summary">
+    <h3>装箱汇总</h3>
+    <table>
+      <thead><tr><th>MSKU</th><th class="num">计划</th><th class="num">已装</th><th class="num">剩余</th></tr></thead>
+      <tbody id="totals"></tbody>
+    </table>
+    <div class="box-foot" id="summary-foot"></div>
+  </aside>
 </div>
-
-<h2>校验</h2>
-<div id="totals"></div>
 {% endif %}
 
 {{ skus|json_script:"skus-data" }}
@@ -53,89 +90,137 @@
 <script>
 const SKUS = JSON.parse(document.getElementById('skus-data').textContent);
 const DEFAULTS = JSON.parse(document.getElementById('defaults-data').textContent);
-let boxes = JSON.parse((document.getElementById('boxes-data') || {textContent: '[]'}).textContent) || [];
+const ARCHIVED = JSON.parse((document.getElementById('boxes-data') || {textContent: '[]'}).textContent) || [];
 const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getElementById('plan-data').textContent) : '';
-const SKU_LIST = SKUS.map(s => s.msku);
+const CAN_WRITE = {{ can_write|yesno:'true,false' }};
+const SKU_NAMES = SKUS.map(s => s.msku);
+
+// 数据形状:{name, l, w, h, kg, qty:{msku: number}}
+let boxes = ARCHIVED.map(b => {
+  const q = {};
+  (b.items || []).forEach(it => { if (it.msku) q[it.msku] = Number(it.quantity) || 0; });
+  return {
+    name: b.boxName || '',
+    l: (b.dimensions || {}).length || DEFAULTS.length || '',
+    w: (b.dimensions || {}).width || DEFAULTS.width || '',
+    h: (b.dimensions || {}).height || DEFAULTS.height || '',
+    kg: (b.weight || {}).value || DEFAULTS.weight || '',
+    qty: q,
+  };
+});
 
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 
 function addBox() {
-  boxes.push({boxName: '', dimensions: {length: DEFAULTS.length || '', width: DEFAULTS.width || '', height: DEFAULTS.height || ''},
-              weight: {value: DEFAULTS.weight || ''}, items: [{msku: SKU_LIST[0] || '', quantity: ''}]});
+  const q = {};
+  boxes.push({name: '', l: DEFAULTS.length || '', w: DEFAULTS.width || '', h: DEFAULTS.height || '', kg: DEFAULTS.weight || '', qty: q});
   render();
 }
 
-function addItem(bi) {
-  boxes[bi].items.push({msku: SKU_LIST[0] || '', quantity: ''});
-  render();
-}
-
-function removeItem(bi, ii) { boxes[bi].items.splice(ii, 1); render(); }
 function removeBox(bi) { boxes.splice(bi, 1); render(); }
 
-function setVal(bi, path, value) {
-  if (path === 'l') boxes[bi].dimensions.length = value;
-  else if (path === 'w') boxes[bi].dimensions.width = value;
-  else if (path === 'h') boxes[bi].dimensions.height = value;
-  else if (path === 'kg') boxes[bi].weight.value = value;
-  else if (path === 'name') boxes[bi].boxName = value;
-  updateTotals();
+function fillRemaining() {
+  if (!boxes.length) addBox();
+  const last = boxes[boxes.length - 1];
+  const got = packedBySku();
+  SKUS.forEach(s => {
+    const left = s.quantity - (got[s.msku] || 0);
+    if (left > 0) last.qty[s.msku] = (Number(last.qty[s.msku]) || 0) + left;
+  });
+  render();
 }
 
-function setItem(bi, ii, key, value) { boxes[bi].items[ii][key] = value; updateTotals(); }
+function packedBySku() {
+  const got = {};
+  boxes.forEach(b => SKU_NAMES.forEach(m => {
+    const v = Number(b.qty[m]) || 0;
+    if (v > 0) got[m] = (got[m] || 0) + v;
+  }));
+  return got;
+}
+
+function setBoxVal(bi, key, value) { boxes[bi][key] = value; updateTotals(); }
+function setQty(bi, msku, value) { boxes[bi].qty[msku] = value; updateTotals(); }
 
 function render() {
   const root = document.getElementById('boxes');
   root.innerHTML = '';
+  if (!boxes.length) {
+    root.innerHTML = '<p class="empty">还没有箱子,点「加一箱」开始;每箱按 SKU 直接填数量。</p>';
+    updateTotals();
+    return;
+  }
   boxes.forEach((b, bi) => {
-    const d = b.dimensions || {}, w = b.weight || {};
     const div = document.createElement('div');
-    div.className = 'panel';
+    div.className = 'box-card';
+    const rows = SKUS.map(s => `
+      <tr>
+        <td>${esc(s.msku)}</td>
+        <td class="num muted">${s.quantity}</td>
+        <td class="num"><input class="qty" type="number" min="0" placeholder="0" value="${b.qty[s.msku] ? esc(b.qty[s.msku]) : ''}" ${CAN_WRITE ? '' : 'disabled'} oninput="setQty(${bi},'${esc(s.msku)}',this.value)"></td>
+      </tr>`).join('');
     div.innerHTML = `
-      <div class="panel-head"><h3>箱 ${bi + 1} ${b.boxName ? '<span class="muted">' + esc(b.boxName) + '</span>' : ''}</h3>
-        <button type="button" onclick="removeBox(${bi})">删除箱</button></div>
-      <div class="row">
-        长 <input type="number" step="0.1" value="${esc(d.length)}" onchange="setVal(${bi},'l',this.value)">
-        宽 <input type="number" step="0.1" value="${esc(d.width)}" onchange="setVal(${bi},'w',this.value)">
-        高 <input type="number" step="0.1" value="${esc(d.height)}" onchange="setVal(${bi},'h',this.value)"> cm
-        重量 <input type="number" step="0.01" value="${esc(w.value)}" onchange="setVal(${bi},'kg',this.value)"> kg
+      <div class="box-head">
+        <strong>箱 ${bi + 1}</strong>
+        <span class="dims">长<input class="dim" type="number" step="0.1" value="${esc(b.l)}" oninput="setBoxVal(${bi},'l',this.value)">
+        宽<input class="dim" type="number" step="0.1" value="${esc(b.w)}" oninput="setBoxVal(${bi},'w',this.value)">
+        高<input class="dim" type="number" step="0.1" value="${esc(b.h)}" oninput="setBoxVal(${bi},'h',this.value)">cm
+        重<input class="dim" type="number" step="0.01" value="${esc(b.kg)}" oninput="setBoxVal(${bi},'kg',this.value)">kg</span>
+        <span style="margin-left:auto"><button type="button" onclick="removeBox(${bi})">删除箱</button></span>
       </div>
       <table>
-        <thead><tr><th>MSKU</th><th class="num">数量</th><th></th></tr></thead>
-        <tbody>${b.items.map((it, ii) => `
-          <tr>
-            <td><select onchange="setItem(${bi},${ii},'msku',this.value)">
-              ${SKU_LIST.map(m => `<option value="${esc(m)}" ${m === it.msku ? 'selected' : ''}>${esc(m)}</option>`).join('')}
-            </select></td>
-            <td class="num"><input type="number" min="1" value="${esc(it.quantity)}" onchange="setItem(${bi},${ii},'quantity',this.value)"></td>
-            <td><button type="button" onclick="removeItem(${bi},${ii})">删</button></td>
-          </tr>`).join('')}
-        </tbody>
+        <thead><tr><th>MSKU</th><th class="num">计划</th><th class="num">本箱数量</th></tr></thead>
+        <tbody>${rows}</tbody>
       </table>
-      <button type="button" onclick="addItem(${bi})">加 SKU</button>`;
+      <div class="box-foot muted" id="boxsum-${bi}"></div>`;
     root.appendChild(div);
   });
   updateTotals();
 }
 
 function updateTotals() {
-  const got = {};
-  boxes.forEach(b => (b.items || []).forEach(it => {
-    const q = parseInt(it.quantity, 10);
-    if (it.msku && q > 0) got[it.msku] = (got[it.msku] || 0) + q;
-  }));
-  let html = '<table><thead><tr><th>MSKU</th><th class="num">计划</th><th class="num">已装箱</th><th>状态</th></tr></thead><tbody>';
+  const got = packedBySku();
+  let tbody = '';
   let allOk = true;
   SKUS.forEach(s => {
     const g = got[s.msku] || 0;
-    const ok = g === s.quantity;
+    const left = s.quantity - g;
+    const ok = left === 0;
     if (!ok) allOk = false;
-    html += `<tr><td>${esc(s.msku)}</td><td class="num">${s.quantity}</td><td class="num">${g}</td>
-      <td class="${ok ? 'ok' : 'bad'}">${ok ? 'OK' : '不符'}</td></tr>`;
+    tbody += `<tr><td>${esc(s.msku)}</td><td class="num">${s.quantity}</td><td class="num">${g}</td>
+      <td class="num ${ok ? 'ok-cell' : 'bad-cell'}">${left}</td></tr>`;
   });
-  html += '</tbody></table>';
-  html += allOk ? '<p class="ok">总量全部对上</p>' : '<p class="bad">总量没对上,不能保存</p>';
-  document.getElementById('totals').innerHTML = html;
+  document.getElementById('totals').innerHTML = tbody;
+
+  boxes.forEach((b, bi) => {
+    let n = 0, w = 0;
+    SKU_NAMES.forEach(m => { n += Number(b.qty[m]) || 0; });
+    const el = document.getElementById(`boxsum-${bi}`);
+    if (el) {
+      let err = '';
+      if (n <= 0) err = `箱 ${bi + 1} 没有商品`;
+      else if (![b.l, b.w, b.h, b.kg].every(v => Number(v) > 0))
+        err = `箱 ${bi + 1} 尺寸/重量没填全或不是正数(长宽高cm+重量kg 都要数值)`;
+      el.textContent = err || `本箱 ${n} 件`;
+      el.className = 'box-foot ' + (err ? 'bad' : 'muted');
+    }
+  });
+
+  const totalW = boxes.reduce((a, b) => a + (Number(b.kg) || 0), 0);
+  const foot = document.getElementById('summary-foot');
+  foot.className = allOk ? 'box-foot ok' : 'box-foot bad';
+  foot.textContent = `共 ${boxes.length} 箱 · ${totalW.toFixed(2)} kg · ` + (allOk ? '总量全部对上' : '总量没对上,不能保存');
+}
+
+function payloadBoxes() {
+  // 载荷形状 = build_boxes 的 boxes 入参(仅 dimensions/weight/items)
+  return boxes.map(b => ({
+    dimensions: {length: b.l, width: b.w, height: b.h},
+    weight: {value: b.kg},
+    items: SKU_NAMES
+      .filter(m => Number(b.qty[m]) > 0)
+      .map(m => ({msku: m, quantity: Number(b.qty[m])})),
+  }));
 }
 
 async function savePacking() {
@@ -147,7 +232,7 @@ async function savePacking() {
     const resp = await fetch('{% url "lingxing:packing-save" %}', {
       method: 'POST',
       headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
-      body: JSON.stringify({plan: PLAN, confirm: confirm, boxes: boxes})
+      body: JSON.stringify({plan: PLAN, confirm: confirm, boxes: payloadBoxes()})
     });
     const data = await resp.json();
     if (data.ok) { status.textContent = '已写入: ' + (data.archive || ''); }

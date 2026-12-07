@@ -13,7 +13,7 @@
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 
 {% if plan and not error %}
-<div class="row">
+{% if can_write %}<div class="row">
   <button type="button" onclick="generate()">生成 / 重新生成分仓方案</button>
   <span class="row" style="margin:0">
     目标仓
@@ -21,6 +21,7 @@
     <button type="button" class="danger" onclick="rebuild()">刷仓库(作废 STA 重建)</button>
   </span>
 </div>
+{% else %}<p class="muted">只读账号:可查看分仓方案,不能生成/确认/刷仓</p>{% endif %}
 <div id="status" class="muted"></div>
 
 {% if not options %}<p class="muted">没有分仓方案 —— 先点「生成」。装箱没保存时亚马逊不会出方案。</p>{% endif %}
@@ -28,11 +29,13 @@
 <div class="panel {% if o.status == 'ACCEPTED' %}accepted{% endif %}">
   <div class="panel-head">
     <span><strong>方案 {{ o.id|slice:":8" }}…</strong> · 状态 <b class="{{ o.status|lower }}">{{ o.status }}</b> · 费用 {{ o.fee }} · 过期 {{ o.expire }}</span>
-    {% if o.status != "ACCEPTED" %}
+    {% if o.status == "ACCEPTED" %}
+      <span class="ok">已确认,其余方案已失效</span>
+    {% elif can_write %}
       <button type="button" class="danger confirm-opt"
               data-opt-id="{{ o.id }}" data-ships="{{ o.shipment_ids|join:',' }}">
         确认这个方案</button>
-    {% else %}<span class="ok">已确认,其余方案已失效</span>{% endif %}
+    {% endif %}
   </div>
   <table>
     <thead><tr><th>货件</th><th>目标仓</th><th>城市/邮编</th><th>SKU</th></tr></thead>

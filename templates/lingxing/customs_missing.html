@@ -30,6 +30,7 @@
 {% else %}<p class="empty">没有缺口。</p>{% endif %}
 
 <h2>录入</h2>
+{% if not can_write %}<p class="muted">只读账号:不能录入报关行</p>{% else %}
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}">
@@ -51,6 +52,7 @@
   </table>
   <button type="submit" class="primary">保存报关行</button>
 </form>
+{% endif %}
 {% else %}
 <p class="muted">先填批次号查询。</p>
 {% endif %}

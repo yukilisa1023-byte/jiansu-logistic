@@ -36,11 +36,7 @@ def _json_body(request):
         return None, JsonResponse({"ok": False, "error": "请求体不是 JSON"}, status=400)
 
 
-WRITE_GROUPS = ("管理员", "运营", "采购")
-
-
-def _can_write(user) -> bool:
-    return bool(user.is_superuser or user.groups.filter(name__in=WRITE_GROUPS).exists())
+from jiansu_logistics.roles import can_write as _can_write  # noqa: E402
 
 
 def staff_write_required(view):

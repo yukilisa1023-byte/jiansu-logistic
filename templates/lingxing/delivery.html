@@ -20,7 +20,8 @@
 <p class="muted">发货日 {{ view.ship_date }} · 渠道「{{ view.channel }}」时效 {{ view.aging_days }} 天 · 预估送达 {{ view.est_arrival }}</p>
 <div id="cards"></div>
 <div class="row">
-  <button type="button" class="danger" onclick="submitAll()">提交配送预约</button>
+  {% if can_write %}<button type="button" class="danger" onclick="submitAll()">提交配送预约</button>
+  {% else %}<span class="muted">只读账号:可查看配送信息,不能提交</span>{% endif %}
   <span id="status" class="muted"></span>
 </div>
 {% endif %}
