@@ -115,9 +115,15 @@ class Command(BaseCommand):
         address = ship.get("address") or {}
         wh = warehouse or ""
         if not wh:
-            raise CommandError(
-                "必须 --warehouse 指定货代地址库编码(如 CDG7-60300);"
-                f"分仓目标仓码 {ship.get('wh') or '-'} 只作参考,不自动套用")
+            # 货代地址库编码约定 = 仓码-邮编(如 CDG7-60300)。
+            # 领星没有货代地址库,但有分仓仓码和邮编,能拼就先拼并告警。
+            base_wh = (ship.get("wh") or "").strip().upper()
+            if base_wh:
+                wh = base_wh
+                self.stdout.write(self.style.WARNING(
+                    f"未给 --warehouse,直接用分仓仓库代码作地址库编码: {wh}"))
+            else:
+                raise CommandError("必须 --warehouse 指定货代地址库编码(如 POZ1)")
         ctry = country or (address.get("countryCode") or "")
         if not ctry:
             raise CommandError("地址里没有国家码,给 --country")

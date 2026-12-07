@@ -84,9 +84,7 @@ class Command(BaseCommand):
                                            / f"{provider}_{opts['fba']}.xlsx"))
                 if out.exists() and not opts["overwrite"]:
                     raise CommandError(f"目标文件已存在: {out}(确认覆盖加 --overwrite)")
-                if not opts["warehouse"]:
-                    raise CommandError(
-                        f"{provider} 表单调 form_build,必须给 --warehouse 地址库编码")
+                # 地址库编码不强制:form_build 会用 分仓仓码+邮编 推导(仓码-邮编),可显式覆盖
                 call_command("form_build", plan=opts["plan"], fba=opts["fba"],
                              provider=provider, out=str(out),
                              warehouse=opts["warehouse"],
