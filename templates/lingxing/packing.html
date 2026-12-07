@@ -174,7 +174,7 @@ function render() {
       </tr>`).join('');
     div.innerHTML = `
       <div class="box-head">
-        <strong>箱组 ${bi + 1} · ${range}</strong>
+        <strong>箱组 ${bi + 1} · <span id="boxrange-${bi}">${range}</span></strong>
         <span class="dims">长<input class="dim" type="number" step="0.1" value="${esc(b.l)}" oninput="setBoxVal(${bi},'l',this.value)">
         宽<input class="dim" type="number" step="0.1" value="${esc(b.w)}" oninput="setBoxVal(${bi},'w',this.value)">
         高<input class="dim" type="number" step="0.1" value="${esc(b.h)}" oninput="setBoxVal(${bi},'h',this.value)">cm
@@ -223,6 +223,14 @@ function updateTotals() {
       el.textContent = err || `每箱 ${n} 件 × ${mult} 份 = ${n * mult} 件`;
       el.className = 'box-foot ' + (err ? 'bad' : 'muted');
     }
+  });
+
+  let cursor = 1;
+  boxes.forEach((b, bi) => {
+    const start = cursor, end = cursor + multOf(b) - 1;
+    cursor = end + 1;
+    const el = document.getElementById(`boxrange-${bi}`);
+    if (el) el.textContent = start === end ? `第 ${start} 箱` : `第 ${start}–${end} 箱`;
   });
 
   const totalN = boxes.reduce((a, b) => a + multOf(b), 0);
