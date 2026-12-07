@@ -94,6 +94,8 @@ h3 { font-size: 15px; margin: 1.4rem 0 .4rem; }
 .msg.err { border-color: var(--danger); color: var(--danger); background: #fff5f5; white-space: pre-wrap; }
 .cluster { font-weight: 600; background: var(--surface); padding: .35rem .55rem; border-radius: 6px; margin: 1.2rem 0 .2rem; }
 td.path { min-width: 240px; }
+.empty-state { border: 1px dashed var(--line); border-radius: 6px; padding: 1.2rem 1.2rem; color: var(--muted); margin: 1rem 0; }
+.empty-state strong { color: var(--text); display: block; margin-bottom: .3rem; }
 table.kv { width: auto; min-width: 360px; }
 table.kv th { width: 10rem; }
 code { background: var(--surface); padding: .1rem .3rem; border-radius: 4px; font-size: 12px; }

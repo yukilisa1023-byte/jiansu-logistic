@@ -41,13 +41,14 @@
   <select name="plan" onchange="this.form.submit()">
     <option value="">— 选发货计划 —</option>
     {% for p in plans %}
-      <option value="{{ p }}" {% if p == plan %}selected{% endif %}>{{ p }}</option>
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU</option>
     {% endfor %}
   </select>
   <span class="muted">只显示已建 STA 的计划;混批计划会直接报错,先让运营拆</span>
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(管线自动 / 找管理员)。</div>{% endif %}
 
 {% if plan and not error %}
 <div class="row">

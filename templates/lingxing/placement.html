@@ -6,11 +6,12 @@
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">
     <option value="">— 选发货计划 —</option>
-    {% for p in plans %}<option value="{{ p }}" {% if p == plan %}selected{% endif %}>{{ p }}</option>{% endfor %}
+    {% for p in plans %}<option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU</option>{% endfor %}
   </select>
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓方案按计划展示;装箱没保存时亚马逊不会出方案。</div>{% endif %}
 
 {% if plan and not error %}
 {% if can_write %}<div class="row">

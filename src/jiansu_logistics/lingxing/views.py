@@ -153,10 +153,26 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
     return rows
 
 
+
+def _plan_choices():
+    """计划下拉带 meta:seq + 国家 + 渠道 + SKU 数,方便运营挑。"""
+    rows = (PlanItem.objects.exclude(sta_inbound_plan_id="")
+            .select_related("plan").order_by("-plan__seq"))
+    seen, out = set(), []
+    for it in rows:
+        seq = it.plan.seq
+        if seq in seen:
+            continue
+        seen.add(seq)
+        out.append({"seq": seq, "nation": it.nation or "-",
+                    "channel": it.logistics_name or it.method_name or "-",
+                    "n_sku": PlanItem.objects.filter(plan__seq=seq).count()})
+    return out
+
+
 @staff_member_required
 def packing_page(request):
-    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
-             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plans = _plan_choices()
     plan = (request.GET.get("plan") or "").strip()
     ctx = {"plans": plans, "plan": plan, "error": "", "skus": [],
            "boxes": [], "defaults": {}, "archive": None}
@@ -209,8 +225,7 @@ def packing_save_view(request):
 
 @staff_member_required
 def placement_page(request):
-    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
-             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plans = _plan_choices()
     plan = (request.GET.get("plan") or "").strip()
     ctx = {"plans": plans, "plan": plan, "error": "", "options": []}
     if plan:
@@ -278,8 +293,7 @@ def placement_rebuild_view(request):
 
 @staff_member_required
 def delivery_page(request):
-    plans = (PlanItem.objects.exclude(sta_inbound_plan_id="")
-             .values_list("plan__seq", flat=True).distinct().order_by("-plan__seq"))
+    plans = _plan_choices()
     plan = (request.GET.get("plan") or "").strip()
     ctx = {"plans": plans, "plan": plan, "error": "", "view": None}
     if plan:
