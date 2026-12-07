@@ -16,6 +16,7 @@ urlpatterns = [
     path("placement/generate/", views.placement_generate_view, name="placement-generate"),
     path("placement/confirm/", views.placement_confirm_view, name="placement-confirm"),
     path("placement/rebuild/", views.placement_rebuild_view, name="placement-rebuild"),
+    path("placement/rebuild-status/", views.placement_rebuild_status, name="placement-rebuild-status"),
     path("delivery/", views.delivery_page, name="delivery"),
     path("delivery/commit/", views.delivery_commit_view, name="delivery-commit"),
 ]

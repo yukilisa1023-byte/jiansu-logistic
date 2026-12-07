@@ -297,6 +297,14 @@ def placement_rebuild_view(request):
 
 
 @staff_member_required
+def placement_rebuild_status(request):
+    plan = (request.GET.get("plan") or "").strip()
+    snap = placement_ops.progress_snapshot(plan)
+    snap["busy"] = snap["busy"] or placement_ops.is_busy(plan)
+    return JsonResponse(snap)
+
+
+@staff_member_required
 def delivery_page(request):
     plans = _plan_choices()
     plan = (request.GET.get("plan") or "").strip()

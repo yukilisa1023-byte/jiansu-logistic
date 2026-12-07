@@ -167,6 +167,31 @@ def options_with_warehouse(options: list[dict], wh: str) -> list[dict]:
             if wh in {str(s.get("wh") or "").upper() for s in o.get("shipments") or []}]
 
 
+_PROGRESS: dict[str, dict] = {}
+_PROG_LOCK2 = threading.Lock()
+
+
+def _prog(plan_seq: str) -> dict:
+    with _PROG_LOCK2:
+        return _PROGRESS.setdefault(plan_seq, {"busy": False, "round": 0,
+                                               "total": 1, "lines": []})
+
+
+def _log(plan_seq: str, text: str) -> None:
+    import datetime
+    p = _prog(plan_seq)
+    with _PROG_LOCK2:
+        p["lines"].append(f"{datetime.datetime.now().strftime('%H:%M:%S')}  {text}")
+        p["lines"] = p["lines"][-300:]
+
+
+def progress_snapshot(plan_seq: str) -> dict:
+    p = _prog(plan_seq)
+    with _PROG_LOCK2:
+        return {"busy": p["busy"], "round": p["round"], "total": p["total"],
+                "lines": list(p["lines"])}
+
+
 def _rebuild_once(plan_seq: str, target_wh: str = ""):
     """刷仓库(用户定)= 作废当前 STA 货件 → 按发货计划原样重建,装箱照搬 → 重新分仓
     → 检查新方案是否分到目标亚马逊仓(如 BER8)。
@@ -203,6 +228,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         old_addr = (det or {}).get("addressVO") or None
 
     # ① 作废旧任务(已 VOIDED 容错跳过)
+    _log(plan_seq, f"作废旧 STA {old_pid[:12]}…")
     data, err = client.call(CANCEL, {"sid": sid, "inboundPlanId": old_pid})
     if err:
         det2, derr2 = sta_ops.fetch_detail(sid, old_pid)
@@ -215,6 +241,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
             if err:
                 return None, f"作废未确认: {err}(人工去领星看旧任务状态)"
 
+    _log(plan_seq, "旧任务已作废,开始重建")
     # ② 原样重建
     payload = {
         "sid": sid,
@@ -234,6 +261,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         if err:
             return None, f"旧任务已作废,但重建失败(人工去领星建): {err}"
 
+    _log(plan_seq, f"新 STA 已建 {str(new_pid)[:12]}…")
     # 回写本地行
     PlanItem.objects.filter(plan__seq=plan_seq).update(sta_inbound_plan_id=str(new_pid))
     sta_ops.clear_pending(sid, payload["plan_name"])
@@ -257,6 +285,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         return {"inbound_plan_id": new_pid,
                 "note": f"新任务建好,装箱回填失败: {err} — 装箱页手动保存"}, None
 
+    _log(plan_seq, f"装箱 {len(old_boxes)} 箱已照搬,生成分仓…")
     # ④ 自动重新分仓,并按目标仓核对
     note = f"装箱 {len(old_boxes)} 箱已照搬"
     _, gerr = generate_placement(plan_seq)
@@ -269,6 +298,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         return {"inbound_plan_id": new_pid, "matched_options": [],
                 "note": f"{note};分仓已重生成,但读方案失败: {verr}"}, None
     whs = sorted({str(s.get("wh") or "") for o in options for s in o.get("shipments") or []})
+    _log(plan_seq, f"分到仓库 {whs}")
     if not target_wh:
         return {"inbound_plan_id": new_pid, "matched_options": [],
                 "note": f"{note};新方案 {len(options)} 个,仓库 {whs}"}, None
@@ -298,9 +328,17 @@ def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
         if plan_seq in _BUSY:
             return None, "该计划正在刷仓库/重建中,等它跑完再来(别并发操作)"
         _BUSY.add(plan_seq)
+    p = _prog(plan_seq)
+    with _PROG_LOCK2:
+        p.update(busy=True, round=0, total=max(1, min(int(rounds or 1), 10)), lines=[])
+    _log(plan_seq, f"开始刷仓库,最多 {p['total']} 轮,目标仓 {(target_wh or '不指定').upper()}")
     try:
-        return _rebuild_rounds(plan_seq, target_wh, rounds)
+        result = _rebuild_rounds(plan_seq, target_wh, rounds)
+        _log(plan_seq, "结束: " + ((result[0] or {}).get("note") or result[1] or ""))
+        return result
     finally:
+        with _PROG_LOCK2:
+            p["busy"] = False
         with _BUSY_LOCK:
             _BUSY.discard(plan_seq)
 
@@ -309,6 +347,10 @@ def _rebuild_rounds(plan_seq: str, target_wh: str, rounds: int):
     rounds = max(1, min(int(rounds or 1), 10))
     result = {}
     for i in range(rounds):
+        p = _prog(plan_seq)
+        with _PROG_LOCK2:
+            p["round"] = i + 1
+        _log(plan_seq, f"—— 第 {i + 1}/{p['total']} 轮 ——")
         one, err = _rebuild_once(plan_seq, target_wh)
         if err:
             return one, err
