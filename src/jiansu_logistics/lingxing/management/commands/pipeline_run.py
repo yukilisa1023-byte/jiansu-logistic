@@ -51,16 +51,29 @@ class Command(BaseCommand):
                 return self._create_sta(plan, confirm)
             raise CommandError(err)
 
+        # 分仓确认后领星会清空包装组装箱(并进货件),此时「箱空」不代表没装箱。
+        # 先看有没有已确认方案;有就跳过装箱闸继续。
+        _view0, _verr0 = placement_ops.placement_options(plan)
+        _accepted0 = [o for o in ((_view0 or {}).get("options") or [])
+                      if str(o.get("status")).upper() == "ACCEPTED"] if not _verr0 else []
+
         cap, err = packing_ops.capture(link["sid"], link["inbound_plan_id"])
         if err:
-            self.stdout.write(self.style.WARNING(f"下一步:人工装箱 — {err}"))
-            self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
-            return
-        if not any(g.get("boxes") for g in cap.get("packageGroupings") or []):
+            if _accepted0:
+                self.stdout.write(self.style.WARNING(
+                    f"装箱读取异常({err}),但分仓已确认 —— 跳过装箱闸继续"))
+            else:
+                self.stdout.write(self.style.WARNING(f"下一步:人工装箱 — {err}"))
+                self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
+                return
+        elif not any(g.get("boxes") for g in cap.get("packageGroupings") or []):
+            if not _accepted0:
+                self.stdout.write(self.style.WARNING(
+                    "下一步:人工装箱 — 包装组已存在但还没有箱子,别当已装箱推进分仓"))
+                self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
+                return
             self.stdout.write(self.style.WARNING(
-                "下一步:人工装箱 — 包装组已存在但还没有箱子,别当已装箱推进分仓"))
-            self.stdout.write(f"  http://127.0.0.1:8010/lingxing/packing/?plan={plan}")
-            return
+                "包装组装箱为空但分仓已确认(领星确认后清空,正常)—— 继续"))
 
         view, err = placement_ops.placement_options(plan)
         if err:

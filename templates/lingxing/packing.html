@@ -51,6 +51,7 @@
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if lock_reason %}<div class="msg warn">{{ lock_reason }}</div>{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(管线自动 / 找管理员)。</div>{% endif %}
 
 {% if plan and not error %}
@@ -62,7 +63,9 @@
 <div class="pack-grid">
   <div>
     <div class="toolbar">
-      {% if can_write %}
+      {% if lock_reason %}
+      <span class="muted">只读:分仓已确认,装箱并入货件不可改</span>
+      {% elif can_write %}
       <button type="button" onclick="addBox()">加一箱</button>
       <button type="button" onclick="fillRemaining()">自动填剩余到最后一箱</button>
       <button type="button" class="danger" onclick="savePacking()">保存到领星</button>
@@ -105,7 +108,7 @@ const SKUS = JSON.parse(document.getElementById('skus-data').textContent);
 const DEFAULTS = JSON.parse(document.getElementById('defaults-data').textContent);
 const ARCHIVED = JSON.parse((document.getElementById('boxes-data') || {textContent: '[]'}).textContent) || [];
 const PLAN = document.getElementById('plan-data') ? JSON.parse(document.getElementById('plan-data').textContent) : '';
-const CAN_WRITE = {{ can_write|yesno:'true,false' }};
+const CAN_WRITE = {{ can_write|yesno:'true,false' }}{% if lock_reason %} && false{% endif %};
 const SKU_NAMES = SKUS.map(s => s.msku);
 
 // 数据形状:{l, w, h, kg, n(份数), qty:{msku: 每箱数量}}

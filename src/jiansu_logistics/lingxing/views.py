@@ -1,4 +1,6 @@
 import json
+
+from django.conf import settings
 import os
 import time
 
@@ -202,6 +204,14 @@ def packing_page(request):
                 else:
                     ctx["skus"] = cur["skus"]
                     ctx["boxes"] = groups[0]["boxes"]
+                    try:
+                        _v, _e = placement_ops.placement_options(plan)
+                        if not _e and any(str(o.get("status")).upper() == "ACCEPTED"
+                                          for o in _v.get("options") or []):
+                            ctx["lock_reason"] = ("分仓已确认:装箱已并入货件,"
+                                                  "领星包装组清空,此页只读展示。改箱需刷仓库重建。")
+                    except Exception:
+                        pass
         ctx["archive"] = packing_ops.load_archive(plan)
     return render(request, "lingxing/packing.html", ctx)
 
@@ -307,6 +317,77 @@ def placement_rebuild_status(request):
     snap = placement_ops.progress_snapshot(plan)
     snap["busy"] = snap["busy"] or placement_ops.is_busy(plan)
     return JsonResponse(snap)
+
+
+@staff_member_required
+def invoice_page(request):
+    """物流发票/货单预览:列出 data/forms 里本计划 FBA 的产物,PDF 内嵌,XLSX 表格化预览。"""
+    import re as _re
+    from pathlib import Path as _P
+    from jiansu_logistics.lingxing.models import PlanItem as _PI
+
+    plan = (request.GET.get("plan") or "").strip()
+    forms_dir = _P(settings.BASE_DIR) / "data" / "forms"
+    groups = {}
+    if plan:
+        fbas = set()
+        for it in _PI.objects.filter(plan__seq=plan):
+            fbas.update(_re.findall(r"FBA[0-9A-Z]{9}", str(it.raw_json or "")))
+        files = []
+        if forms_dir.exists():
+            for f in sorted(forms_dir.iterdir(), key=lambda x: x.name):
+                if not f.is_file():
+                    continue
+                hit = next((fb for fb in fbas if fb in f.name), None)
+                if hit:
+                    files.append({"fba": hit, "name": f.name, "size": f.stat().st_size,
+                                  "mtime": f.stat().st_mtime,
+                                  "ext": f.suffix.lower(),
+                                  "unverified": f.with_suffix(f.suffix + ".UNVERIFIED").exists()})
+        groups = {}
+        for f in files:
+            groups.setdefault(f["fba"], []).append(f)
+
+    for files in groups.values():
+        for f in files:
+            if f["ext"] == ".xlsx":
+                f["preview"] = _preview_xlsx(forms_dir / f["name"])
+    return render(request, "lingxing/invoice.html",
+                  {"plan": plan, "groups": groups,
+                   "plans": _plan_choices(), "forms_dir": str(forms_dir)})
+
+
+def _preview_xlsx(path, max_rows=30, max_cols=12):
+    """xlsx 前 30 行 × 12 列转 HTML 表格(只读预览,不修改文件)。"""
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        ws = wb.worksheets[0]
+        rows = []
+        for i, row in enumerate(ws.iter_rows(values_only=True)):
+            if i >= max_rows:
+                break
+            rows.append(["" if v is None else str(v) for v in row[:max_cols]])
+        wb.close()
+        return rows
+    except Exception as e:  # 预览失败不挡页面
+        return [[f"(预览失败: {e})"]]
+
+
+@staff_member_required
+def invoice_file(request):
+    """下载/内嵌 data/forms 下的单个文件(路径白名单)。"""
+    from pathlib import Path as _P
+    from django.http import FileResponse, Http404
+    name = (request.GET.get("name") or "").strip()
+    forms_dir = _P(settings.BASE_DIR).resolve() / "data" / "forms"
+    target = (forms_dir / name).resolve()
+    if not str(target).startswith(str(forms_dir)) or not target.is_file():
+        raise Http404
+    ctype = "application/pdf" if target.suffix.lower() == ".pdf" else \
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    return FileResponse(open(target, "rb"), content_type=ctype,
+                        filename=target.name)
 
 
 @staff_member_required

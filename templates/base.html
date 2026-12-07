@@ -17,6 +17,7 @@
     <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
     <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">配送</a>
     <a href="{% url 'lingxing:customs-missing' %}" class="{% if request.path == '/lingxing/customs-missing/' %}active{% endif %}">报关缺件</a>
+    <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">发票</a>
     <span class="sep"></span>
     <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价</a>
     <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">比价</a>

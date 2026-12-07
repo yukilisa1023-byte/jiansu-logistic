@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}物流发票 · 见素物流{% endblock %}
+{% block content %}
+<h1>物流发票 / 货单</h1>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">文件来自 data/forms;带「未核验」标记的必须先 invoice_verify 才能下单</span>
+</form>
+
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认并跑过管线后,各家货代发票/货单会出现在这里,可在线核对再下单。</div>{% endif %}
+
+{% if plan and not groups %}<div class="empty-state"><strong>这个计划还没有发票/货单文件</strong>先确认分仓,再跑管线(会自动出箱唛 + 各家发票/货单):<code>uv run python manage.py pipeline_run --plan {{ plan }}</code></div>{% endif %}
+
+{% for fba, files in groups.items %}
+<h2>{{ fba }}</h2>
+<table>
+  <thead><tr><th>文件</th><th class="num">大小</th><th>核对状态</th><th></th></tr></thead>
+  <tbody>
+  {% for f in files %}
+    <tr>
+      <td>{{ f.name }}</td>
+      <td class="num">{{ f.size|filesizeformat }}</td>
+      <td>{% if f.unverified %}<span class="warn">未核验(禁止下单)</span>{% else %}<span class="ok">已核验</span>{% endif %}</td>
+      <td><a href="{% url 'lingxing:invoice-file' %}?name={{ f.name|urlencode }}" target="_blank">下载</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+{% for f in files %}
+  {% if f.ext == ".pdf" %}
+    <h3>{{ f.name }}</h3>
+    <iframe src="{% url 'lingxing:invoice-file' %}?name={{ f.name|urlencode }}"
+            style="width:100%;height:520px;border:1px solid var(--line);border-radius:6px"></iframe>
+  {% endif %}
+{% endfor %}
+
+{% for f in files %}{% if f.preview %}
+  <h3>{{ f.name }} <span class="muted">(前 30 行)</span></h3>
+  <table>
+    {% for row in f.preview %}<tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+{% endif %}{% endfor %}
+{% endfor %}
+{% endblock %}
