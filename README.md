@@ -512,6 +512,42 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 - 审计:`data_audit` 修 None sid 排序;VAT/EORI 必须两项齐全才不报;`AuditLog` 覆盖人工写操作。
 - 当前真实数据缺口:2 条滑雪镜报关行缺 SKU(证据不足,待人工)、12 组店铺×国家缺 VAT/EORI(待运营)。
 
+## 2026-12-07 性能与稳定性优化
+
+目标:压缩管线过程墙钟,不碰写接口和人工确认闸。提交 `f42659d` / `467269f` / `208829e` / `69cf201` / `18d04d4`。
+
+**并发(只读步骤;有副作用/确认闸一律不并发)**
+- `pipeline_run`:多票 FBA 的货代解析+发票生成并发,每票输出缓冲、按 FBA 顺序打印。**stdin 是交互终端时自动串行**(form_build 缺图会弹 Tk,不能进子线程)。
+- `pipeline_labels`:各票 `find_by_fba → fetch_boxes → download_labels` 并发;manifest/打印回主线程。
+- `pipeline_track`:各票货代查单+逐箱码并发;回填领星仍逐票串行。
+- `pipeline_send`:多发货单状态核对并发;真正发货一次接口。
+- `pipeline_status --online`:跨计划并发(4)+ 单计划内 STA 详情/装箱/分仓三路并发;请求发起间隔仍由客户端锁串行。
+- `form_build`:箱/分仓方案/STA 详情三路并发;产品图按 SKU 预取。
+- `invoice_build`/`invoice_ops.build`:箱明细与分仓地址并发;地址内部方案+详情并发;产品图按 SKU 并发下载。
+
+**缓存**
+- FBA→发货单索引(`invoice_ops._fba_index`):一次构建约 0.22s,之后约 5ms;按 `(行数, Max(synced_at))` 失效,同步落库自动重建。
+- 发货单详情按 `shipment_sn` 缓存实时 FBA 集合:同单多 FBA 只打一次 `getInboundShipmentListMwsDetail`。**详情失败不缓存**,避免把发货单永久判成无此 FBA。
+- `form_builder.invoice_defaults` 按 `(目录, 货代, FBA)` 缓存,一次管线不重复扫历史发票。
+- `form_build` 渠道复用 `plan_context`,详情失败才退回本地发货单扫描。
+
+**稳定性**
+- 货代只读查询(运单列表/明细)网络抖动自动重试 1 次;取消、下单、上传等有副作用的请求**绝不自动重发**。
+- 领星客户端限流计数加锁(限制的是请求发起间隔,不串行等待响应)。
+- 图片/标签下载写临时文件再原子替换;Windows replace 冲突短暂重试;临时名带 pid+线程/纳秒,避免并发半包。
+- `pipeline_send --sn` 空值不再 `ThreadPool(0)` 崩溃。
+- 新建/重建 STA、装箱、分仓确认、发货、发票核验等原有闸门零改动。
+
+**实测(经服务器 SOCKS 隧道,出口 120.24.36.83)**
+- token 0.34s;发货单详情 1.05s;`plan_context` 1.2s。
+- `pipeline_status --online` 10 计划:串行 23.0s → 并发 17.5s;余下受 0.6s/次请求发起间隔约束。
+- 数据里多 FBA 计划目前全是混国家多 STA(需运营拆),拆干净后多票并发收益才会体现。
+
+**规则确认(2026-12-07)**
+- 混国家/多 STA 计划**不在工具内拆批**:一律拒绝,运营在领星线外拆成单国家计划;`data_audit` 每日列出待拆计划(未处理行),拆完自动消失。
+
+**自检**:独立 reviewer 审了全部改动,修了交互弹窗进线程、图片/标签非原子写、空单号崩溃、详情失败缓存中毒、渠道兜底丢失;测试 220 通过。
+
 ## 常用命令
 
 ```bash
