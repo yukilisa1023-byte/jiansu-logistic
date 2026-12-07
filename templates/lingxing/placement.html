@@ -99,7 +99,10 @@ async function confirmOption(optionId, shipmentIds) {
   status.textContent = '确认中(异步)…';
   const d = await post('{% url "lingxing:placement-confirm" %}',
                        {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: typed});
-  if (d.ok) { status.textContent = d.note || '已确认,刷新查看'; setTimeout(() => location.reload(), 1200); }
+  if (d.ok) {
+    status.textContent = (d.note || '已确认') + ' — 跳转配送…';
+    setTimeout(() => { location.href = '{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN); }, 1200);
+  }
   else { status.textContent = '失败: ' + d.error; }
 }
 
