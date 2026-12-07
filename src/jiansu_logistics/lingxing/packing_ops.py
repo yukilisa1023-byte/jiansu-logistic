@@ -97,9 +97,15 @@ def capture(sid: int, inbound_plan_id: str):
     if not groups:
         return None, "该 STA 任务还没有包装组"
     gids = [g.get("packingGroupId") for g in groups if g.get("packingGroupId")]
+    # 坑(2026-12-07 实测):领星要 packingGroupIdList 传字符串,传数组报
+    # 「包装组id与任务编号不匹配」;字符串传的是第一个(规则只用一个包装组)
     packs, err = client.call(BOX_QUERY, {
-        "sid": sid, "inboundPlanId": inbound_plan_id, "packingGroupIdList": gids,
+        "sid": sid, "inboundPlanId": inbound_plan_id, "packingGroupIdList": (gids[0] if gids else ""),
     })
+    if err:
+        packs, err = client.call(BOX_QUERY, {
+            "sid": sid, "inboundPlanId": inbound_plan_id, "packingGroupIdList": gids,
+        })
     if err:
         return None, f"读装箱信息失败: {err}"
     by_gid = {g.get("packingGroupId"): g.get("shipmentPackingList") or []

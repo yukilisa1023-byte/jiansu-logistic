@@ -19,6 +19,7 @@ from . import client
 from .models import PlanItem
 
 CREATE_PATH = "/amzStaServer/openapi/inbound-plan/createInboundPlan"
+PREP_PATH = "/amzStaServer/openapi/inbound-packing/getPrepDetails"
 WAIT_PATH = "/amzStaServer/openapi/task-plan/operate"
 ADDRESS_PATH = "/erp/sc/routing/fba/shipment/shipFromAddressList"
 
@@ -74,10 +75,14 @@ def batch_to_payload(batch: dict) -> dict:
     return {
         "batch_key": batch["batch_key"],
         "sid": sid,
-        "plan_name": f"{seq}-{batch['nation']}-{batch['channel_name']}",
+        # 领星 createInboundPlan 的 name 限制 ≤40 字符;seq 在前保唯一可查
+        "plan_name": f"{seq}-{batch['nation']}-{batch['channel_name']}"[:40],
         "items": [
             {"msku": r.msku, "quantity": r.quantity,
              "labelOwner": "SELLER", "prepOwner": "SELLER",
+             # 业务口径(2026-12-07 用户定):预处理分类 = 无需预处理;
+             # create_sta 里会用 getPrepDetails 的权威值覆盖
+             "prepCategory": "NONE", "prepTypes": ["ITEM_NO_PREP"],
              "order_sn": r.order_sn or ""}
             for r in batch["lines"]
         ],
@@ -222,6 +227,16 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
     # 每行关联发货计划 = 行自己的 R 号(order_sn),不是 RP 计划号
     items = [dict(it, invoiceSns=[it["order_sn"]]) if it.get("order_sn") else it
              for it in items]
+    # 预处理信息以领星商品档案为准(缺 prepCategory 会被亚马逊拒):
+    # getPrepDetails 返回 prepOwner/labelOwner/prepCategory/prepTypes
+    details, _err = client.call(PREP_PATH, {"sid": sid,
+                                            "msku": [it["msku"] for it in items]})
+    prep = {r.get("msku"): r for r in (details or []) if isinstance(r, dict)}
+    for it in items:
+        d = prep.get(it["msku"]) or {}
+        for k in ("labelOwner", "prepOwner", "prepCategory", "prepTypes"):
+            if d.get(k):
+                it[k] = d[k]
     body = dict(sandbox_body or {}, **addr, sid=sid, positionType="1",
                 inboundPlanItems=items)
     if plan_name:
