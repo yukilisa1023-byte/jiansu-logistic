@@ -11,6 +11,7 @@
   .box-card table { margin: 0; }
   .box-card td, .box-card th { padding: .25rem .6rem; }
   .box-card input.qty { width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  .pname { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .box-foot { padding: .4rem .8rem; border-top: 1px solid var(--line); }
   .summary { position: sticky; top: 56px; border: 1px solid var(--line); border-radius: 6px; }
   .summary h3 { margin: 0; padding: .5rem .8rem; border-bottom: 1px solid var(--line); background: var(--surface); }
@@ -161,6 +162,8 @@ function render() {
     const rows = SKUS.map(s => `
       <tr>
         <td>${esc(s.msku)}</td>
+        <td class="muted">${esc(s.fnsku || '-')}</td>
+        <td class="muted pname" title="${esc(s.product_name || '')}">${esc(s.product_name || '-')}</td>
         <td class="num muted">${s.quantity}</td>
         <td class="num"><input class="qty" type="number" min="0" placeholder="0" value="${b.qty[s.msku] ? esc(b.qty[s.msku]) : ''}" ${CAN_WRITE ? '' : 'disabled'} oninput="setQty(${bi},'${esc(s.msku)}',this.value)"></td>
       </tr>`).join('');
@@ -177,7 +180,7 @@ function render() {
         </span>
       </div>
       <table>
-        <thead><tr><th>MSKU</th><th class="num">计划</th><th class="num">本箱数量</th></tr></thead>
+        <thead><tr><th>MSKU</th><th>FNSKU</th><th>品名</th><th class="num">计划</th><th class="num">本箱数量</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
       <div class="box-foot muted" id="boxsum-${bi}"></div>`;
@@ -195,7 +198,9 @@ function updateTotals() {
     const left = s.quantity - g;
     const ok = left === 0;
     if (!ok) allOk = false;
-    tbody += `<tr><td>${esc(s.msku)}</td><td class="num">${s.quantity}</td><td class="num">${g}</td>
+    tbody += `<tr><td>${esc(s.msku)}<div class="muted">${esc(s.fnsku || '-')}</div>
+      <div class="muted pname" title="${esc(s.product_name || '')}">${esc(s.product_name || '')}</div></td>
+      <td class="num">${s.quantity}</td><td class="num">${g}</td>
       <td class="num ${ok ? 'ok-cell' : 'bad-cell'}">${left}</td></tr>`;
   });
   document.getElementById('totals').innerHTML = tbody;

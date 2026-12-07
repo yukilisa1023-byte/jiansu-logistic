@@ -115,7 +115,9 @@ def capture(sid: int, inbound_plan_id: str):
     for g in groups:
         gid = g.get("packingGroupId")
         for x in g.get("packingGroupItemList") or []:
-            skus.append({"msku": x.get("msku"), "quantity": x.get("quantity"),
+            skus.append({"msku": x.get("msku"), "fnsku": x.get("fnsku") or "",
+                         "product_name": x.get("productName") or "",
+                         "quantity": x.get("quantity"),
                          "labelOwner": x.get("labelOwner") or "SELLER",
                          "prepOwner": x.get("prepOwner") or "SELLER"})
         boxes = [{
@@ -127,6 +129,17 @@ def capture(sid: int, inbound_plan_id: str):
                       for x in b.get("productList") or [] if x.get("msku")],
         } for b in by_gid.get(gid, [])]
         out.append({"packingGroupId": gid, "boxes": boxes})
+    # fnsku/品名:组接口常给空,用本地 PlanItem(发货计划明细)兜底
+    plan_rows = PlanItem.objects.filter(sta_inbound_plan_id=str(inbound_plan_id))
+    meta = {}
+    for r in plan_rows:
+        if r.msku:
+            meta[r.msku] = (r.fnsku or "", r.product_name or "")
+    for sk in skus:
+        f, name = meta.get(sk["msku"], ("", ""))
+        sk["fnsku"] = sk["fnsku"] or f
+        sk["product_name"] = sk["product_name"] or name
+
     return {"packageGroupings": out, "skus": skus}, None
 
 
