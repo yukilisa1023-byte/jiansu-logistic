@@ -13,6 +13,23 @@ ALLOWED_HOSTS = [h for h in
                  os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h] \
     or ["localhost", "127.0.0.1"]
 
+# 对外 Web 面加固(DEBUG=0 时生效;本地开发不受影响)
+if not DEBUG and SECRET_KEY == "dev-only-insecure-key":
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("DJANGO_DEBUG=0 时必须设置 DJANGO_SECRET_KEY")
+CSRF_TRUSTED_ORIGINS = [o for o in os.environ.get(
+    "DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o]
+if not DEBUG:
+    # 反代(nginx)必须传 X-Forwarded-Proto,否则 SSL 跳转会循环
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
+    # 纯内网 HTTP 部署时设 DJANGO_SSL_REDIRECT=0
+    SECURE_SSL_REDIRECT = os.environ.get("DJANGO_SSL_REDIRECT", "1") == "1"
+
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

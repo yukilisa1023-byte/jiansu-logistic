@@ -548,6 +548,32 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 
 **自检**:独立 reviewer 审了全部改动,修了交互弹窗进线程、图片/标签非原子写、空单号崩溃、详情失败缓存中毒、渠道兜底丢失;测试 220 通过。
 
+## 外接端口 / 网络面(2026-12-07 审查)
+
+**本机(开发机)**
+- 监听:`8000` python(kolhub,`0.0.0.0`)、`7897` efanapp(仅 127.0.0.1)、`3389` RDP / `445` SMB / `5357` WSD。网络位置=公用,防火墙三档全开;入站放行里只有 5357,RDP/SMB 实测未放行。
+- 本项目 `8010` 只在 `runserver` 时监听,默认 127.0.0.1。
+- 领星 SOCKS 隧道 `1080` 只绑 127.0.0.1,用完即关。
+
+**服务器 120.24.36.83**
+- UFW 默认拒绝入站,放行 `22/80/443/6199`;6199 当前无监听(空规则)。
+- 外网实测可达:`22` SSH、`80/443` nginx(`www.meayll.com`,80→443 跳转)、`18088` Trilium。
+- `18088` 是 Docker 发布端口,**绕过 UFW**;HTTP 明文,登录页对外,ETAPI Bearer token 也走明文。
+- `8000` SillyTavern、`6185` AstrBot 监听 0.0.0.0,但 UFW 拦截,外网实测不可达。
+- SSH:`PasswordAuthentication yes` + `PermitRootLogin yes`,fail2ban 未装。
+
+**项目外接**
+- 入站:开发 `8010`;上线需 gunicorn + nginx + TLS + 登录/角色(尚未部署)。
+- 出站:领星 openapi(服务器 IP 白名单;本机经 1080 SOCKS)、货代 `*.nextsls.com`(强制直连)、飞书 `open.feishu.cn`、图片 CDN、IP 查询服务、Trilium、微信 bot URL。
+- 凭据:`.env`、`data/`、SQLite、货代会话(`.ydt_state.*`)均在 `.gitignore`;货代会话文件在 `D:\Claude\meayll-kol`。
+- 已加生产护栏(`DEBUG=0` 生效):必须显式 `DJANGO_SECRET_KEY`;`CSRF_TRUSTED_ORIGINS` 环境变量;Secure Cookie/HSTS/SSL 跳转(纯内网 HTTP 可 `DJANGO_SSL_REDIRECT=0` 关);反代必须传 `X-Forwarded-Proto`。
+
+**风险清单(待处理)**
+1. HIGH:Trilium `18088` 公网 HTTP,凭据明文。建议 Docker 改为 `127.0.0.1:18088->8080` + 本机 SSH `-L` 转发,或挂 nginx TLS 子域;云安全组限源。
+2. HIGH:SSH 密码登录 + 允许 root 密码登录 + 无 fail2ban。建议 `PasswordAuthentication no`、`PermitRootLogin prohibit-password`、装 fail2ban,云安全组限源。
+3. MED:UFW 6199 空规则清理;SillyTavern 8000 / AstrBot 6185 若不是 nginx 反代需要,建议绑 127.0.0.1。
+4. LOW:本机 kolhub `8000` 绑 `0.0.0.0`,建议改 127.0.0.1。
+
 ## 常用命令
 
 ```bash
