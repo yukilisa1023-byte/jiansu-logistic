@@ -217,7 +217,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = ""):
     # ② 原样重建
     payload = {
         "sid": sid,
-        "plan_name": f"{plan_seq}-{nation}-{channel}",
+        "plan_name": f"{plan_seq}-{nation}-{channel}"[:40],
         "items": [{"msku": it.msku, "quantity": it.quantity,
                    "labelOwner": "SELLER", "prepOwner": "SELLER",
                    "order_sn": it.order_sn or ""} for it in items if it.msku],
