@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}同步结果 · 见素物流{% endblock %}
+{% block content %}
+<h1>同步结果</h1>
+{% if out %}<pre class="msg ok" style="white-space:pre-wrap">{{ out }}</pre>{% else %}<p class="muted">没有输出</p>{% endif %}
+<p><a href="{% url 'lingxing:index' %}">回自检页</a></p>
+{% endblock %}

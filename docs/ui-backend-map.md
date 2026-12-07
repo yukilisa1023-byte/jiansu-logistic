@@ -1,0 +1,60 @@
+# 后端 → 前端 能力对照(逐条)
+
+图例:✅ 页面已接 · 🆕 本次新建 · 🔧 CLI 保留(理由) · ⏳ 待接
+
+## lingxing 领星
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| plan_batches / sta_create / pipeline_run(建STA) | 管线页待建STA行「建 STA」按钮 | ⏳ |
+| pipeline_run(推进) | 管线页 | ✅ |
+| pipeline_status | 管线页(plan_stages) | ✅ |
+| pipeline_anomalies | 管线页「异常检查」按钮 | 🆕 |
+| packing_show / packing_save | 装箱页 | ✅ |
+| placement_show / generate / confirm / rebuild | 分仓页(+多轮/进度) | ✅ |
+| placement_decide | 分仓页提示(目标仓不符时) | ✅(提示) |
+| delivery_show / commit | 配送页(含 generateTransportList) | ✅ |
+| labels_fetch | 箱唛页 | 🆕 |
+| track_boxes / track_upload | 追踪页 | 🆕 |
+| sp_prepare / sp_precheck / sp_create / sp_send | 发货单页 | 🆕 |
+| sp_find | 发货单页(超时复查) | 🆕 |
+| sync_master / sync_shipments | 自检页同步按钮 | 🆕 |
+| estimate_fees | 保留 CLI:批量费用估算,分析用 | 🔧 |
+| team_user | 保留 CLI:账号批量建,一次性 | 🔧 |
+
+## forwarders 货代
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| form_build | 发票页(经 invoice_build 自动调用) | ✅ |
+| fw_query / fw_label / fw_cancel / fw_import | 货代页(按 FBA 查询/标签/取消) | 🆕 |
+| fw_login | 货代页「登录」按钮(会话状态显示) | 🆕 |
+| feishu_send_labels / feishu_chats | 箱唛页「发到飞书群」 | 🆕 |
+| template_scan | 保留 CLI:新货代模板勘察,一次性 | 🔧 |
+
+## products 商品/报关/发票
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| invoice_build | 发票页 | ✅ |
+| invoice_verify | 发票页「核验」按钮(人工闸) | 🆕 |
+| products_show / products_gaps / products_detail | 商品库页(搜索/缺口) | 🆕 |
+| customs_scan / customs_attach / customs_relabel | 报关行页(扫描/补挂/改名) | 🆕 |
+| products_verdict / products_link | 商品库页行操作 | 🆕 |
+| shop_tax | 保留 admin:/admin/products/shoptax/ | 🔧(Django admin 已覆盖) |
+
+## quotes 报价
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| quotes_import 等 | 报价页(上传) | ✅ |
+| quotes_compare / tiers | 比价/时效页 | ✅ |
+| logistics_preview | 保留 CLI:交互式选仓/运费评估 | 🔧 |
+| invoice_analyze / channel_match / prune | 保留 CLI:分析/清洗工具 | 🔧 |
+
+## audit
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| data_audit | 管线页每日异常(并入 anomalies 区域) | 🆕 |
+| AuditLog 表 | 审计页列表 | 🆕 |

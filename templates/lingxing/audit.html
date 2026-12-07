@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}审计 · 见素物流{% endblock %}
+{% block content %}
+<h1>操作审计</h1>
+<table>
+  <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr><td>{{ r.created_at|date:"Y-m-d H:i:s" }}</td><td>{{ r.actor }}</td>
+        <td>{{ r.action }}</td><td>{{ r.target }}</td><td class="muted">{{ r.detail|default:""|truncatechars:80 }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">没有记录</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

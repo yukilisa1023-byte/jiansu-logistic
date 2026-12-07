@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}货代操作 · 见素物流{% endblock %}
+{% block content %}
+<h1>货代操作</h1>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划(取 FBA) —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">单票:登录会话 / 按 FBA 查单 / 拉标签 / 取消(取消不可逆)</span>
+</form>
+
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+
+{% if fbas %}
+<h2>本计划货件</h2>
+<table>
+  <thead><tr><th>FBA</th><th>仓</th><th>查询</th></tr></thead>
+  <tbody>
+  {% for x in fbas %}
+    <tr><td>{{ x.fba }}</td><td>{{ x.wh }}</td>
+        <td>
+          <form method="post" style="display:inline">{% csrf_token %}
+            <input type="hidden" name="plan" value="{{ plan }}">
+            <input type="hidden" name="action" value="query">
+            <input type="hidden" name="fba" value="{{ x.fba }}">
+            <select name="site">{% for s in sites %}<option>{{ s }}</option>{% endfor %}</select>
+            <button>查询</button>
+          </form>
+        </td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+{% if can_write %}
+<h2>操作</h2>
+<div class="row">
+  <form method="post" style="display:inline">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="login">
+    <select name="site">{% for s in sites %}<option>{{ s }}</option>{% endfor %}</select>
+    <button>登录该货代</button></form>
+</div>
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="label">
+  <input name="sn" placeholder="货代运单号" size="24">
+  <select name="site">{% for s in sites %}<option>{{ s }}</option>{% endfor %}</select>
+  <button>拉标签</button>
+</form>
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="cancel">
+  <input name="sn" placeholder="货代运单号(原样再输=确认)" size="24">
+  <select name="site">{% for s in sites %}<option>{{ s }}</option>{% endfor %}</select>
+  <button class="danger">取消运单</button>
+</form>
+{% endif %}
+
+{% if out %}<h2>输出</h2><pre class="msg ok" style="white-space:pre-wrap;max-height:420px;overflow:auto">{{ out }}</pre>{% endif %}
+{% endblock %}

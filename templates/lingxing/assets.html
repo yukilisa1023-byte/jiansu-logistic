@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}商品库 · 见素物流{% endblock %}
+{% block content %}
+<h1>商品库 / 报关行</h1>
+
+<form method="get" class="row">
+  <select name="tab" onchange="this.form.submit()">
+    <option value="products" {% if tab == 'products' %}selected{% endif %}>产品</option>
+    <option value="listings" {% if tab == 'listings' %}selected{% endif %}>MSKU 映射</option>
+    <option value="customs" {% if tab == 'customs' %}selected{% endif %}>报关行</option>
+    <option value="gaps" {% if tab == 'gaps' %}selected{% endif %}>缺口清单</option>
+  </select>
+  <input name="q" value="{{ q }}" placeholder="SKU / MSKU / 品名">
+  <button>搜</button>
+</form>
+
+{% if tab == 'products' %}
+<table>
+  <thead><tr><th>SKU</th><th>品名</th><th>品牌</th><th class="num">采购价</th><th>状态</th></tr></thead>
+  <tbody>
+  {% for x in products %}
+    <tr><td>{{ x.sku }}</td><td>{{ x.product_name }}</td><td>{{ x.brand_name }}</td>
+        <td class="num">{{ x.cg_price|default:"-" }}</td><td>{{ x.status_text }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="muted">无</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% elif tab == 'listings' %}
+<table>
+  <thead><tr><th>MSKU</th><th>FNSKU</th><th>本地SKU</th><th>店铺</th></tr></thead>
+  <tbody>
+  {% for x in listings %}
+    <tr><td>{{ x.msku }}</td><td>{{ x.fnsku }}</td>
+        <td>{% if x.sku %}{{ x.sku }}{% else %}<span class="warn">未认领</span>{% endif %}</td>
+        <td>{{ x.shop_name }}</td></tr>
+  {% empty %}<tr><td colspan="4" class="muted">无</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% elif tab == 'customs' %}
+<table>
+  <thead><tr><th>SKU</th><th>国家</th><th>货代</th><th>中文品名</th><th>HS</th><th class="num">单价</th></tr></thead>
+  <tbody>
+  {% for x in customs %}
+    <tr><td>{{ x.sku }}</td><td>{{ x.country }}</td><td>{{ x.provider }}</td>
+        <td>{{ x.name_cn }}</td><td>{{ x.hs_code }}</td><td class="num">{{ x.price|default:"-" }}</td></tr>
+  {% empty %}<tr><td colspan="6" class="muted">无</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% elif tab == 'gaps' %}
+{% if gaps %}<pre class="msg ok" style="white-space:pre-wrap;max-height:480px;overflow:auto">{{ gaps }}</pre>{% endif %}
+{% endif %}
+{% endblock %}

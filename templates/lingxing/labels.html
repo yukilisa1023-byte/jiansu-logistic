@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}箱唛 · 见素物流{% endblock %}
+{% block content %}
+<h1>箱唛</h1>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">热敏 100×100;货件 SHIPPED 后接口不再给标签,发货前拉</span>
+</form>
+
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后才能生成箱唛(按货件查 PDF)。</div>{% endif %}
+
+{% if plan and can_write %}
+<form method="post" class="row">
+  {% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <select name="kind">
+    <option value="box">箱子标签(热敏100)</option>
+    <option value="card">卡板标签</option>
+  </select>
+  <button type="submit" class="primary">生成并保存</button>
+</form>
+{% endif %}
+
+{% if files %}
+<h2>已下载</h2>
+<table>
+  <thead><tr><th>文件</th><th class="num">大小</th><th></th></tr></thead>
+  <tbody>
+  {% for f in files %}
+    <tr>
+      <td>{{ f.name }}</td>
+      <td class="num">{{ f.size|filesizeformat }}</td>
+      <td><a href="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&name={{ f.name|urlencode }}" target="_blank">打开</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% for f in files %}
+  <h3>{{ f.name }}</h3>
+  <iframe src="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&name={{ f.name|urlencode }}"
+          style="width:100%;height:520px;border:1px solid var(--line);border-radius:6px"></iframe>
+{% endfor %}
+{% endif %}
+{% endblock %}

@@ -21,6 +21,7 @@ MODE_TOKENS = (("空派", "空运"), ("空运", "空运"), ("空卡", "空运"),
                ("卡航", "陆运"), ("铁运", "陆运"), ("陆运", "陆运"))
 
 TRANSPORT_LIST = "/amzStaServer/openapi/inbound-shipment/getTransportList"
+GENERATE_TRANSPORT = "/amzStaServer/openapi/inbound-shipment/generateTransportList"
 DELIVERY_GENERATE = "/amzStaServer/openapi/inbound-shipment/generateDeliveryDateList"
 DELIVERY_LIST = "/amzStaServer/openapi/inbound-shipment/getDeliveryDateList"
 DELIVERY_COMMIT = "/amzStaServer/openapi/inbound-shipment/commitStaDeliverTime"
@@ -66,17 +67,41 @@ def pick_window(windows: list[dict], est: str):
     return None, None
 
 
+def ensure_transport(sid: int, pid: str, shipment_ids: list[str], ship_date: str):
+    """承运选项必须先「生成」(generateTransportList,带每个货件的发货日期),
+    查询接口才会返回;从未生成时 getTransportList 恒为空。"""
+    if not shipment_ids or not ship_date:
+        return "缺货件或发货日期,无法生成承运方式"
+    data, err = client.call(GENERATE_TRANSPORT, {
+        "sid": sid, "inboundPlanId": pid,
+        "shipmentIdList": [{"shipmentId": x, "shipingTime": ship_date}
+                           for x in shipment_ids]})
+    if err:
+        return err
+    task_id = (data or {}).get("operationId") or (data or {}).get("taskId") or ""
+    if task_id:
+        _, err = sta_ops.wait_sta_task(task_id, interval=2, timeout=90)
+        if err:
+            return err
+    return None
+
+
 def transport_spd(sid: int, pid: str, shid: str):
-    """该货件的「其他承运人+SPD」选项。openapi 实测 14 秒,别高频调。"""
+    """该货件「其他承运人」的承运选项(SPD 小包 / LTL 零担都收)。
+    openapi 实测 14 秒,别高频调。"""
     data, err = client.call(TRANSPORT_LIST, {"sid": sid, "inboundPlanId": pid,
                                              "shipmentId": shid})
     if err:
         return [], err
     items = (data or {}).get("transportVOList") or []
-    out = [t for t in items if t.get("shippingMode") == placement_ops.SPD_MODE
+    out = [t for t in items
+           if t.get("shippingMode") in ("GROUND_SMALL_PARCEL", "FREIGHT_LTL")
            and t.get("shippingSolution") == placement_ops.OWN_CARRIER]
     other = [t for t in out if t.get("alphaCode") == "Other"]
-    return other or out, None
+    out = other or out
+    # SPD 优先(原有口径),没有再用 LTL
+    out.sort(key=lambda t: 0 if t.get("shippingMode") == "GROUND_SMALL_PARCEL" else 1)
+    return out, None
 
 
 def read_windows(sid: int, pid: str, shid: str):
@@ -134,6 +159,8 @@ def delivery_view(plan_seq: str):
         return s, wins, werr, spd, terr
 
     shipments = accepted[0]["shipments"]
+    gen_err = ensure_transport(view["sid"], view["inbound_plan_id"],
+                               [s["shipment_id"] for s in shipments], tomorrow)
     with ThreadPoolExecutor(max_workers=min(6, len(shipments) or 1)) as pool:
         results = list(pool.map(fetch, shipments))
 
@@ -144,6 +171,7 @@ def delivery_view(plan_seq: str):
             "shipment_id": s["shipment_id"], "wh": s["wh"],
             "spd": [{"option_id": x.get("transportationOptionId"),
                      "code": x.get("alphaCode"), "alias": x.get("alphaAliasName"),
+                     "shipping_mode": x.get("shippingMode") or placement_ops.SPD_MODE,
                      "name": f"{x.get('alphaName') or x.get('alphaCode')}({x.get('shippingMode')})"}
                     for x in spd],
             "windows": [{"window_id": w.get("deliveryWindowOptionId"),
@@ -158,7 +186,7 @@ def delivery_view(plan_seq: str):
         })
     return {"ready": True, "seq": plan_seq, "ship_date": tomorrow,
             "aging_days": aging, "est_arrival": est, "channel": ch_name,
-            "shipments": ships}, None
+            "transport_gen_error": gen_err, "shipments": ships}, None
 
 
 def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
@@ -207,7 +235,7 @@ def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
                 "deliveryWindowOptionId": wid,
                 "startDate": start, "endDate": end,
                 "shipingTime": s.get("ship_date") or "",
-                "shippingMode": placement_ops.SPD_MODE,
+                "shippingMode": s.get("shipping_mode") or placement_ops.SPD_MODE,
                 "shippingSolution": placement_ops.OWN_CARRIER}]})
         if err:
             results.append({"shipment_id": shid, "step": "定配送服务(时段已锁)",

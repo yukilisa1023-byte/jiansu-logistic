@@ -319,6 +319,340 @@ def placement_rebuild_status(request):
     return JsonResponse(snap)
 
 
+def _accepted_shipments(plan: str):
+    """已确认分仓的 (shipment_id, wh, fba, sid, inbound_plan_id);FBA 取自 STA 详情。"""
+    from . import sta_ops as _sta
+    view, err = placement_ops.placement_options(plan)
+    if err:
+        return None, err
+    opts = [o for o in (view or {}).get("options") or []
+            if str(o.get("status")).upper() == "ACCEPTED"]
+    if not opts:
+        return None, "分仓还没确认"
+    sid = view["sid"]
+    detail, derr = _sta.fetch_detail(sid, view["inbound_plan_id"])
+    if derr:
+        return None, derr
+    fba_by_shid = {x.get("shipmentId"): x.get("shipmentConfirmationId")
+                   for x in (detail or {}).get("shipmentList") or []}
+    out = []
+    for sh in opts[0].get("shipments") or []:
+        out.append({"shipment_id": sh["shipment_id"], "wh": sh.get("wh") or "",
+                    "fba": fba_by_shid.get(sh["shipment_id"]) or "",
+                    "sid": sid, "inbound_plan_id": view["inbound_plan_id"]})
+    return out, None
+
+
+def _run_cmd(name: str, **kwargs) -> str:
+    """在请求线程里跑 management command,返回文本输出(用于把 CLI 能力接到页面)。"""
+    import io as _io
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+    buf = _io.StringIO()
+    try:
+        call_command(name, stdout=buf, stderr=buf, **kwargs)
+    except CommandError as e:
+        buf.write(f"\n[CommandError] {e}")
+    except Exception as e:  # noqa: BLE001 —— 页面要显示原因而不是 500
+        buf.write(f"\n[Exception] {e.__class__.__name__}: {e}")
+    return buf.getvalue()
+
+
+@staff_member_required
+def sp_page(request):
+    """第⑨步 发货单:prepare → precheck → create → send。"""
+    import json as _json
+    from pathlib import Path as _P
+    from . import sp_ops
+
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    action = (request.POST.get("action") or "").strip()
+    out, err = "", ""
+    spec_path = _P(settings.BASE_DIR) / "data" / "sp_specs" / f"{plan}.json" if plan else None
+    spec = None
+    if spec_path and spec_path.exists():
+        try:
+            spec = _json.loads(spec_path.read_text(encoding="utf-8"))
+        except ValueError:
+            spec = None
+
+    if request.method == "POST" and plan and action:
+        if not _can_write(request.user):
+            err = "只读账号无写权限"
+        elif action == "prepare":
+            payload, perr = sp_ops.prepare_spec(plan)
+            if perr:
+                err = perr
+            else:
+                spec_path.parent.mkdir(parents=True, exist_ok=True)
+                spec_path.write_text(_json.dumps(payload, ensure_ascii=False, indent=1),
+                                     encoding="utf-8")
+                spec = payload
+                out = f"spec 已生成:{len(payload.get('list') or [])} 行(已存 {spec_path.name})"
+        elif action == "precheck":
+            if not spec:
+                err = "先 prepare 生成 spec"
+            else:
+                lacks = sp_ops.stock_precheck(spec.get("list") or [], wid=spec.get("wid"))
+                out = ("库存检查通过" if not lacks else
+                       "缺货行:\n" + "\n".join(
+                           f"{r.get('fulfillment_network_sku') or r.get('sku')} 需{r.get('num')} 缺{r.get('short')}"
+                           for r in lacks))
+        elif action == "create":
+            if not spec:
+                err = "先 prepare 生成 spec"
+            else:
+                rows = spec.get("list") or []
+                need = ("seller_id", "marketplace_id", "shipment_id",
+                        "fulfillment_network_sku", "sku", "num")
+                miss = next((i for i, r in enumerate(rows, 1)
+                             if any(not r.get(k) for k in need)), None)
+                if miss:
+                    err = f"spec 第 {miss} 行缺字段"
+                else:
+                    flag, cerr = sp_ops.create_ready_send_order(spec)
+                    if cerr:
+                        err = f"建单失败: {cerr}"
+                    else:
+                        row, failed, werr = sp_ops.wait_process_result(flag)
+                        if werr:
+                            err = f"处理结果未知: {werr} (request_flag={flag})"
+                        elif failed:
+                            err = f"建单失败: {(row or {}).get('process_msg')}"
+                        else:
+                            out = "发货单已生成:\n" + _json.dumps(row, ensure_ascii=False, indent=1)
+        elif action == "send":
+            sns = [x.strip() for x in (request.POST.get("shipment_nos") or "").split(",") if x.strip()]
+            if not sns:
+                err = "填发货单号(逗号分隔)"
+            else:
+                data, serr = sp_ops.send_goods(sns)
+                out = serr or _json.dumps(data, ensure_ascii=False)
+
+    return render(request, "lingxing/sp.html", {
+        "plans": _plan_choices(), "plan": plan, "spec": spec,
+        "sn_input": (request.POST.get("shipment_nos") or ""),
+        "out": out, "error": err})
+
+
+@staff_member_required
+def fw_page(request):
+    """货代单票操作:查询 / 标签 / 取消 / 登录 —— 包 management 命令。"""
+    from jiansu_logistics.forwarders.sites import FORWARDERS
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    action = (request.POST.get("action") or "").strip()
+    site = (request.POST.get("site") or "").strip() or None
+    out, err = "", ""
+    fbas = []
+    if plan:
+        ships, _serr = _accepted_shipments(plan)
+        fbas = [{"fba": x["fba"], "wh": x["wh"]} for x in (ships or []) if x["fba"]]
+    if request.method == "POST" and action:
+        if not _can_write(request.user):
+            err = "只读账号无写权限"
+        elif action == "login":
+            kw = {"site": site} if site else {}
+            out = _run_cmd("fw_login", **kw)
+        elif action == "query":
+            kw = {"fba": (request.POST.get("fba") or "").strip()}
+            if site:
+                kw["site"] = site
+            out = _run_cmd("fw_query", **kw)
+        elif action == "label":
+            attrs = {"sn": (request.POST.get("sn") or "").strip(), "plan": plan}
+            if site:
+                attrs["site"] = site
+            out = _run_cmd("fw_label", **attrs)
+        elif action == "cancel":
+            attrs = {"sn": (request.POST.get("sn") or "").strip(),
+                     "confirm": (request.POST.get("sn") or "").strip()}
+            if site:
+                attrs["site"] = site
+            out = _run_cmd("fw_cancel", **attrs)
+    return render(request, "lingxing/fw.html", {
+        "plans": _plan_choices(), "plan": plan, "fbas": fbas,
+        "sites": list(FORWARDERS), "out": out, "error": err})
+
+
+@staff_member_required
+def assets_page(request):
+    """商品库 / MSKU 映射 / 报关行 搜索,以及缺口清单。"""
+    from jiansu_logistics.lingxing.models import Product
+    from jiansu_logistics.products.models import Customs, Listing
+    q = (request.GET.get("q") or "").strip()
+    tab = (request.GET.get("tab") or "products").strip()
+    products = listings = customs = []
+    gaps = ""
+    if tab == "products":
+        qs = Product.objects.all()
+        if q:
+            qs = qs.filter(sku__icontains=q) | qs.filter(product_name__icontains=q)
+        products = qs.order_by("-id")[:100]
+    elif tab == "listings":
+        qs = Listing.objects.all()
+        if q:
+            qs = qs.filter(msku__icontains=q) | qs.filter(sku__icontains=q)
+        listings = qs.order_by("msku")[:100]
+    elif tab == "customs":
+        qs = Customs.objects.all()
+        if q:
+            qs = qs.filter(sku__icontains=q)
+        customs = qs.order_by("sku")[:100]
+    elif tab == "gaps":
+        gaps = _run_cmd("products_gaps")
+    return render(request, "lingxing/assets.html", {
+        "q": q, "tab": tab, "products": products,
+        "listings": listings, "customs": customs, "gaps": gaps})
+
+
+@staff_member_required
+def audit_page(request):
+    from jiansu_logistics.audit.models import AuditLog
+    rows = AuditLog.objects.order_by("-id")[:200]
+    return render(request, "lingxing/audit.html", {"rows": rows})
+
+
+@staff_member_required
+def pipeline_sta_create(request):
+    """待建STA:按计划建 STA(页面按钮,确认自动带计划号)。"""
+    from django.http import HttpResponseRedirect
+    plan = (request.POST.get("plan") or "").strip()
+    if request.method != "POST" or not plan:
+        return HttpResponseRedirect("/lingxing/pipeline/")
+    if not _can_write(request.user):
+        return HttpResponseRedirect("/lingxing/pipeline/")
+    _run_cmd("pipeline_run", plan=plan, confirm=plan)
+    return HttpResponseRedirect(
+        f"/lingxing/packing/?plan={plan}")
+
+
+@staff_member_required
+def pipeline_anomalies_page(request):
+    out = ""
+    if request.method == "POST":
+        out = _run_cmd("pipeline_anomalies", online=(request.POST.get("online") == "1"))
+    return render(request, "lingxing/anomalies.html", {
+        "out": out, "online": request.POST.get("online") == "1"})
+
+
+@staff_member_required
+def sync_page(request):
+    """自检页主数据/发货单同步按钮(POST 到本视图)。"""
+    out = ""
+    if request.method == "POST":
+        if not _can_write(request.user):
+            out = "只读账号无写权限"
+        else:
+            what = request.POST.get("what") or "master"
+            if what == "master":
+                out = _run_cmd("sync_master")
+            elif what == "plans":
+                out = _run_cmd("sync_master", only="plans")
+            else:
+                out = _run_cmd("sync_shipments")
+    return render(request, "lingxing/sync_result.html", {"out": out})
+
+
+@staff_member_required
+def labels_page(request):
+    """第④步 箱唛:生成(热敏100)/卡板标签,列出已下载文件并内嵌预览。"""
+    from pathlib import Path as _P
+    import re as _re
+    from . import labels_ops
+
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    msg, err = "", ""
+    if request.method == "POST" and plan:
+        if not _can_write(request.user):
+            err = "只读账号无写权限"
+        else:
+            ships, serr = _accepted_shipments(plan)
+            if serr:
+                err = serr
+            else:
+                kind = "card" if request.POST.get("kind") == "card" else "box"
+                ids = [x["shipment_id"] for x in ships if x["shipment_id"]]
+                path, perr = labels_ops.save_labels(plan, ids, kind=kind)
+                if perr:
+                    err = perr
+                else:
+                    msg = f"已生成: {path.name}"
+
+    shots = []
+    if plan:
+        d = labels_ops.LABEL_DIR / _re.sub(r'[\\/:*?"<>|\s]+', "", plan)
+        if d.exists():
+            shots = sorted([{"name": f.name, "size": f.stat().st_size}
+                            for f in d.iterdir() if f.is_file()],
+                           key=lambda x: x["name"], reverse=True)
+    return render(request, "lingxing/labels.html", {
+        "plans": _plan_choices(), "plan": plan, "files": shots,
+        "msg": msg, "error": err})
+
+
+@staff_member_required
+def labels_file(request):
+    from pathlib import Path as _P
+    from django.http import FileResponse, Http404
+    import re as _re
+    plan = (request.GET.get("plan") or "").strip()
+    name = (request.GET.get("name") or "").strip()
+    base = (_P(settings.BASE_DIR).resolve() / "data" / "labels"
+            / _re.sub(r'[\\/:*?"<>|\s]+', "", plan))
+    target = (base / name).resolve()
+    if not str(target).startswith(str(base)) or not target.is_file():
+        raise Http404
+    return FileResponse(open(target, "rb"), content_type="application/pdf",
+                        filename=target.name)
+
+
+@staff_member_required
+def track_page(request):
+    """第⑤步 追踪回填:SPD 逐箱填单号 / LTL 填主运单号。"""
+    from . import track_ops
+
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    msg, err = "", ""
+    rows = []
+    if plan:
+        ships, serr = _accepted_shipments(plan)
+        if serr:
+            err = serr
+        else:
+            for sh in ships:
+                boxes = []
+                if sh["fba"]:
+                    data, berr = track_ops.fetch_boxes(sh["sid"], sh["fba"])
+                    boxes = [{"box_id": b.get("boxId") or b.get("shipmentBoxId") or "",
+                              "tracking": b.get("trackingId") or ""}
+                             for b in (data or []) if (b.get("boxId") or b.get("shipmentBoxId"))]
+                    if berr and not boxes:
+                        err = err or f"{sh['fba']} 读箱失败: {berr}"
+                rows.append({**sh, "boxes": boxes})
+
+            if request.method == "POST":
+                if not _can_write(request.user):
+                    err = "只读账号无写权限"
+                else:
+                    freight = (request.POST.get("freight_bill") or "").strip()
+                    ship = rows[0] if rows else None
+                    pairs = []
+                    for b in (ship or {}).get("boxes") or []:
+                        tid = (request.POST.get(f"t_{b['box_id']}") or "").strip()
+                        if tid:
+                            pairs.append({"box_id": b["box_id"], "tracking_id": tid})
+                    _, uerr = track_ops.upload_track(
+                        plan, ship["shipment_id"], ship["fba"],
+                        pairs=pairs, freight_bill=freight)
+                    if uerr:
+                        err = f"回填失败: {uerr}"
+                    else:
+                        msg = "追踪码已回填"
+    return render(request, "lingxing/track.html", {
+        "plans": _plan_choices(), "plan": plan, "rows": rows,
+        "msg": msg, "error": err})
+
+
 @staff_member_required
 def invoice_page(request):
     """物流发票/货单预览:列出 data/forms 里本计划 FBA 的产物,PDF 内嵌,XLSX 表格化预览。"""
@@ -326,7 +660,16 @@ def invoice_page(request):
     from pathlib import Path as _P
     from jiansu_logistics.lingxing.models import PlanItem as _PI
 
-    plan = (request.GET.get("plan") or "").strip()
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    verify_msg = ""
+    if request.method == "POST":
+        fname = (request.POST.get("file") or "").strip()
+        who = (request.POST.get("by") or request.user.username).strip()
+        if not _can_write(request.user):
+            verify_msg = "只读账号无写权限"
+        elif fname:
+            verify_msg = _run_cmd("invoice_verify", file=str(
+                _P(settings.BASE_DIR) / "data" / "forms" / fname), by=who).strip()
     forms_dir = _P(settings.BASE_DIR) / "data" / "forms"
     groups = {}
     if plan:
@@ -353,7 +696,7 @@ def invoice_page(request):
             if f["ext"] == ".xlsx":
                 f["preview"] = _preview_xlsx(forms_dir / f["name"])
     return render(request, "lingxing/invoice.html",
-                  {"plan": plan, "groups": groups,
+                  {"plan": plan, "groups": groups, "verify_msg": verify_msg,
                    "plans": _plan_choices(), "forms_dir": str(forms_dir)})
 
 
@@ -437,13 +780,15 @@ def delivery_commit_view(request):
                                 status=400)
         opt = sel.get("option_id") or (s["spd"][0]["option_id"] if s["spd"] else "")
         if not opt:
-            return JsonResponse({"ok": False, "error": f"{sid} 没有 SPD 承运选项"},
+            return JsonResponse({"ok": False, "error": f"{sid} 没有承运选项"},
                                 status=400)
+        opt_meta = next((x for x in s["spd"] if x["option_id"] == opt), s["spd"][0])
         # 不兜底陆运:渠道时效未知时必须让运营在页面选,空值交给 delivery_commit 拦
         mode = sel.get("transport_mode") or s.get("transport_mode") or ""
         selections.append({"shipment_id": sid, "window_id": w["window_id"],
                            "start": w["start"], "end": w["end"],
                            "option_id": opt, "transport_mode": mode,
+                           "shipping_mode": opt_meta.get("shipping_mode") or "",
                            "ship_date": view.get("ship_date") or ""})
     results = delivery_ops.delivery_commit(plan, selections)
     ok = all(r.get("ok") for r in results) and bool(results)

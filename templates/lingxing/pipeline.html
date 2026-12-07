@@ -2,9 +2,15 @@
 {% block title %}管线阶段 · 见素物流{% endblock %}
 {% block content %}
 <h1>管线阶段</h1>
+<div class="row">
+  <a href="{% url 'lingxing:anomalies' %}">异常检查</a> ·
+  <a href="{% url 'lingxing:sp' %}">发货单</a> ·
+  <a href="{% url 'lingxing:labels' %}">箱唛</a> ·
+  <a href="{% url 'lingxing:track' %}">追踪回填</a>
+</div>
 <p class="muted">本地数据判定,不打领星接口。装箱/分仓以本工具归档为准;若在领星网页操作,可能显示偏早一档。</p>
 <table>
-  <thead><tr><th>计划</th><th>国家</th><th>渠道</th><th>阶段</th><th>下一步</th><th>FBA</th></tr></thead>
+  <thead><tr><th>计划</th><th>国家</th><th>渠道</th><th>阶段</th><th>下一步</th><th>FBA</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
@@ -14,6 +20,11 @@
       <td>{{ r.stage }}</td>
       <td class="muted">{{ r.next }}</td>
       <td>{{ r.fba|default:"-" }}</td>
+      {% if can_write and r.stage == "待建STA" %}
+      <td><form method="post" action="{% url 'lingxing:sta-create' %}" style="display:inline">
+        {% csrf_token %}<input type="hidden" name="plan" value="{{ r.plan }}">
+        <button>建 STA</button></form></td>
+      {% else %}<td></td>{% endif %}
     </tr>
   {% empty %}
     <tr><td colspan="6" class="muted">没有计划</td></tr>

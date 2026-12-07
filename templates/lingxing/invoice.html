@@ -13,6 +13,19 @@
   <span class="muted">文件来自 data/forms;带「未核验」标记的必须先 invoice_verify 才能下单</span>
 </form>
 
+{% if verify_msg %}<div class="msg ok">{{ verify_msg }}</div>{% endif %}
+{% if plan and can_write and groups %}
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <select name="file">
+    {% for fba, files in groups.items %}{% for f in files %}
+      <option value="{{ f.name }}">{{ f.name }}</option>
+    {% endfor %}{% endfor %}
+  </select>
+  <input name="by" placeholder="核验人(默认当前账号)" size="14">
+  <button class="primary">核验该文件(允许下单)</button>
+</form>
+{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认并跑过管线后,各家货代发票/货单会出现在这里,可在线核对再下单。</div>{% endif %}
 
 {% if plan and not groups %}<div class="empty-state"><strong>这个计划还没有发票/货单文件</strong>先确认分仓,再跑管线(会自动出箱唛 + 各家发票/货单):<code>uv run python manage.py pipeline_run --plan {{ plan }}</code></div>{% endif %}

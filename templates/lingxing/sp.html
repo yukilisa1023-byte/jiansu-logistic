@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}发货单 · 见素物流{% endblock %}
+{% block content %}
+<h1>发货单</h1>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">prepare(spec) → 库存检查 → 创建发货单 → 发货</span>
+</form>
+
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if out %}<pre class="msg ok" style="white-space:pre-wrap">{{ out }}</pre>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后按步骤生成发货单。</div>{% endif %}
+
+{% if plan and can_write %}
+<div class="row">
+  <form method="post" style="display:inline">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="prepare">
+    <button class="primary">1. 生成 spec</button></form>
+  <form method="post" style="display:inline">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="precheck">
+    <button>2. 库存检查</button></form>
+  <form method="post" style="display:inline">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="create">
+    <button class="danger">3. 创建发货单</button></form>
+</div>
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="send">
+  <label class="row" style="margin:0">发货单号(逗号分隔)
+    <input name="shipment_nos" value="{{ sn_input }}" size="40" placeholder="SP…,SP…"></label>
+  <button class="danger">4. 发货并扣库存</button>
+</form>
+{% elif plan %}<p class="muted">只读账号:不能生成/发货</p>{% endif %}
+
+{% if spec %}
+<h2>spec 明细 <span class="muted">{{ spec.list|length }} 行</span></h2>
+<table>
+  <thead><tr><th>FBA</th><th>FNSKU</th><th>SKU</th><th class="num">数量</th></tr></thead>
+  <tbody>
+  {% for r in spec.list %}
+    <tr><td>{{ r.shipment_id }}</td><td>{{ r.fulfillment_network_sku }}</td>
+        <td>{{ r.sku }}</td><td class="num">{{ r.num }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

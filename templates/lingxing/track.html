@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}追踪回填 · 见素物流{% endblock %}
+{% block content %}
+<h1>追踪回填</h1>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  <span class="muted">SPD 逐箱填单号;LTL(汽运零担)填主运单号</span>
+</form>
+
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后,按货件逐箱回填追踪码。</div>{% endif %}
+
+{% for r in rows %}
+<h2>{{ r.fba|default:"(无FBA)" }} · 仓 {{ r.wh }}</h2>
+{% if r.boxes %}
+{% if can_write %}
+<form method="post">
+  {% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <table>
+    <thead><tr><th>箱号</th><th>追踪号</th></tr></thead>
+    <tbody>
+    {% for b in r.boxes %}
+      <tr>
+        <td>{{ b.box_id }}</td>
+        <td><input name="t_{{ b.box_id }}" value="{{ b.tracking }}" size="30" placeholder="逐箱追踪号"></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div class="row">
+    <label class="row" style="margin:0">LTL 主运单号 <input name="freight_bill" placeholder="仅 LTL 填这个" size="24"></label>
+    <button type="submit" class="primary">回填追踪码</button>
+  </div>
+</form>
+{% else %}
+<p class="muted">只读账号:可查看,不能回填</p>
+{% endif %}
+{% else %}
+<p class="empty-state">这票还没读出箱子(货件可能未就绪/WORKING),稍后再来。</p>
+{% endif %}
+{% endfor %}
+{% endblock %}
