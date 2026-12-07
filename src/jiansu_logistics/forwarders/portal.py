@@ -9,6 +9,7 @@
 """
 import base64
 import json
+import os
 
 import re
 import time
@@ -366,5 +367,9 @@ def download_labels(site: str, ids: list[str], out_dir: Path,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     path = out_dir / re.sub(r'[\\/:*?"<>|]', "_", name)
-    path.write_bytes(raw)
+    # 并发下载多个 FBA 时写临时文件再原子替换,避免同目录写交锋/读半包
+    tmp = path.with_name(
+        path.name + f".{os.getpid()}.{time.time_ns()}.tmp")
+    tmp.write_bytes(raw)
+    tmp.replace(path)
     return path, None

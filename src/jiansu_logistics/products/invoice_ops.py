@@ -14,8 +14,10 @@
 """
 import hashlib
 import io as _io
+import os
 import re
 import threading
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal, InvalidOperation
@@ -161,10 +163,19 @@ def _download_pic(url: str) -> Path | None:
         im.verify()
         ext = "." + (im.format or "JPEG").lower().replace("jpeg", "jpg")
         dst = IMG_DIR / (key + ext)
-        # 并发下载时写临时文件再原子替换,别让另一个线程读到半张图
-        tmp = dst.with_name(dst.name + f".{threading.get_ident()}.tmp")
+        # 并发下载时写临时文件再原子替换,别让另一个线程/进程读到半张图。
+        # Windows 上目标文件被别的线程打开时 replace 会 WinError 32,短暂重试。
+        tmp = dst.with_name(
+            dst.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
         tmp.write_bytes(data)
-        tmp.replace(dst)
+        for attempt in range(3):
+            try:
+                tmp.replace(dst)
+                break
+            except OSError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.1)
         return dst
     except Exception:
         return None
@@ -188,17 +199,18 @@ def _shipment_has_fba(ship, fba: str) -> bool:
     """本地 raw 只当线索;必须用实时发货单详情确认这张 FBA 还在单里。
     一张发货单只查一次详情:同单多 FBA / 同批次重复调用不再重复打接口。"""
     sn = ship.shipment_sn
-    if sn not in _FBA_SET_CACHE:
-        detail, err = client.call(_DETAIL, {"shipment_sn": sn})
-        got = None
-        if not err:
-            got = frozenset(
-                p.get("shipment_id")
-                for b in (detail or {}).get("box_list") or []
-                for p in b.get("box_skus") or [] if p.get("shipment_id"))
-        _FBA_SET_CACHE[sn] = got
-    got = _FBA_SET_CACHE[sn]
-    return bool(got and fba in got)
+    if sn in _FBA_SET_CACHE:
+        got = _FBA_SET_CACHE[sn]
+        return bool(got and fba in got)
+    detail, err = client.call(_DETAIL, {"shipment_sn": sn})
+    if err:   # 瞬时失败不缓存,下次调用还能再试(缓存 False 会把这张单永久判成无此 FBA)
+        return False
+    got = frozenset(
+        p.get("shipment_id")
+        for b in (detail or {}).get("box_list") or []
+        for p in b.get("box_skus") or [] if p.get("shipment_id"))
+    _FBA_SET_CACHE[sn] = got
+    return fba in got
 
 
 # FBA -> 候选发货单索引。每次调用都全表 string(raw_json) 太慢(1499 行 ≈ 0.2s,

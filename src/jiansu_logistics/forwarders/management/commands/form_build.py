@@ -123,9 +123,16 @@ class Command(BaseCommand):
             raise CommandError("地址里没有国家码,给 --country")
 
         from jiansu_logistics.products.invoice_ops import plan_context
-        ctx, _ = plan_context(plan, fba)   # 渠道也用它,别再扫一遍发货单表
+        ctx, _ = plan_context(plan, fba)   # 渠道优先用它,少扫一遍发货单表
         if not channel:
             channel = (ctx or {}).get("channel") or ""
+        if not channel:   # 详情实时核验失败时退回本地发货单列表(老行为兜底)
+            from jiansu_logistics.lingxing.models import Shipment
+            ship_row = next((s for s in Shipment.objects.only(
+                "logistics_channel_name", "raw_json")
+                if fba in str(s.raw_json or "")), None)
+            if ship_row:
+                channel = ship_row.logistics_channel_name
 
         layout_override = None
         if layout_file:

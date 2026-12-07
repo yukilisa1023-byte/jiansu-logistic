@@ -159,7 +159,7 @@ uv run python manage.py pipeline_send --sn SP… --write --confirm SP…
 uv run python manage.py pipeline_status --limit 30
 ```
 
-页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档 —— 命令加 `--online` 逐计划查 STA 详情/装箱/分仓校正(需 SOCKS 隧道;跨计划并发查,限流仍由客户端串行):
+页面 `http://127.0.0.1:8010/lingxing/pipeline/` 用本地数据判定计划处在哪一档、下一步命令;装箱/分仓若在领星网页操作、本地未归档,可能显示偏早一档 —— 命令加 `--online` 逐计划查 STA 详情/装箱/分仓校正(需 SOCKS 隧道;跨计划并发查,请求发起间隔仍由客户端锁定串行):
 
 ```bash
 uv run python manage.py pipeline_status --limit 30 --online

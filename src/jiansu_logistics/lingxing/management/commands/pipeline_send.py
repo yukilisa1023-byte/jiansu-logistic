@@ -25,8 +25,10 @@ class Command(BaseCommand):
         def read(sno):
             detail, err = client.call(DETAIL, {"shipment_sn": sno})
             return sno, detail, err
-        with ThreadPoolExecutor(max_workers=min(4, len(sns))) as pool:
-            results = list(pool.map(read, sns))
+        results = []
+        if sns:
+            with ThreadPoolExecutor(max_workers=min(4, len(sns))) as pool:
+                results = list(pool.map(read, sns))
         for sno, detail, err in results:
             if err:
                 raise CommandError(f"{sno} 读发货单失败: {err}")

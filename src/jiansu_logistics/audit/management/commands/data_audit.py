@@ -99,7 +99,8 @@ class Command(BaseCommand):
         for seq, its in by_seq.items():
             nations = sorted({i["nation"] for i in its if i["nation"]})
             stas = {i["sta_inbound_plan_id"] for i in its if i["sta_inbound_plan_id"]}
-            if (len(nations) > 1 or len(stas) > 1) and any(i["status"] != 10 for i in its):
+            if (len(nations) > 1 or len(stas) > 1) and any(
+                    i["status"] not in (10, None) for i in its):
                 tail = f",{len(stas)}STA" if len(stas) > 1 else ""
                 split_needed.append(f"{seq}({'/'.join(nations)}{tail})")
         if split_needed:

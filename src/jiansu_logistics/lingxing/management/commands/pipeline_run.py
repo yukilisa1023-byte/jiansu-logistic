@@ -7,6 +7,7 @@
   已确认  → 自动出箱唛 + 各家发票/货单 → 停在人工核对后下单
 """
 import io
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -91,8 +92,10 @@ class Command(BaseCommand):
         if not fbas:
             raise CommandError("分仓货件没带 FBA 号")
 
-        # 每票的货代解析 + 发票生成互不依赖:并发跑(每票输出缓冲后按顺序打印)
-        with ThreadPoolExecutor(max_workers=min(3, len(fbas))) as pool:
+        # 每票的货代解析 + 发票生成互不依赖:并发跑(每票输出缓冲后按顺序打印)。
+        # 交互终端里 form_build 缺图会弹 Tk 选择框,Tk 不能进子线程 → 串行跑。
+        workers = 1 if sys.stdin.isatty() else min(3, len(fbas))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
             results = list(pool.map(
                 lambda f: self._generate(plan, f, overwrite, warehouse), fbas))
 

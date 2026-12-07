@@ -41,14 +41,15 @@ class ShipmentFbaCacheTests(TestCase):
             self.assertTrue(invoice_ops._shipment_has_fba(ship, "FBA15BBB222"))
         self.assertEqual(call.call_count, 1)
 
-    def test_detail_error_fails_closed_and_cached(self):
+    def test_detail_error_fails_closed_without_poisoning_cache(self):
         ship = Shipment.objects.create(lingxing_id=6, shipment_sn="SPX2",
                                        raw_json={})
         with patch.object(invoice_ops.client, "call",
                           return_value=(None, "网络错误")) as call:
             self.assertFalse(invoice_ops._shipment_has_fba(ship, "FBA15AAA111"))
             self.assertFalse(invoice_ops._shipment_has_fba(ship, "FBA15BBB222"))
-        self.assertEqual(call.call_count, 1)
+        # 失败不缓存:每次都能重试,不会把发货单永久判成无此 FBA
+        self.assertEqual(call.call_count, 2)
 
 
 class InvoiceDbTests(TestCase):
