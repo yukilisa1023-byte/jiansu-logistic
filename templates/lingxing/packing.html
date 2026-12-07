@@ -44,7 +44,7 @@
   <select name="plan" onchange="this.form.submit()">
     <option value="">— 选发货计划 —</option>
     {% for p in plans %}
-      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU</option>
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU · {{ p.stage }}</option>
     {% endfor %}
   </select>
   <span class="muted">只显示已建 STA 的计划;混批计划会直接报错,先让运营拆</span>

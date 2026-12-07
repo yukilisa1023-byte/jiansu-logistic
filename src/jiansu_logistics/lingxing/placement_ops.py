@@ -171,10 +171,32 @@ _PROGRESS: dict[str, dict] = {}
 _PROG_LOCK2 = threading.Lock()
 
 
+from pathlib import Path as _Path
+from django.conf import settings as _settings
+
+_LOG_DIR = _Path(_settings.BASE_DIR) / "data" / "rebuild_logs"
+
+
+def _log_path(plan_seq: str):
+    safe = "".join(ch for ch in plan_seq if ch.isalnum() or ch in "-_")[:64]
+    return _LOG_DIR / f"{safe}.json"
+
+
+def _persist(plan_seq: str) -> None:
+    import json as _json
+    p = _prog(plan_seq)
+    _LOG_DIR.mkdir(parents=True, exist_ok=True)
+    payload = {"busy": p["busy"], "round": p["round"], "total": p["total"],
+               "started_at": p.get("started_at") or "", "lines": p["lines"]}
+    _log_path(plan_seq).write_text(
+        _json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def _prog(plan_seq: str) -> dict:
     with _PROG_LOCK2:
         return _PROGRESS.setdefault(plan_seq, {"busy": False, "round": 0,
-                                               "total": 1, "lines": []})
+                                               "total": 1, "started_at": "",
+                                               "lines": []})
 
 
 def _log(plan_seq: str, text: str) -> None:
@@ -183,13 +205,26 @@ def _log(plan_seq: str, text: str) -> None:
     with _PROG_LOCK2:
         p["lines"].append(f"{datetime.datetime.now().strftime('%H:%M:%S')}  {text}")
         p["lines"] = p["lines"][-300:]
+    _persist(plan_seq)
 
 
 def progress_snapshot(plan_seq: str) -> dict:
     p = _prog(plan_seq)
     with _PROG_LOCK2:
-        return {"busy": p["busy"], "round": p["round"], "total": p["total"],
-                "lines": list(p["lines"])}
+        snap = {"busy": p["busy"], "round": p["round"], "total": p["total"],
+                "started_at": p.get("started_at") or "", "lines": list(p["lines"])}
+    if not snap["lines"]:
+        # 进程重启后内存丢了,读上次落盘记录(仅回看,不在跑)
+        import json as _json
+        f = _log_path(plan_seq)
+        if f.exists():
+            try:
+                d = _json.loads(f.read_text(encoding="utf-8"))
+                d["busy"] = False
+                return d
+            except ValueError:
+                pass
+    return snap
 
 
 def _rebuild_once(plan_seq: str, target_wh: str = ""):
@@ -328,9 +363,11 @@ def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
         if plan_seq in _BUSY:
             return None, "该计划正在刷仓库/重建中,等它跑完再来(别并发操作)"
         _BUSY.add(plan_seq)
+    import datetime as _dt
     p = _prog(plan_seq)
     with _PROG_LOCK2:
-        p.update(busy=True, round=0, total=max(1, min(int(rounds or 1), 10)), lines=[])
+        p.update(busy=True, round=0, total=max(1, min(int(rounds or 1), 10)),
+                 lines=[], started_at=_dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     _log(plan_seq, f"开始刷仓库,最多 {p['total']} 轮,目标仓 {(target_wh or '不指定').upper()}")
     try:
         result = _rebuild_rounds(plan_seq, target_wh, rounds)
@@ -339,6 +376,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
     finally:
         with _PROG_LOCK2:
             p["busy"] = False
+        _persist(plan_seq)
         with _BUSY_LOCK:
             _BUSY.discard(plan_seq)
 

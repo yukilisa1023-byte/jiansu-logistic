@@ -6,10 +6,11 @@
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">
     <option value="">— 选发货计划 —</option>
-    {% for p in plans %}<option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU</option>{% endfor %}
+    {% for p in plans %}<option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU · {{ p.stage }}</option>{% endfor %}
   </select>
 </form>
 
+{% for p in plans %}{% if p.seq == plan %}<p class="muted">当前计划状态:<b>{{ p.stage }}</b> · {{ p.nation }} · {{ p.channel }}</p>{% endif %}{% endfor %}
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓方案按计划展示;装箱没保存时亚马逊不会出方案。</div>{% endif %}
 
@@ -143,8 +144,8 @@ async function pollRebuild() {
       LOG_PRE.textContent = (d.lines || []).join('\n');
       LOG_PRE.scrollTop = LOG_PRE.scrollHeight;
       LOG_META.textContent = d.busy
-        ? `进行中 第 ${d.round}/${d.total} 轮`
-        : '已结束';
+        ? `进行中 第 ${d.round}/${d.total} 轮 · 开始 ${d.started_at || ''}`
+        : `上次 ${d.started_at || ''} 已结束`;
     }
     if (!d.busy && logTimer) { clearInterval(logTimer); logTimer = null; }
   } catch (e) { /* 轮询失败下次再来 */ }
