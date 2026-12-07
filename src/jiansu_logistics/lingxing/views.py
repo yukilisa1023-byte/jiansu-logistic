@@ -268,8 +268,10 @@ def placement_confirm_view(request):
     err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
     if err:
         return JsonResponse({"ok": False, "error": err})
+    print(f"[confirm] plan={plan} option={body.get('option_id')} ships={body.get('shipment_ids')}", flush=True)
     result, err = placement_ops.confirm_placement(
         plan, str(body.get("option_id") or ""), body.get("shipment_ids") or [])
+    print(f"[confirm] done err={err}", flush=True)
     if err:
         return JsonResponse({"ok": False, "error": err})
     return JsonResponse({"ok": True, "note": result.get("note") or ""})

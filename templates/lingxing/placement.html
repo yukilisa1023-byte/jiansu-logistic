@@ -111,14 +111,28 @@ async function rebuild() {
 async function confirmOption(optionId, shipmentIds) {
   if (!confirm('确认分仓不可逆(其余方案失效)。继续?')) return;
   const status = document.getElementById('status');
-  status.textContent = '确认中(异步)…';
-  const d = await post('{% url "lingxing:placement-confirm" %}',
-                       {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: PLAN});
-  if (d.ok) {
+  const t0 = Date.now();
+  lockActions(true);
+  const tick = setInterval(() => {
+    status.textContent = `确认中(异步,已等 ${Math.round((Date.now() - t0) / 1000)}s)…`;
+  }, 500);
+  let d = null, errText = '';
+  try {
+    d = await post('{% url "lingxing:placement-confirm" %}',
+                   {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: PLAN});
+  } catch (e) {
+    errText = '请求失败: ' + e;
+  } finally {
+    clearInterval(tick);
+    lockActions(false);
+  }
+  if (errText) { status.textContent = errText; return; }
+  if (d && d.ok) {
     status.textContent = (d.note || '已确认') + ' — 跳转配送…';
     setTimeout(() => { location.href = '{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN); }, 1200);
+  } else {
+    status.textContent = '失败: ' + ((d && d.error) || '无返回');
   }
-  else { status.textContent = '失败: ' + d.error; }
 }
 
 document.querySelectorAll('.confirm-opt').forEach(btn => {
