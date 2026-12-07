@@ -556,11 +556,15 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 - 领星 SOCKS 隧道 `1080` 只绑 127.0.0.1,用完即关。
 
 **服务器 120.24.36.83**
-- UFW 默认拒绝入站,放行 `22/80/443/6199`;6199 当前无监听(空规则)。
-- 外网实测可达:`22` SSH、`80/443` nginx(`www.meayll.com`,80→443 跳转)、`18088` Trilium。
-- `18088` 是 Docker 发布端口,**绕过 UFW**;HTTP 明文,登录页对外,ETAPI Bearer token 也走明文。
+- UFW 默认拒绝入站,放行 `22/80/443/6199`;6199 当前无监听(空规则,未清)。
+- 外网实测可达:`22` SSH、`80/443` nginx(`www.meayll.com`,80→443 跳转)。
+- `18088` Trilium **已改绑 127.0.0.1**(2026-12-07),Docker 不再公网;外网实测已关闭。本机访问/同步走 SSH 本地转发:
+  ```bash
+  ssh -N -L 18088:127.0.0.1:18088 root@120.24.36.83
+  ```
+  `.env` 已改 `TRILIUM_BASE=http://127.0.0.1:18088`。重建前备份:`/opt/trilium/data-backup-20261207.tgz`(17M)。
 - `8000` SillyTavern、`6185` AstrBot 监听 0.0.0.0,但 UFW 拦截,外网实测不可达。
-- SSH:`PasswordAuthentication yes` + `PermitRootLogin yes`,fail2ban 未装。
+- SSH **已加固**(2026-12-07):`PasswordAuthentication no`、`PermitRootLogin prohibit-password`、fail2ban 已装并启用 sshd jail;配置备份 `/root/sshd_config.bak-20261207`。当前仅密钥可登录。
 
 **项目外接**
 - 入站:开发 `8010`;上线需 gunicorn + nginx + TLS + 登录/角色(尚未部署)。
@@ -568,11 +572,12 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 - 凭据:`.env`、`data/`、SQLite、货代会话(`.ydt_state.*`)均在 `.gitignore`;货代会话文件在 `D:\Claude\meayll-kol`。
 - 已加生产护栏(`DEBUG=0` 生效):必须显式 `DJANGO_SECRET_KEY`;`CSRF_TRUSTED_ORIGINS` 环境变量;Secure Cookie/HSTS/SSL 跳转(纯内网 HTTP 可 `DJANGO_SSL_REDIRECT=0` 关);反代必须传 `X-Forwarded-Proto`。
 
-**风险清单(待处理)**
-1. HIGH:Trilium `18088` 公网 HTTP,凭据明文。建议 Docker 改为 `127.0.0.1:18088->8080` + 本机 SSH `-L` 转发,或挂 nginx TLS 子域;云安全组限源。
-2. HIGH:SSH 密码登录 + 允许 root 密码登录 + 无 fail2ban。建议 `PasswordAuthentication no`、`PermitRootLogin prohibit-password`、装 fail2ban,云安全组限源。
-3. MED:UFW 6199 空规则清理;SillyTavern 8000 / AstrBot 6185 若不是 nginx 反代需要,建议绑 127.0.0.1。
+**风险清单**
+1. ~~HIGH:Trilium 18088 公网 HTTP~~ — **已修**(绑 127.0.0.1 + SSH 转发;外网实测关闭)。
+2. ~~HIGH:SSH 密码登录 + root 密码 + 无 fail2ban~~ — **已修**(仅密钥登录 + fail2ban;当前连接与密钥登录已验证正常)。
+3. MED:UFW 6199 空规则未清;SillyTavern 8000 / AstrBot 6185 仍绑 0.0.0.0(UFW 拦截),如非 nginx 反代需要建议绑 127.0.0.1。
 4. LOW:本机 kolhub `8000` 绑 `0.0.0.0`,建议改 127.0.0.1。
+5. 云端安全组本机无法查看,来源 IP 白名单需在阿里云控制台配。
 
 ## 常用命令
 
