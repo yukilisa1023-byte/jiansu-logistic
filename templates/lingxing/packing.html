@@ -156,7 +156,12 @@ function render() {
     updateTotals();
     return;
   }
+  let boxNo = 1;   // 物理箱号游标:份数 N = 连续 N 箱
   boxes.forEach((b, bi) => {
+    const start = boxNo;
+    const end = boxNo + multOf(b) - 1;
+    boxNo = end + 1;
+    const range = start === end ? `第 ${start} 箱` : `第 ${start}–${end} 箱`;
     const div = document.createElement('div');
     div.className = 'box-card';
     const rows = SKUS.map(s => `
@@ -169,7 +174,7 @@ function render() {
       </tr>`).join('');
     div.innerHTML = `
       <div class="box-head">
-        <strong>箱组 ${bi + 1}</strong>
+        <strong>箱组 ${bi + 1} · ${range}</strong>
         <span class="dims">长<input class="dim" type="number" step="0.1" value="${esc(b.l)}" oninput="setBoxVal(${bi},'l',this.value)">
         宽<input class="dim" type="number" step="0.1" value="${esc(b.w)}" oninput="setBoxVal(${bi},'w',this.value)">
         高<input class="dim" type="number" step="0.1" value="${esc(b.h)}" oninput="setBoxVal(${bi},'h',this.value)">cm
