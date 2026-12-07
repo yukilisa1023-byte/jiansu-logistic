@@ -160,7 +160,9 @@ class OnlineStageTest(TestCase):
 
 
 class PlanProviderSnapshotTest(TestCase):
-    def test_snapshot_then_channel_fallback(self) -> None:
+    def test_channel_preferred_over_snapshot(self) -> None:
+        """口径(用户 2026-12-07):以发货计划当前渠道为准;
+        运营改过渠道后,分仓快照里的旧货代不能盖过计划渠道。"""
         from jiansu_logistics.products.invoice_ops import plan_provider
 
         from .models import Channel, ShipmentPlan
@@ -169,9 +171,19 @@ class PlanProviderSnapshotTest(TestCase):
         upsert_plan({"ispg_id": 91, "seq": "RP-P", "list": [
             {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国",
              "logistics_channel_id": "1001", "logistics_name": "德国卡航A"}]})
-        self.assertEqual(plan_provider("RP-P"), "欧克国际")
         ShipmentPlan.objects.filter(seq="RP-P").update(provider_name="运达通卡航")
-        self.assertEqual(plan_provider("RP-P"), "运达通卡航")
+        # 渠道能解析 → 渠道赢,快照让位
+        self.assertEqual(plan_provider("RP-P"), "欧克国际")
+
+    def test_snapshot_fallback_when_channel_missing(self) -> None:
+        from jiansu_logistics.products.invoice_ops import plan_provider
+
+        from .models import ShipmentPlan
+        upsert_plan({"ispg_id": 93, "seq": "RP-Q", "list": [
+            {"isp_id": 1, "sku": "A", "msku": "M1", "nation": "德国",
+             "logistics_channel_id": "9999", "logistics_name": "渠道不存在"}]})
+        ShipmentPlan.objects.filter(seq="RP-Q").update(provider_name="运达通卡航")
+        self.assertEqual(plan_provider("RP-Q"), "运达通卡航")
 
 
 class PlanIssuesTest(TestCase):

@@ -343,18 +343,33 @@ def _accepted_shipments(plan: str):
     return out, None
 
 
+HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
+              "products_detail", "customs_scan", "customs_attach",
+              "customs_relabel", "data_audit", "pipeline_anomalies",
+              "plan_batches", "feishu_send_labels"}
+_HEAVY_LOCK = __import__("threading").Lock()
+
+
 def _run_cmd(name: str, **kwargs) -> str:
     """在请求线程里跑 management command,返回文本输出(用于把 CLI 能力接到页面)。"""
     import io as _io
     from django.core.management import call_command
     from django.core.management.base import CommandError
     buf = _io.StringIO()
+    held = False
+    if name in HEAVY_CMDS:
+        held = _HEAVY_LOCK.acquire(blocking=False)
+        if not held:
+            return "[忙] 另一个重任务正在跑(sync/建单/商品/报关/审计),等它完成再试"
     try:
         call_command(name, stdout=buf, stderr=buf, **kwargs)
     except CommandError as e:
         buf.write(f"\n[CommandError] {e}")
     except Exception as e:  # noqa: BLE001 —— 页面要显示原因而不是 500
         buf.write(f"\n[Exception] {e.__class__.__name__}: {e}")
+    finally:
+        if held:
+            _HEAVY_LOCK.release()
     return buf.getvalue()
 
 
@@ -376,7 +391,9 @@ def sp_page(request):
         except ValueError:
             spec = None
 
-    if request.method == "POST" and plan and action:
+    if request.method == "POST" and action and action != "find" and not plan:
+        err = "缺计划号"
+    elif request.method == "POST" and action:
         if not _can_write(request.user):
             err = "只读账号无写权限"
         elif action == "prepare":
@@ -396,7 +413,7 @@ def sp_page(request):
                 lacks = sp_ops.stock_precheck(spec.get("list") or [], wid=spec.get("wid"))
                 out = ("库存检查通过" if not lacks else
                        "缺货行:\n" + "\n".join(
-                           f"{r.get('fulfillment_network_sku') or r.get('sku')} 需{r.get('num')} 缺{r.get('short')}"
+                           f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
                            for r in lacks))
         elif action == "create":
             if not spec:
@@ -421,6 +438,12 @@ def sp_page(request):
                             err = f"建单失败: {(row or {}).get('process_msg')}"
                         else:
                             out = "发货单已生成:\n" + _json.dumps(row, ensure_ascii=False, indent=1)
+        elif action == "find":
+            flag = (request.POST.get("flag") or "").strip()
+            if not flag:
+                err = "填 request_flag"
+            else:
+                out = _run_cmd("sp_find", flag=flag)
         elif action == "send":
             sns = [x.strip() for x in (request.POST.get("shipment_nos") or "").split(",") if x.strip()]
             if not sns:
@@ -435,9 +458,14 @@ def sp_page(request):
         "out": out, "error": err})
 
 
+_FW_LOCK = __import__("threading").Lock()
+
+
 @staff_member_required
 def fw_page(request):
-    """货代单票操作:查询 / 标签 / 取消 / 登录 —— 包 management 命令。"""
+    """货代单票操作:登录 / 查询 / 标签 / 取消 / 上传导入。
+
+    浏览器自动化(Portal/Playwright)不能并发:进程内单飞锁;抢不到直接提示。"""
     from jiansu_logistics.forwarders.sites import FORWARDERS
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     action = (request.POST.get("action") or "").strip()
@@ -447,31 +475,68 @@ def fw_page(request):
     if plan:
         ships, _serr = _accepted_shipments(plan)
         fbas = [{"fba": x["fba"], "wh": x["wh"]} for x in (ships or []) if x["fba"]]
+
     if request.method == "POST" and action:
         if not _can_write(request.user):
             err = "只读账号无写权限"
-        elif action == "login":
-            kw = {"site": site} if site else {}
-            out = _run_cmd("fw_login", **kw)
-        elif action == "query":
-            kw = {"fba": (request.POST.get("fba") or "").strip()}
-            if site:
-                kw["site"] = site
-            out = _run_cmd("fw_query", **kw)
-        elif action == "label":
-            attrs = {"sn": (request.POST.get("sn") or "").strip(), "plan": plan}
-            if site:
-                attrs["site"] = site
-            out = _run_cmd("fw_label", **attrs)
-        elif action == "cancel":
-            attrs = {"sn": (request.POST.get("sn") or "").strip(),
-                     "confirm": (request.POST.get("sn") or "").strip()}
-            if site:
-                attrs["site"] = site
-            out = _run_cmd("fw_cancel", **attrs)
+        elif not _FW_LOCK.acquire(blocking=False):
+            err = "已有货代操作在跑(浏览器自动化不能并发),等它完成再试"
+        else:
+            try:
+                out, err = _fw_action(action, site, plan, request)
+            except Exception as e:  # noqa: BLE001 —— 页面显示原因,不吞成 500
+                err = f"{e.__class__.__name__}: {e}"
+            finally:
+                _FW_LOCK.release()
+
     return render(request, "lingxing/fw.html", {
         "plans": _plan_choices(), "plan": plan, "fbas": fbas,
         "sites": list(FORWARDERS), "out": out, "error": err})
+
+
+def _fw_action(action: str, site: str | None, plan: str, request) -> tuple[str, str]:
+    """执行单个货代动作,返回 (输出, 错误)。调用方已持锁且已验写权限。"""
+    if action == "login":
+        return _run_cmd("fw_login", **({"site": site} if site else {})), ""
+    if action == "query":
+        kw = {"fba": (request.POST.get("fba") or "").strip()}
+        if site:
+            kw["site"] = site
+        return _run_cmd("fw_query", **kw), ""
+    if action == "label":
+        attrs = {"sn": (request.POST.get("sn") or "").strip(), "plan": plan}
+        if site:
+            attrs["site"] = site
+        return _run_cmd("fw_label", **attrs), ""
+    if action == "cancel":
+        sn = (request.POST.get("sn") or "").strip()
+        attrs = {"sn": sn, "confirm": sn}
+        if site:
+            attrs["site"] = site
+        return _run_cmd("fw_cancel", **attrs), ""
+    if action == "import":
+        f = request.FILES.get("file")
+        if not f:
+            return "", "没选文件"
+        if f.size > 20 * 1024 * 1024:
+            return "", "文件超过 20MB"
+        if not f.name.lower().endswith((".xls", ".xlsx")):
+            return "", "只收 xls/xlsx"
+        import re as _re
+        from pathlib import Path as _P
+        inbox = _P(settings.BASE_DIR) / "data" / "fw_import"
+        inbox.mkdir(parents=True, exist_ok=True)
+        safe = _re.sub(r'[\\/:*?"<>|]+', "_", f.name)[-120:]
+        fp = inbox / safe
+        with open(fp, "wb") as fh:
+            for chunk in f.chunks():
+                fh.write(chunk)
+        attrs = {"file": str(fp),
+                 "confirm": (request.POST.get("confirm") or "").strip()}
+        if site:
+            attrs["site"] = site
+        return _run_cmd("fw_import", **attrs), ""
+    return "", f"未知动作 {action}"
 
 
 @staff_member_required
@@ -500,9 +565,40 @@ def assets_page(request):
         customs = qs.order_by("sku")[:100]
     elif tab == "gaps":
         gaps = _run_cmd("products_gaps")
+    out = ""
+    if request.method == "POST":
+        if not _can_write(request.user):
+            out = "只读账号无写权限"
+        else:
+            act = request.POST.get("action") or ""
+            if act == "verdict":
+                out = _run_cmd("products_verdict",
+                               file=(request.POST.get("file") or "").strip(),
+                               sku=(request.POST.get("sku") or "").strip(),
+                               verdict=(request.POST.get("verdict") or "").strip(),
+                               line=(request.POST.get("line") or "").strip())
+            elif act == "link":
+                # products_link 无参数(全量补);--skus/--all 是 products_detail 的
+                out = _run_cmd("products_link")
+                extra = (request.POST.get("skus") or "").strip()
+                if extra:
+                    out += "\n" + _run_cmd("products_detail", skus=extra)
+            elif act == "detail":
+                out = _run_cmd("products_detail", all=True)
+            elif act == "scan":
+                out = _run_cmd("customs_scan",
+                               dir=(request.POST.get("dir") or "").strip())
+            elif act in ("attach", "relabel"):
+                kw = {"online": request.POST.get("online") == "1",
+                      "write": (request.POST.get("confirm") or "").strip() != ""}
+                c = (request.POST.get("confirm") or "").strip()
+                if c:
+                    kw["confirm"] = c
+                out = _run_cmd("customs_" + act, **kw)
     return render(request, "lingxing/assets.html", {
         "q": q, "tab": tab, "products": products,
-        "listings": listings, "customs": customs, "gaps": gaps})
+        "listings": listings, "customs": customs, "gaps": gaps,
+        "out": out})
 
 
 @staff_member_required
@@ -527,10 +623,28 @@ def pipeline_sta_create(request):
 
 
 @staff_member_required
+def plan_preview_page(request):
+    """建 STA 前的分批提案预览(plan_batches,只读提案)。"""
+    out = ""
+    if request.method == "POST":
+        out = _run_cmd("plan_batches")
+    return render(request, "lingxing/anomalies.html", {"out": out, "online": False,
+                                                       "title": "建 STA 分批提案"})
+
+
+@staff_member_required
 def pipeline_anomalies_page(request):
     out = ""
     if request.method == "POST":
-        out = _run_cmd("pipeline_anomalies", online=(request.POST.get("online") == "1"))
+        if not _can_write(request.user):
+            return render(request, "lingxing/anomalies.html", {
+                "out": "只读账号无写权限", "online": False})
+        which = request.POST.get("which") or "pipeline"
+        if which == "data":
+            out = _run_cmd("data_audit")
+        else:
+            out = _run_cmd("pipeline_anomalies",
+                           online=(request.POST.get("online") == "1"))
     return render(request, "lingxing/anomalies.html", {
         "out": out, "online": request.POST.get("online") == "1"})
 
@@ -572,11 +686,28 @@ def labels_page(request):
             else:
                 kind = "card" if request.POST.get("kind") == "card" else "box"
                 ids = [x["shipment_id"] for x in ships if x["shipment_id"]]
-                path, perr = labels_ops.save_labels(plan, ids, kind=kind)
+                if not ids:
+                    perr = "该计划没有已确认货件,先确认分仓"
+                    path = None
+                else:
+                    path, perr = labels_ops.save_labels(plan, ids, kind=kind)
                 if perr:
                     err = perr
                 else:
                     msg = f"已生成: {path.name}"
+
+    if request.method == "POST" and plan and request.POST.get("action") == "feishu":
+        if not _can_write(request.user):
+            err = err or "只读账号无写权限"
+        else:
+            kw = {"plan": plan}
+            if request.POST.get("dry_run") == "1":
+                kw["dry_run"] = True
+            cid = (request.POST.get("chat_id") or "").strip()
+            if cid:
+                kw["chat_id"] = cid
+            out_fs = _run_cmd("feishu_send_labels", **kw)
+            msg = msg or out_fs.strip()[:800]
 
     shots = []
     if plan:
@@ -600,7 +731,11 @@ def labels_file(request):
     base = (_P(settings.BASE_DIR).resolve() / "data" / "labels"
             / _re.sub(r'[\\/:*?"<>|\s]+', "", plan))
     target = (base / name).resolve()
-    if not str(target).startswith(str(base)) or not target.is_file():
+    try:
+        target.relative_to(base)
+    except ValueError:
+        raise Http404
+    if not target.is_file():
         raise Http404
     return FileResponse(open(target, "rb"), content_type="application/pdf",
                         filename=target.name)
@@ -613,6 +748,9 @@ def track_page(request):
 
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     msg, err = "", ""
+    post_blocked = request.method == "POST" and not _can_write(request.user)
+    if post_blocked:
+        err = "只读账号无写权限"
     rows = []
     if plan:
         ships, serr = _accepted_shipments(plan)
@@ -623,31 +761,28 @@ def track_page(request):
                 boxes = []
                 if sh["fba"]:
                     data, berr = track_ops.fetch_boxes(sh["sid"], sh["fba"])
-                    boxes = [{"box_id": b.get("boxId") or b.get("shipmentBoxId") or "",
-                              "tracking": b.get("trackingId") or ""}
-                             for b in (data or []) if (b.get("boxId") or b.get("shipmentBoxId"))]
+                    boxes = [b for b in (data or []) if b.get("box_id")]
                     if berr and not boxes:
                         err = err or f"{sh['fba']} 读箱失败: {berr}"
                 rows.append({**sh, "boxes": boxes})
 
-            if request.method == "POST":
-                if not _can_write(request.user):
-                    err = "只读账号无写权限"
+            if request.method == "POST" and not post_blocked:
+                freight = (request.POST.get("freight_bill") or "").strip()
+                want_sid = (request.POST.get("shipment_id") or "").strip()
+                ship = next((r for r in rows if r["shipment_id"] == want_sid),
+                            rows[0] if rows else None)
+                pairs = []
+                for b in (ship or {}).get("boxes") or []:
+                    tid = (request.POST.get(f"t_{b['box_id']}") or "").strip()
+                    if tid:
+                        pairs.append({"box_id": b["box_id"], "tracking_id": tid})
+                _, uerr = track_ops.upload_track(
+                    plan, ship["shipment_id"], ship["fba"],
+                    pairs=pairs, freight_bill=freight)
+                if uerr:
+                    err = f"回填失败: {uerr}"
                 else:
-                    freight = (request.POST.get("freight_bill") or "").strip()
-                    ship = rows[0] if rows else None
-                    pairs = []
-                    for b in (ship or {}).get("boxes") or []:
-                        tid = (request.POST.get(f"t_{b['box_id']}") or "").strip()
-                        if tid:
-                            pairs.append({"box_id": b["box_id"], "tracking_id": tid})
-                    _, uerr = track_ops.upload_track(
-                        plan, ship["shipment_id"], ship["fba"],
-                        pairs=pairs, freight_bill=freight)
-                    if uerr:
-                        err = f"回填失败: {uerr}"
-                    else:
-                        msg = "追踪码已回填"
+                    msg = "追踪码已回填"
     return render(request, "lingxing/track.html", {
         "plans": _plan_choices(), "plan": plan, "rows": rows,
         "msg": msg, "error": err})
@@ -725,7 +860,11 @@ def invoice_file(request):
     name = (request.GET.get("name") or "").strip()
     forms_dir = _P(settings.BASE_DIR).resolve() / "data" / "forms"
     target = (forms_dir / name).resolve()
-    if not str(target).startswith(str(forms_dir)) or not target.is_file():
+    try:
+        target.relative_to(forms_dir)
+    except ValueError:
+        raise Http404
+    if not target.is_file():
         raise Http404
     ctype = "application/pdf" if target.suffix.lower() == ".pdf" else \
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"

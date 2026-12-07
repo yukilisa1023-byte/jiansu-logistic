@@ -29,6 +29,16 @@
 </form>
 {% endif %}
 
+{% if plan and can_write %}
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="feishu">
+  <input name="chat_id" placeholder="飞书群 chat_id(空=默认)" size="26">
+  <label><input type="checkbox" name="dry_run" value="1"> 只打印不发</label>
+  <button>发箱唛到飞书群</button>
+</form>
+{% endif %}
+
 {% if files %}
 <h2>已下载</h2>
 <table>

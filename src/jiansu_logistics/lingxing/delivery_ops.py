@@ -159,10 +159,21 @@ def delivery_view(plan_seq: str):
         return s, wins, werr, spd, terr
 
     shipments = accepted[0]["shipments"]
-    gen_err = ensure_transport(view["sid"], view["inbound_plan_id"],
-                               [s["shipment_id"] for s in shipments], tomorrow)
     with ThreadPoolExecutor(max_workers=min(6, len(shipments) or 1)) as pool:
         results = list(pool.map(fetch, shipments))
+
+    # 承运选项只有「生成」后才有;生成是写型操作,别每次打开页面都做。
+    # 只有确实有货件查不到选项时,才生成一轮并只重查这些货件。
+    missing = [r for r in results if not r[3]]
+    gen_err = None
+    if missing:
+        gen_err = ensure_transport(view["sid"], view["inbound_plan_id"],
+                                   [r[0]["shipment_id"] for r in missing], tomorrow)
+        by_id = {r[0]["shipment_id"]: idx for idx, r in enumerate(results)}
+        with ThreadPoolExecutor(max_workers=min(6, len(missing) or 1)) as pool:
+            refetched = list(pool.map(lambda r: fetch(r[0]), missing))
+        for r in refetched:
+            results[by_id[r[0]["shipment_id"]]] = r
 
     ships = []
     for s, wins, werr, spd, terr in results:

@@ -18,6 +18,7 @@ urlpatterns = [
     path("assets/", views.assets_page, name="assets"),
     path("audit/", views.audit_page, name="audit"),
     path("anomalies/", views.pipeline_anomalies_page, name="anomalies"),
+    path("plan-preview/", views.plan_preview_page, name="plan-preview"),
     path("sta-create/", views.pipeline_sta_create, name="sta-create"),
     path("sync/", views.sync_page, name="sync"),
     path("invoice/", views.invoice_page, name="invoice"),

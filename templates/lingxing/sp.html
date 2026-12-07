@@ -37,6 +37,13 @@
 </form>
 {% elif plan %}<p class="muted">只读账号:不能生成/发货</p>{% endif %}
 
+{% if can_write %}<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="find">
+  <label class="row" style="margin:0">创建超时复查 request_flag
+    <input name="flag" size="34" placeholder="创建返回的 request_flag"></label>
+  <button>查创建结果</button>
+</form>{% endif %}
+
 {% if spec %}
 <h2>spec 明细 <span class="muted">{{ spec.list|length }} 行</span></h2>
 <table>

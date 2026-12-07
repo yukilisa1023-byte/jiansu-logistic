@@ -58,5 +58,14 @@
 </form>
 {% endif %}
 
+{% if can_write %}<h2>上传货代表单(填好的 xlsx/xls)</h2>
+<form method="post" enctype="multipart/form-data" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="import">
+  <input type="file" name="file" accept=".xls,.xlsx" required>
+  <input name="confirm" placeholder="导入确认(文件名关键字)" size="20">
+  <select name="site">{% for s in sites %}<option>{{ s }}</option>{% endfor %}</select>
+  <button class="primary">导入订货</button>
+</form>{% endif %}
+
 {% if out %}<h2>输出</h2><pre class="msg ok" style="white-space:pre-wrap;max-height:420px;overflow:auto">{{ out }}</pre>{% endif %}
 {% endblock %}

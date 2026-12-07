@@ -24,6 +24,7 @@
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="shipment_id" value="{{ r.shipment_id }}">
   <table>
     <thead><tr><th>箱号</th><th>追踪号</th></tr></thead>
     <tbody>

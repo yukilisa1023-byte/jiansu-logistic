@@ -14,6 +14,52 @@
   <button>搜</button>
 </form>
 
+{% if out %}<pre class="msg ok" style="white-space:pre-wrap;max-height:360px;overflow:auto">{{ out }}</pre>{% endif %}
+
+{% if can_write %}
+<div class="panel">
+  <div class="panel-head"><h3>操作</h3></div>
+  {% if tab == 'listings' %}
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="listings"><input type="hidden" name="action" value="verdict">
+    <input name="file" placeholder="来源文件(文件名片段)" size="24">
+    <input name="line" placeholder="行号 L001(可空)" size="10">
+    <input name="sku" placeholder="认领 SKU" size="16">
+    <select name="verdict"><option>accept</option><option>reject</option></select>
+    <button>认领判定</button>
+  </form>
+  {% elif tab == 'products' %}
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="products"><input type="hidden" name="action" value="link">
+    <input name="skus" placeholder="仅这些 SKU 拉详情(空=不动)" size="30">
+    <button>补产品字段(全量 link)</button>
+  </form>
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="products"><input type="hidden" name="action" value="detail">
+    <button>全量拉商品详情(batchGetProductInfo)</button>
+  </form>
+  {% elif tab == 'customs' %}
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="customs"><input type="hidden" name="action" value="scan">
+    <input name="dir" placeholder="货件信息目录(空=默认)" size="30">
+    <button>扫描报关模板</button>
+  </form>
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="customs"><input type="hidden" name="action" value="attach">
+    <label><input type="checkbox" name="online" value="1"> 在线对箱</label>
+    <input name="confirm" placeholder="dry-run 报的可挂条数(空=dry-run)" size="18">
+    <button>报关补挂</button>
+  </form>
+  <form method="post" class="row">{% csrf_token %}
+    <input type="hidden" name="tab" value="customs"><input type="hidden" name="action" value="relabel">
+    <label><input type="checkbox" name="online" value="1"> 在线对箱</label>
+    <input name="confirm" placeholder="dry-run 报的可改条数(空=dry-run)" size="18">
+    <button>报关批改名</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if tab == 'products' %}
 <table>
   <thead><tr><th>SKU</th><th>品名</th><th>品牌</th><th class="num">采购价</th><th>状态</th></tr></thead>
