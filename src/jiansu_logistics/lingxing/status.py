@@ -44,16 +44,22 @@ def _online_state(plan_seq: str):
     link, err = packing_ops.sta_link(plan_seq)
     if err:
         return None, err
-    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-    if err:
-        return None, f"读STA详情: {err}"
+    # STA 详情 / 装箱 / 分仓方案互不依赖,并发核对(限流由 client 锁串行)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_detail = pool.submit(sta_ops.fetch_detail, link["sid"],
+                               link["inbound_plan_id"])
+        f_cap = pool.submit(packing_ops.capture, link["sid"], link["inbound_plan_id"])
+        f_view = pool.submit(placement_ops.placement_options, plan_seq)
+        detail, err = f_detail.result()
+        if err:
+            return None, f"读STA详情: {err}"
+        cap, cerr = f_cap.result()
+        view, verr = f_view.result()
     fbas = [s.get("shipmentConfirmationId")
             for s in (detail or {}).get("shipmentList") or []
             if s.get("shipmentConfirmationId")]
-    cap, cerr = packing_ops.capture(link["sid"], link["inbound_plan_id"])
     has_boxes = bool(cap and any(g.get("boxes") for g in cap.get("packageGroupings") or []))
     boxes_known = bool(cap) or "还没有包装组" in (cerr or "")
-    view, verr = placement_ops.placement_options(plan_seq)
     accepted = None
     if not verr:
         accepted = any(is_accepted(o.get("status") or "")
@@ -101,7 +107,7 @@ def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
                 if any(it.sta_inbound_plan_id for it in items)
                 or any((it.raw_json or {}).get("mws_relate") for it in items)]
         if todo:
-            with ThreadPoolExecutor(max_workers=min(6, len(todo))) as pool:
+            with ThreadPoolExecutor(max_workers=min(4, len(todo))) as pool:
                 for seq, state in zip(todo, pool.map(_online_state, todo)):
                     online_states[seq] = state
 

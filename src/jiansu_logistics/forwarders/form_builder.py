@@ -7,6 +7,7 @@
 - 不做 WPS 公式重算(openpyxl 直写值);DISPIMG 嵌入图片格清掉(平台拒收)
 """
 import re
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
@@ -382,6 +383,17 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
                 totals[sku] = totals.get(sku, 0) + int(p.get("quantity") or 0)
     _clear_rows(ws, cols, start, keep=0)
     pic_cache: dict[str, Path | None] = {}
+    if images and lay.get("pic_col"):
+        # 先把带链接的图并发下好(缓存命中直接返回);缺图的留给主线程走本地目录/弹窗
+        want: dict[str, str] = {}
+        for b in boxes:
+            for p in b.get("products") or []:
+                key = sku_of(p) or (p.get("msku") or "")
+                if key and key not in want:
+                    want[key] = p.get("url") or ""
+        with ThreadPoolExecutor(max_workers=min(6, len(want) or 1)) as pool:
+            got = list(pool.map(_download_pic, want.values()))
+        pic_cache.update({k: v for k, v in zip(want, got) if v is not None})
     missing_pics: list[str] = []
     r = start
     for b in boxes:
@@ -420,9 +432,8 @@ def build_form(provider: str, fba: str, boxes: list[dict], address: dict,
             if images and lay.get("pic_col"):
                 key = sku or (p.get("msku") or "")
                 if key not in pic_cache:
-                    pic = _download_pic(p.get("url") or "") if p.get("url") else None
-                    if pic is None and image_resolver:
-                        pic = image_resolver(sku, p.get("msku") or "", p.get("url") or "")
+                    pic = (image_resolver(sku, p.get("msku") or "", p.get("url") or "")
+                           if image_resolver else None)
                     pic_cache[key] = pic
                 pic = pic_cache[key]
                 if pic:
