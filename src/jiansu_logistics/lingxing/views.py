@@ -160,8 +160,7 @@ def _plan_choices():
     """计划下拉带 meta:seq + 国家 + 渠道 + SKU 数 + 当前阶段(本地判定)。"""
     from .status import plan_stages
     stages = {r["plan"]: r["stage"] for r in plan_stages(300)}
-    rows = (PlanItem.objects.exclude(sta_inbound_plan_id="")
-            .select_related("plan").order_by("-plan__seq"))
+    rows = (PlanItem.objects.select_related("plan").order_by("-plan__seq"))
     seen, out = set(), []
     for it in rows:
         seq = it.plan.seq
@@ -193,6 +192,7 @@ def packing_page(request):
         link, err = packing_ops.sta_link(plan)
         if err:
             ctx["error"] = err
+            ctx["needs_sta"] = "还没建 STA" in err
         else:
             cur, err = packing_ops.capture(link["sid"], link["inbound_plan_id"])
             if err:
@@ -347,7 +347,7 @@ HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
               "plan_batches", "feishu_send_labels"}
-_HEAVY_LOCK = __import__("threading").Lock()
+from .joblock import HEAVY as _HEAVY_LOCK
 
 
 def _run_cmd(name: str, **kwargs) -> str:
@@ -622,6 +622,117 @@ def pipeline_sta_create(request):
         f"/lingxing/packing/?plan={plan}")
 
 
+def _plan_checks(plan: str) -> list[dict]:
+    """计划体检纯逻辑:返回 [{level,name,ok,note}]。"""
+    from jiansu_logistics.lingxing.models import PlanItem
+    from jiansu_logistics.products.models import Customs
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+
+    checks = []
+
+    def add(level, name, ok, note=""):
+        checks.append({"level": level, "name": name, "ok": ok, "note": note})
+
+    items = list(PlanItem.objects.filter(plan__seq=plan))
+    if not items:
+        add("err", "计划数据", False, "本地没有该计划的行(等 30s 自动同步,或 自检→同步计划)")
+        return checks
+    add("ok", "计划行", True, f"{len(items)} 行")
+
+    miss_map = [i.msku for i in items if i.msku and not i.sku]
+    miss_fn = [i.msku for i in items if i.msku and not i.fnsku]
+    add("warn", "SKU 映射", not miss_map,
+        "全部已认领" if not miss_map
+        else f"未认领 MSKU: {', '.join(miss_map[:6])} → 商品库·MSKU 映射 认领")
+    add("warn", "FNSKU", not miss_fn,
+        "齐全" if not miss_fn else f"缺 FNSKU: {', '.join(miss_fn[:6])}")
+
+    nations = {i.nation for i in items if i.nation}
+    chans = {i.logistics_name for i in items if i.logistics_name}
+    add("ok" if len(nations) == 1 else "err", "国家一致性",
+        len(nations) == 1, "/".join(nations) or "空")
+    add("ok" if len(chans) == 1 else "err", "渠道一致性",
+        len(chans) == 1, "/".join(chans) or "空")
+    nation = next(iter(nations), "")
+    chan = next(iter(chans), "") or ""
+    chan_tok = next((cn for cn in COUNTRY_TOKENS if cn in chan), "")
+    if nation and chan_tok:
+        same = COUNTRY_TOKENS.get(nation) == COUNTRY_TOKENS.get(chan_tok)
+        add("ok" if same else "err", "国家 vs 渠道", same,
+            f"计划国家={nation},渠道名含={chan_tok}"
+            + ("" if same else " ← 运营数据疑似录错,先确认以哪个为准"))
+
+    sids = {i.sid for i in items if i.sid}
+    add("ok" if len(sids) == 1 else "err", "店铺一致性", len(sids) == 1, f"sid={sids}")
+
+    ids = {i.sta_inbound_plan_id for i in items if i.sta_inbound_plan_id}
+    if not ids:
+        add("warn", "STA", False, "未建 STA → 装箱页有「建 STA」按钮")
+    elif len(ids) > 1:
+        add("err", "STA", False, f"多 STA({len(ids)} 个)→ 计划需拆批次")
+    else:
+        add("ok", "STA", True, next(iter(ids))[:14] + "…")
+
+    try:
+        from .packing_ops import load_archive
+        arch = load_archive(plan)
+    except Exception:
+        arch = None
+    add("ok", "装箱归档", bool(arch),
+        f"{len((arch or {}).get('boxes') or [])} 箱" if arch else "无(未装过箱)")
+
+    accepted = []
+    if ids and len(ids) == 1:
+        try:
+            v, e = placement_ops.placement_options(plan)
+            accepted = [o for o in (v or {}).get("options") or []
+                        if str(o.get("status")).upper() == "ACCEPTED"] if not e else []
+        except Exception:
+            accepted = []
+    add("ok", "分仓确认", bool(accepted), "已确认" if accepted else "未确认(分仓页生成/确认)")
+
+    try:
+        from jiansu_logistics.products.invoice_ops import plan_provider
+        provider = plan_provider(plan)
+    except Exception:
+        provider = ""
+    country = {"德国": "DE", "法国": "FR", "英国": "GB"}.get(nation, "")
+    if provider and country:
+        missing_cus = []
+        for i in items:
+            if not i.sku:
+                missing_cus.append(i.msku or "?")
+                continue
+            if not Customs.objects.filter(sku=i.sku, country=country,
+                                          provider__in=[provider, ""]).exists():
+                missing_cus.append(i.sku)
+        add("warn", "报关行", not missing_cus,
+            f"缺 {len(missing_cus)} 行 → 报关缺件页补" if missing_cus
+            else f"货代={provider} 国家={country} 齐")
+    else:
+        add("warn", "报关行", False, "货代/国家解析不全,暂无法检查")
+    return checks
+
+
+@staff_member_required
+def checkup_page(request):
+    plan = (request.GET.get("plan") or "").strip()
+    checks = _plan_checks(plan) if plan else []
+    return render(request, "lingxing/checkup.html", {
+        "plans": _plan_choices(), "plan": plan, "checks": checks})
+
+
+@staff_member_required
+def checkup_api(request):
+    """体检 JSON:弹窗用。problems = 未通过项数。"""
+    plan = (request.GET.get("plan") or "").strip()
+    checks = _plan_checks(plan) if plan else []
+    return JsonResponse({"checks": checks,
+                         "problems": sum(1 for c in checks if not c["ok"]),
+                         "errors": sum(1 for c in checks
+                                       if not c["ok"] and c["level"] == "err")})
+
+
 @staff_member_required
 def plan_preview_page(request):
     """建 STA 前的分批提案预览(plan_batches,只读提案)。"""
@@ -664,7 +775,10 @@ def sync_page(request):
                 out = _run_cmd("sync_master", only="plans")
             else:
                 out = _run_cmd("sync_shipments")
-    return render(request, "lingxing/sync_result.html", {"out": out})
+    nxt = (request.POST.get("next") or "").strip()
+    if not nxt.startswith("/lingxing/"):
+        nxt = "/lingxing/"
+    return render(request, "lingxing/sync_result.html", {"out": out, "next": nxt})
 
 
 @staff_member_required
@@ -946,6 +1060,8 @@ def index(request):
             "发货计划": ShipmentPlan.objects.count(),
             "计划明细": PlanItem.objects.count(),
         },
+        "autosync": __import__("jiansu_logistics.lingxing.autosync",
+                               fromlist=["state_snapshot"]).state_snapshot(),
         "proxy_note": "本机需先开 SOCKS 隧道(命令见 README),"
                       "并以 HTTPS_PROXY=socks5h://127.0.0.1:1080 启动 runserver",
     }

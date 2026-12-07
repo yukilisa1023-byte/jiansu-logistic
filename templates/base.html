@@ -26,6 +26,7 @@
     <a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>
     <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>
     <span class="sep"></span>
+    <a href="{% url 'quotes:preview' %}" class="{% if request.path == '/quotes/preview/' %}active{% endif %}">预览</a>
     <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价</a>
     <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">比价</a>
     <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">时效</a>
@@ -33,9 +34,50 @@
     <a href="{% url 'lingxing:index' %}" class="{% if request.path == '/lingxing/' %}active{% endif %}">自检</a>
   </nav>
 </header>
+
+<dialog id="checkupModal" style="max-width:720px;width:92%;border:1px solid var(--line);border-radius:8px;padding:0">
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:.6rem .9rem;border-bottom:1px solid var(--line);background:var(--surface)">
+    <strong>计划体检 <span class="muted" id="chk-plan"></span></strong>
+    <button type="button" onclick="document.getElementById('checkupModal').close()">关闭</button>
+  </div>
+  <div style="padding:.7rem .9rem;max-height:65vh;overflow:auto">
+    <table style="margin:0"><thead><tr><th>检查项</th><th>结果</th><th>说明</th></tr></thead>
+      <tbody id="chk-body"></tbody></table>
+    <p class="muted" id="chk-foot"></p>
+  </div>
+</dialog>
+
 <main class="page">
 {% block content %}{% endblock %}
 </main>
 {% block scripts %}{% endblock %}
+<script>
+/* 计划体检自动弹窗:当前 URL 带 plan 且体检有问题时弹出 */
+(function () {
+  const q = new URLSearchParams(location.search);
+  const plan = (q.get('plan') || '').trim();
+  if (!plan || location.pathname.indexOf('/checkup') >= 0) return;
+  fetch('{% url "lingxing:checkup-api" %}?plan=' + encodeURIComponent(plan))
+    .then(r => r.json())
+    .then(d => {
+      if (!d.problems) return;
+      document.getElementById('chk-plan').textContent = plan +
+        (d.errors ? `(必须先处理 ${d.errors} 项)` : '(有 ' + d.problems + ' 项注意)');
+      const tb = document.getElementById('chk-body');
+      tb.innerHTML = (d.checks || []).map(c => {
+        const ok = c.ok ? '<span class="ok">✅ 通过</span>'
+          : (c.level === 'err' ? '<span class="bad">❌ 必须先处理</span>'
+                               : '<span class="warn">⚠️ 注意</span>');
+        return `<tr><td>${c.name}</td><td>${ok}</td>` +
+               `<td class="${!c.ok && c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td></tr>`;
+      }).join('');
+      document.getElementById('chk-foot').textContent =
+        '红的必须修完再往下;黄的可以继续但后面会卡。';
+      const dlg = document.getElementById('checkupModal');
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+    })
+    .catch(() => {});
+})();
+</script>
 </body>
 </html>

@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}计划体检 · 见素物流{% endblock %}
+{% block content %}
+<h1>计划体检</h1>
+<p class="muted">一次列全前置条件;红=必须先处理,黄=可继续但后面会卡,绿=正常。</p>
+
+<form method="get" class="row">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+</form>
+
+{% if not plan %}<div class="empty-state"><strong>先选计划</strong>体检结果会逐项告诉你:卡在哪、为什么、去哪修。</div>{% endif %}
+
+{% if checks %}
+<table>
+  <thead><tr><th>检查项</th><th>结果</th><th>说明</th></tr></thead>
+  <tbody>
+  {% for c in checks %}
+    <tr>
+      <td>{{ c.name }}</td>
+      <td>{% if c.ok %}<span class="ok">✅ 通过</span>
+          {% elif c.level == 'err' %}<span class="bad">❌ 必须先处理</span>
+          {% else %}<span class="warn">⚠️ 注意</span>{% endif %}</td>
+      <td class="{% if not c.ok and c.level == 'err' %}bad{% endif %}">{{ c.note }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+{% endblock %}

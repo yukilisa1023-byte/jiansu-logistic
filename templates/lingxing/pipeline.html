@@ -3,6 +3,11 @@
 {% block content %}
 <h1>管线阶段</h1>
 <div class="row">
+  <form method="post" action="{% url 'lingxing:sync' %}" style="display:inline">{% csrf_token %}
+    <input type="hidden" name="what" value="plans"><input type="hidden" name="next" value="/lingxing/pipeline/">
+    <button>同步计划</button>
+  </form> ·
+  <a href="{% url 'lingxing:checkup' %}">计划体检</a> ·
   <a href="{% url 'lingxing:anomalies' %}">异常检查</a> ·
   <a href="{% url 'lingxing:plan-preview' %}">分批提案</a> ·
   <a href="{% url 'lingxing:sp' %}">发货单</a> ·

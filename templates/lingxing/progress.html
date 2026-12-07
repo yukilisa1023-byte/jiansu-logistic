@@ -2,6 +2,12 @@
 {% block title %}物流进度 · 见素物流{% endblock %}
 {% block content %}
 <h1>物流进度</h1>
+<form method="post" action="{% url 'lingxing:sync' %}" class="row">{% csrf_token %}
+  <input type="hidden" name="what" value="shipments">
+  <input type="hidden" name="next" value="/lingxing/progress/">
+  <button>同步发货单</button>
+  <span class="muted">计划数据每 2 分钟自动同步</span>
+</form>
 <p class="muted">最后同步 {{ last_sync|default:"从未" }} · 数据来自 sync_master + sync_shipments,已发货的不出现</p>
 
 <h2>待生成发货单 <span class="muted">{{ n_generate }}</span></h2>

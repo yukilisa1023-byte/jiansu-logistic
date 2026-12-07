@@ -51,6 +51,13 @@
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if needs_sta %}<div class="row">
+  <form method="post" action="{% url 'lingxing:sta-create' %}">{% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}">
+    <button class="primary">建 STA(建完自动回本页)</button>
+  </form>
+  <span class="muted">该计划还没建 STA 货件;建 STA 用计划号自动确认</span>
+</div>{% endif %}
 {% if lock_reason %}<div class="msg warn">{{ lock_reason }}</div>{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(管线自动 / 找管理员)。</div>{% endif %}
 

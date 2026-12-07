@@ -220,3 +220,37 @@ def bot(request):
             return JsonResponse({"ok": True, "message": "xls 已存档", "quotes": 0,
                                  "path": str(path)})
         return JsonResponse({"ok": False, "error": str(e)}, status=400)
+
+
+@staff_member_required
+def preview(request):
+    """第⓪步 物流预览:国家+重量(+仓/方式/时效/税制)→ 候选渠道建议(只读)。"""
+    import io as _io
+    from django.core.management import call_command
+    from django.core.management.base import CommandError
+    from jiansu_logistics.lingxing.warehouses import warehouses_by_country
+
+    wh_map = warehouses_by_country()
+    ctx = {"country": (request.GET.get("country") or "").strip().upper(),
+           "weight": (request.GET.get("weight") or "").strip(),
+           "days": (request.GET.get("days") or "").strip(),
+           "mode": (request.GET.get("mode") or "").strip(),
+           "tax": (request.GET.get("tax") or "").strip(),
+           "product": (request.GET.get("product") or "").strip(),
+           "warehouse": (request.GET.get("warehouse") or "").strip(),
+           "top": (request.GET.get("top") or "5").strip(),
+           "wh_map": wh_map, "out": "", "error": ""}
+    if ctx["country"] or ctx["weight"]:
+        buf = _io.StringIO()
+        kw = {"country": ctx["country"], "weight": float(ctx["weight"] or 0) or 0.0,
+              "days": int(ctx["days"] or 0), "mode": ctx["mode"],
+              "product": ctx["product"], "tax": ctx["tax"],
+              "warehouse": ctx["warehouse"], "top": int(ctx["top"] or 5)}
+        try:
+            call_command("logistics_preview", stdout=buf, stderr=buf, **kw)
+            ctx["out"] = buf.getvalue()
+        except (CommandError, ValueError) as e:
+            ctx["error"] = str(e)
+        except Exception as e:  # noqa: BLE001
+            ctx["error"] = f"{e.__class__.__name__}: {e}"
+    return render(request, "quotes/preview.html", ctx)

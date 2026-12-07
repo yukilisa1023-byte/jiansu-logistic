@@ -19,6 +19,11 @@
 </table>
 
 <h2>同步</h2>
+{% if autosync %}
+<p class="muted">自动同步:
+{% for k, v in autosync.items %}{{ k }} 最后 {{ v.ts }}{% if v.ok %} ✅{% else %} ❌ {{ v.note|truncatechars:60 }}{% endif %};{% endfor %}
+</p>
+{% else %}<p class="muted">自动同步未启动(启动脚本需 AUTO_SYNC=1)</p>{% endif %}
 <div class="row">
   <form method="post" action="{% url 'lingxing:sync' %}" style="display:inline">{% csrf_token %}
     <input type="hidden" name="what" value="master"><button>同步主数据(全部)</button></form>

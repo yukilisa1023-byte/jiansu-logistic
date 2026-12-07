@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}物流预览 · 见素物流{% endblock %}
+{% block content %}
+<h1>物流预览 <span class="muted">第⓪步 · 只读</span></h1>
+<p class="muted">按国家/重量(+可选仓、方式、时效、税制)从报价库挑候选渠道。只做欧洲。</p>
+
+<form method="get" class="row">
+  <label class="row" style="margin:0">国家
+    <input name="country" value="{{ country }}" placeholder="DE" size="5" required></label>
+  <label class="row" style="margin:0">总重 kg
+    <input name="weight" value="{{ weight }}" placeholder="20" size="6" required></label>
+  <label class="row" style="margin:0">最晚天数
+    <input name="days" value="{{ days }}" placeholder="不限" size="5"></label>
+  <select name="mode">
+    <option value="">全部方式</option>
+    <option value="air" {% if mode == 'air' %}selected{% endif %}>空运</option>
+    <option value="truck" {% if mode == 'truck' %}selected{% endif %}>卡航</option>
+    <option value="rail" {% if mode == 'rail' %}selected{% endif %}>铁路</option>
+    <option value="sea" {% if mode == 'sea' %}selected{% endif %}>海运</option>
+    <option value="express" {% if mode == 'express' %}selected{% endif %}>快递</option>
+  </select>
+  <select name="tax">
+    <option value="">税制不限</option>
+    <option value="包税" {% if tax == '包税' %}selected{% endif %}>包税</option>
+    <option value="自税递延" {% if tax == '自税递延' %}selected{% endif %}>自税递延</option>
+  </select>
+  <input name="warehouse" value="{{ warehouse }}" list="whs" placeholder="目标仓(可多选,逗号)" size="18">
+  <input name="product" value="{{ product }}" placeholder="品类关键词(可空)" size="14">
+  <select name="top">
+    <option value="3" {% if top == '3' %}selected{% endif %}>前 3</option>
+    <option value="5" {% if top == '5' %}selected{% endif %}>前 5</option>
+    <option value="10" {% if top == '10' %}selected{% endif %}>前 10</option>
+  </select>
+  <button class="primary">出建议</button>
+</form>
+
+<datalist id="whs">
+  {% for c, ws in wh_map.items %}{% for w in ws %}<option value="{{ w }}">{{ c }}</option>{% endfor %}{% endfor %}
+</datalist>
+
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if out %}<pre class="msg ok" style="white-space:pre-wrap;max-height:620px;overflow:auto">{{ out }}</pre>{% endif %}
+{% if not out and not error and not country %}<div class="empty-state"><strong>填国家 + 总重,点「出建议」</strong>输出:候选渠道、价格、时效、税制、信用分。</div>{% endif %}
+{% endblock %}
