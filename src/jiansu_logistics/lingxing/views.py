@@ -149,6 +149,8 @@ def customs_missing(request):
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     fba = (request.GET.get("fba") or request.POST.get("fba") or "").strip()
     saved = request.GET.get("saved") == "1"
+    plans = _plan_choices()
+    fbas = _plan_fba_list(plan)
     if request.method == "POST":
         if not _can_write(request.user):
             return JsonResponse({"ok": False, "error": "只读账号无写权限"}, status=403)
@@ -160,7 +162,8 @@ def customs_missing(request):
         price = request.POST.get("price") or None
         if not (sku and country and name_cn and hs_code and price):
             return render(request, "lingxing/customs_missing.html", {
-                "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+                "plan": plan, "fba": fba, "plans": plans, "fbas": fbas,
+                "rows": _missing_rows(plan, fba),
                 "error": "SKU/国家/中文品名/HS/申报价必填",
             })
         from decimal import Decimal, InvalidOperation
@@ -168,7 +171,8 @@ def customs_missing(request):
             price = Decimal(str(price))
         except InvalidOperation:
             return render(request, "lingxing/customs_missing.html", {
-                "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+                "plan": plan, "fba": fba, "plans": plans, "fbas": fbas,
+                "rows": _missing_rows(plan, fba),
                 "error": "申报价必须是数字",
             })
         Customs.objects.update_or_create(
@@ -187,9 +191,21 @@ def customs_missing(request):
                after={"name_cn": name_cn, "hs_code": hs_code})
         return redirect(f"{request.path}?plan={plan}&fba={fba}&saved=1")
     return render(request, "lingxing/customs_missing.html", {
-        "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
+        "plan": plan, "fba": fba, "plans": plans, "fbas": fbas,
+        "rows": _missing_rows(plan, fba),
         "saved": saved, "error": "",
     })
+
+
+def _plan_fba_list(plan: str) -> list[str]:
+    """计划行里关联的 FBA 号,给报关缺件页的 FBA 下拉用。"""
+    out: list[str] = []
+    for it in PlanItem.objects.filter(plan__seq=plan):
+        for rel in (it.raw_json or {}).get("mws_relate") or []:
+            code = rel.get("shipment_mws_sn") or rel.get("shipment_id") or ""
+            if code and code not in out:
+                out.append(code)
+    return out
 
 
 def _missing_rows(plan: str, fba: str) -> list[dict]:

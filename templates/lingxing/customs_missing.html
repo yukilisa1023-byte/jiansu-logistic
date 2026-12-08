@@ -2,12 +2,22 @@
 {% block title %}补报关行 · 见素物流{% endblock %}
 {% block content %}
 <h1>补报关行</h1>
-<p class="muted">列出批次/货件里缺 中文品名/HS/申报单价 的 SKU;提交后写 Customs(来源 manual)。</p>
+<p class="muted">按发货计划列出缺 中文品名/HS/申报单价 的 SKU;提交后写 Customs(来源 manual)。</p>
 
-<form class="inline" method="get">
-  <label>批次号 <input name="plan" value="{{ plan }}" placeholder="RP…"></label>
-  <label>FBA <input name="fba" value="{{ fba }}" placeholder="FBA…(可空=整批次)"></label>
+<form class="row" method="get">
+  <select name="plan" onchange="this.form.submit()">
+    <option value="">— 选发货计划 —</option>
+    {% for p in plans %}
+      <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU · {{ p.stage }}</option>
+    {% endfor %}
+  </select>
+  {% if plan %}
+  <select name="fba">
+    <option value="">整批次</option>
+    {% for f in fbas %}<option value="{{ f }}" {% if f == fba %}selected{% endif %}>{{ f }}</option>{% endfor %}
+  </select>
   <button type="submit">查</button>
+  {% endif %}
 </form>
 
 {% if saved %}<p class="ok">已保存。</p>{% endif %}
@@ -54,6 +64,6 @@
 </form>
 {% endif %}
 {% else %}
-<p class="muted">先填批次号查询。</p>
+<p class="muted">先选发货计划。</p>
 {% endif %}
 {% endblock %}
