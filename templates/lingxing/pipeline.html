@@ -34,7 +34,10 @@
       <td>{{ r.channel|default:"-" }}</td>
       <td>{{ r.stage }}</td>
       <td class="{% if r.issues %}warn{% endif %}">{{ r.issues|default:"-" }}</td>
-      <td class="muted">{{ r.next }}</td>
+      <td class="muted">
+        {% if r.next|slice:":1" == "/" %}<a href="{{ r.next }}">打开页面</a>
+        {% else %}<code>{{ r.next }}</code>{% endif %}
+      </td>
       <td>{{ r.fba|default:"-" }}</td>
       {% if can_write and r.stage == "待建STA" %}
       <td><form method="post" action="{% url 'lingxing:sta-create' %}" style="display:inline">

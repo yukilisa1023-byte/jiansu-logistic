@@ -15,10 +15,10 @@ def stage_of(has_sta: bool, has_box_archive: bool, has_fba: bool,
         return "待建STA", "pipeline_run --plan {plan} --confirm {plan}"
     if not has_fba:
         if not has_box_archive:
-            return "待装箱", "http://127.0.0.1:8010/lingxing/packing/?plan={plan}"
-        return "待分仓", "http://127.0.0.1:8010/lingxing/placement/?plan={plan}"
+            return "待装箱", "/lingxing/packing/?plan={plan}"
+        return "待分仓", "/lingxing/placement/?plan={plan}"
     if has_accepted is False:
-        return "待分仓确认", "http://127.0.0.1:8010/lingxing/placement/?plan={plan}"
+        return "待分仓确认", "/lingxing/placement/?plan={plan}"
     if ship_status is None:
         return "待下单/待同步", "fw_import 或 sync_shipments"
     if ship_status == -1:
