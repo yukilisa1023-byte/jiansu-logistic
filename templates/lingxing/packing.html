@@ -282,6 +282,7 @@ function updateTotals() {
 
 /* 运费预估:按当前箱规实时算,500ms 防抖;只读不写库 */
 let estTimer = null;
+let estSeq = 0;
 function scheduleEstimate() {
   clearTimeout(estTimer);
   estTimer = setTimeout(refreshEstimate, 500);
@@ -291,6 +292,7 @@ async function refreshEstimate() {
   const el = document.getElementById('estimate');
   if (!el) return;
   if (!PLAN || !boxes.length) { el.textContent = ''; return; }
+  const seq = ++estSeq;   // 只认最后一次请求,防旧响应覆盖新箱规
   const payload = payloadBoxes().map(b => ({
     l: b.dimensions.length, w: b.dimensions.width,
     h: b.dimensions.height, kg: b.weight.value,
@@ -302,6 +304,7 @@ async function refreshEstimate() {
       body: JSON.stringify({plan: PLAN, boxes: payload})
     });
     const d = await resp.json();
+    if (seq !== estSeq) return;
     if (!d.ok) {
       el.className = 'box-foot muted';
       el.textContent = '预估运费: ' + d.error;

@@ -165,7 +165,8 @@ def prune_missing_plans(rows: list[dict]) -> int:
     removed = 0
     for plan in ShipmentPlan.objects.exclude(ispg_id__in=seen):
         items = list(plan.items.all())
-        if any(i.sta_inbound_plan_id for i in items):
+        if any(i.sta_inbound_plan_id or i.is_relate_mws or i.is_relate_list
+               for i in items):
             continue
         if any((i.raw_json or {}).get("mws_relate") for i in items):
             continue

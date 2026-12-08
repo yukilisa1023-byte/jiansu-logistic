@@ -96,6 +96,8 @@ def _incident_add(request) -> tuple[str, str]:
                 amounts[field] = Decimal(raw)
             except InvalidOperation:
                 return "", f"{'货值' if field == 'amount' else '理赔金额'}不是数字"
+            if not amounts[field].is_finite():
+                return "", f"{'货值' if field == 'amount' else '理赔金额'}不是有限数字"
         else:
             amounts[field] = None
 
@@ -182,14 +184,16 @@ def index(request):
             elif action in ("sync", "link"):
                 cmd = "carrier_sync" if action == "sync" else "carrier_incident_link"
                 confirm = (request.POST.get("confirm") or "").strip()
-                if request.POST.get("run") == "write" and not confirm:
+                want_write = request.POST.get("run") == "write"
+                if want_write and not confirm:
                     error = "先试跑,把报出的条数原样填入 confirm 再写库"
                 else:
-                    kw = {"write": bool(confirm)}
-                    if confirm:
+                    # 只有点「写库」才写;点「试跑」时残留的 confirm 文本不算数
+                    kw = {"write": want_write}
+                    if want_write:
                         kw["confirm"] = confirm
                     out = _run(cmd, **kw)
-                    msg = "已写库(看输出)" if confirm else "试跑完成:核对输出,再原样输入条数写库"
+                    msg = "已写库(看输出)" if want_write else "试跑完成:核对输出,再原样输入条数写库"
             else:
                 error = f"未知动作 {action}"
 

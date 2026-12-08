@@ -242,15 +242,16 @@ def preview(request):
            "wh_map": wh_map, "out": "", "error": ""}
     if ctx["country"] or ctx["weight"]:
         buf = _io.StringIO()
-        kw = {"country": ctx["country"], "weight": float(ctx["weight"] or 0) or 0.0,
-              "days": int(ctx["days"] or 0), "mode": ctx["mode"],
-              "product": ctx["product"], "tax": ctx["tax"],
-              "warehouse": ctx["warehouse"], "top": int(ctx["top"] or 5)}
         try:
+            kw = {"country": ctx["country"],
+                  "weight": float(ctx["weight"] or 0) or 0.0,
+                  "days": int(ctx["days"] or 0), "mode": ctx["mode"],
+                  "product": ctx["product"], "tax": ctx["tax"],
+                  "warehouse": ctx["warehouse"], "top": int(ctx["top"] or 5)}
             call_command("logistics_preview", stdout=buf, stderr=buf, **kw)
             ctx["out"] = buf.getvalue()
         except (CommandError, ValueError) as e:
-            ctx["error"] = str(e)
+            ctx["error"] = f"参数不是数字或不合规: {e}"
         except Exception as e:  # noqa: BLE001
             ctx["error"] = f"{e.__class__.__name__}: {e}"
     return render(request, "quotes/preview.html", ctx)

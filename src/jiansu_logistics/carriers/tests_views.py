@@ -1,4 +1,5 @@
 from datetime import date
+from unittest.mock import patch
 
 from django.contrib.auth.models import User
 from django.test import TestCase
@@ -61,3 +62,11 @@ class CarrierPageTest(TestCase):
             "action": "sync", "run": "write", "confirm": "",
         })
         self.assertContains(r, "先试跑")
+
+    @patch("jiansu_logistics.carriers.views._run", return_value="dry ok")
+    def test_dry_button_never_writes_even_with_confirm_text(self, run) -> None:
+        self.client.force_login(self.admin)
+        self.client.post(reverse("carriers:index"), {
+            "action": "sync", "run": "dry", "confirm": "5",
+        })
+        run.assert_called_once_with("carrier_sync", write=False)

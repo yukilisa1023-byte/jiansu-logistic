@@ -25,7 +25,7 @@
 <p class="muted">本地数据判定,不打领星接口。装箱/分仓以本工具归档为准;若在领星网页操作,可能显示偏早一档,点「在线校准」核对。</p>
 {% endif %}
 <table>
-  <thead><tr><th>计划</th><th>国家</th><th>渠道</th><th>阶段</th><th>下一步</th><th>FBA</th><th></th></tr></thead>
+  <thead><tr><th>计划</th><th>国家</th><th>渠道</th><th>阶段</th><th>异常</th><th>下一步</th><th>FBA</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
@@ -33,6 +33,7 @@
       <td>{{ r.nation|default:"-" }}</td>
       <td>{{ r.channel|default:"-" }}</td>
       <td>{{ r.stage }}</td>
+      <td class="{% if r.issues %}warn{% endif %}">{{ r.issues|default:"-" }}</td>
       <td class="muted">{{ r.next }}</td>
       <td>{{ r.fba|default:"-" }}</td>
       {% if can_write and r.stage == "待建STA" %}
@@ -42,7 +43,7 @@
       {% else %}<td></td>{% endif %}
     </tr>
   {% empty %}
-    <tr><td colspan="6" class="muted">没有计划</td></tr>
+    <tr><td colspan="8" class="muted">没有计划</td></tr>
   {% endfor %}
   </tbody>
 </table>

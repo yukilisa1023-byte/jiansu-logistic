@@ -52,7 +52,10 @@ def relogin_once(site: str) -> tuple[bool, str]:
 
 
 def call(site: str, fn):
-    """执行货代只读查询;SessionExpired 时自动重登一次再试。"""
+    """执行货代只读查询;SessionExpired 时自动重登一次再试。
+
+    重登后仍失效就清掉本进程的「已重登」标记,下次调用还能再登(长驻服务会跨天)。
+    """
     from . import portal
 
     try:
@@ -61,4 +64,9 @@ def call(site: str, fn):
         ok, _err = relogin_once(site)
         if not ok:
             raise
-        return fn()
+        try:
+            return fn()
+        except portal.SessionExpired:
+            with _LOCK:
+                _LOGGED.discard(site)
+            raise

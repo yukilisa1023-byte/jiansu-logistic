@@ -41,6 +41,7 @@ class PipelineTests(TestCase):
         resp = self.client.get(reverse("lingxing:pipeline"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "统筹起始台")
+        self.assertContains(resp, "异常")   # 后端 issues 列已接页面
 
     @patch("jiansu_logistics.lingxing.views.plan_stages", return_value=[])
     def test_pipeline_page_online_flag(self, stages) -> None:

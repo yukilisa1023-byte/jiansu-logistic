@@ -17,7 +17,8 @@ def sqlite_source() -> Path:
     name = str(db.get("NAME") or "")
     if not name or name == ":memory:" or name.startswith("file:"):
         raise CommandError(f"当前数据库不是磁盘文件({name or '-'}),不能备份")
-    return Path(name)
+    path = Path(name)
+    return path if path.is_absolute() else Path(settings.BASE_DIR) / path
 
 
 def backup_dir(out_dir=None) -> Path:

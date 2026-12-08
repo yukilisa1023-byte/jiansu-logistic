@@ -21,13 +21,18 @@ def pull_one(plan: str, fba: str) -> dict:
         if not rows:
             return {"fba": fba, "site": site,
                     "error": "货代平台查不到,可能还没下单"}
-        sn = rows[0].get("运单号") or ""
+        sn = (rows[0].get("运单号") or "").strip()
+        if not sn:
+            return {"fba": fba, "site": site, "error": "货代返回的运单号为空"}
         boxes = session.call(
             site, lambda: portal.box_tracking_map(site, sn,
                                                   row_id=rows[0].get("_id")))
     except portal.SessionExpired as e:
         return {"fba": fba, "site": site,
                 "error": f"{e};自动重登失败,先到「货代」页登录 {site}"}
+    except Exception as e:  # noqa: BLE001 —— 页面降级显示,不要 500
+        return {"fba": fba, "site": site,
+                "error": f"{e.__class__.__name__}: {e}"}
     pairs = {box: code for box, code in (boxes or {}).items() if code}
     return {"fba": fba, "site": site, "sn": sn, "pairs": pairs,
             "n_boxes": len(boxes or {})}

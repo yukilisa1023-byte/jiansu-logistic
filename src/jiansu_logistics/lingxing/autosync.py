@@ -20,8 +20,17 @@ STATE = DATA / "sync_state.json"
 
 PLANS_EVERY = 30       # 秒(用户定:计划 30s 一轮)
 SHIPS_EVERY = 600
-BACKUP_EVERY = int(os.environ.get("BACKUP_EVERY_SECONDS", "86400"))  # 默认每天
-BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "14"))               # 保留份数
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+
+
+BACKUP_EVERY = max(60, _env_int("BACKUP_EVERY_SECONDS", 86400))  # 默认每天
+BACKUP_KEEP = max(1, _env_int("BACKUP_KEEP", 14))                # 保留份数
 
 _started = False
 _lock = threading.Lock()
