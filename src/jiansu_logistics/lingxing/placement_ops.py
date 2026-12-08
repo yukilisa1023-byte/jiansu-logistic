@@ -367,7 +367,7 @@ def is_busy(plan_seq: str) -> bool:
 
 
 def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
-    """刷仓库多轮:每轮 作废→重建→装箱照搬→重新分仓;命中目标仓即停(最多 10 轮)。"""
+    """刷仓库多轮:每轮 作废→重建→装箱照搬→重新分仓;命中目标仓即停(最多 20 轮)。"""
     with _BUSY_LOCK:
         if plan_seq in _BUSY:
             return None, "该计划正在刷仓库/重建中,等它跑完再来(别并发操作)"
@@ -375,7 +375,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
     import datetime as _dt
     p = _prog(plan_seq)
     with _PROG_LOCK2:
-        p.update(busy=True, round=0, total=max(1, min(int(rounds or 1), 10)),
+        p.update(busy=True, round=0, total=max(1, min(int(rounds or 1), 20)),
                  lines=[], started_at=_dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     _log(plan_seq, f"开始刷仓库,最多 {p['total']} 轮,目标仓 {(target_wh or '不指定').upper()}")
     try:
@@ -391,7 +391,7 @@ def rebuild_placement(plan_seq: str, target_wh: str = "", rounds: int = 1):
 
 
 def _rebuild_rounds(plan_seq: str, target_wh: str, rounds: int):
-    rounds = max(1, min(int(rounds or 1), 10))
+    rounds = max(1, min(int(rounds or 1), 20))
     result = {}
     for i in range(rounds):
         p = _prog(plan_seq)
