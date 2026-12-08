@@ -151,6 +151,7 @@ def _loop() -> None:
             mt = last_backup_mtime()
             if mt is None or time.time() - mt >= BACKUP_EVERY:
                 _run("db_backup", keep=BACKUP_KEEP)
+                _run("audit_prune")
         sleep_left = max(5.0, PLANS_EVERY - (time.time() - t0))
         time.sleep(sleep_left)
 

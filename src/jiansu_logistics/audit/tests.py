@@ -22,6 +22,34 @@ class AuditLogTest(TestCase):
         self.assertEqual(row.after["manual_score"], 60)
 
 
+class AuditPruneTest(TestCase):
+    def test_prunes_only_expired(self) -> None:
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        old = AuditLog.objects.create(actor="cli", action="old")
+        new = AuditLog.objects.create(actor="cli", action="new")
+        AuditLog.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=400))
+        out = io.StringIO()
+        call_command("audit_prune", days=365, stdout=out)
+        self.assertFalse(AuditLog.objects.filter(pk=old.pk).exists())
+        self.assertTrue(AuditLog.objects.filter(pk=new.pk).exists())
+        self.assertIn("已删除 1 条", out.getvalue())
+
+    def test_dry_run_keeps_rows(self) -> None:
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        row = AuditLog.objects.create(actor="cli", action="old")
+        AuditLog.objects.filter(pk=row.pk).update(
+            created_at=timezone.now() - timedelta(days=400))
+        call_command("audit_prune", days=365, dry_run=True, stdout=io.StringIO())
+        self.assertTrue(AuditLog.objects.filter(pk=row.pk).exists())
+
+
 class DataAuditTest(TestCase):
     def test_reports_orphan_and_suspect(self) -> None:
         from jiansu_logistics.products.models import Customs, Listing
