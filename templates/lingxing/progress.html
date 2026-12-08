@@ -8,10 +8,11 @@
   <button>同步发货单</button>
   <span class="muted">计划数据每 2 分钟自动同步</span>
 </form>
-<p class="muted">最后同步 {{ last_sync|default:"从未" }} · 数据来自 sync_master + sync_shipments,已发货的不出现</p>
+<p class="muted">最后同步 {{ last_sync|default:"从未" }} · 数据来自 sync_master + sync_shipments,已发货的不出现 ·
+  {% if days %}<a href="?days=0">显示全部计划</a>{% else %}<a href="?">只看近 14 天</a>{% endif %}</p>
 
 <h2>待生成发货单 <span class="muted">{{ n_generate }}</span></h2>
-<p class="muted">发货计划明细行,尚未建 STA 货件、未关联 FBA/SP 单。</p>
+<p class="muted">近 14 天创建、尚未建 STA 货件、未关联 FBA/SP 单的计划行。</p>
 {% if to_generate %}
 <table>
   <thead><tr><th>计划号</th><th>SKU</th><th>MSKU</th><th>品名</th><th class="num">数量</th><th class="num">箱数</th><th>国家</th><th>方式</th><th>计划发货日</th></tr></thead>

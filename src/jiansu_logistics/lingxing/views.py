@@ -61,10 +61,28 @@ def _masked_app_id() -> str:
 
 @staff_member_required
 def progress(request):
-    """物流进度看板:待生成(计划行未建货件) / 待配货(-1) / 待发货(0)。已发货不出现。"""
+    """物流进度看板:待生成(计划行未建货件) / 待配货(-1) / 待发货(0)。已发货不出现。
+
+    待生成默认只看近 14 天创建的计划(老计划多半已作废);days=0 看全部。
+    """
+    from datetime import timedelta
+
+    from django.db.models import Q
+    from django.utils import timezone
+
+    try:
+        days = int(request.GET.get("days", "14"))
+    except ValueError:
+        days = 14
     to_generate = PlanItem.objects.filter(
         sta_inbound_plan_id="", is_relate_mws=False, is_relate_list=False,
-    ).select_related("plan").order_by("shipment_date", "plan__seq")
+    ).select_related("plan")
+    if days > 0:
+        # 创建时间缺失的旧行保守保留,别因为过滤看不见
+        to_generate = to_generate.filter(
+            Q(plan__lingxing_created_at__gte=timezone.now() - timedelta(days=days))
+            | Q(plan__lingxing_created_at__isnull=True))
+    to_generate = to_generate.order_by("shipment_date", "plan__seq")
     to_pick = Shipment.objects.filter(status=-1, is_delete=False).order_by("lingxing_created_at")
     to_ship = Shipment.objects.filter(status=0, is_delete=False).order_by("lingxing_created_at")
     last_sync = Shipment.objects.order_by("-synced_at").values_list("synced_at", flat=True).first()
@@ -75,7 +93,7 @@ def progress(request):
         "n_generate": to_generate.count(),
         "n_pick": to_pick.count(),
         "n_ship": to_ship.count(),
-        "last_sync": last_sync,
+        "last_sync": last_sync, "days": days,
     })
 
 
@@ -87,8 +105,14 @@ NATION_CODE = {"德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT"
 @staff_member_required
 def pipeline_page(request):
     online = request.GET.get("online") == "1"
+    try:
+        days = int(request.GET.get("days", "14"))
+    except ValueError:
+        days = 14
+    days = days if days > 0 else None      # days=0 → 显示全部
     return render(request, "lingxing/pipeline.html", {
-        "rows": plan_stages(50, online=online), "online": online})
+        "rows": plan_stages(50, online=online, days=days),
+        "online": online, "days": days or 0})
 
 
 @staff_member_required

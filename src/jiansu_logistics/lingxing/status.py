@@ -68,13 +68,26 @@ def _online_state(plan_seq: str):
             "accepted": accepted}, None
 
 
-def plan_stages(limit: int = 50, online: bool = False) -> list[dict]:
-    """最近计划 → 阶段。默认本地数据;--online 时打接口校正装箱/分仓/货件。"""
+def plan_stages(limit: int = 50, online: bool = False,
+                days: int | None = None) -> list[dict]:
+    """最近计划 → 阶段。默认本地数据;--online 时打接口校正装箱/分仓/货件。
+
+    days: 只取最近 N 天创建的计划(None=全部);发货单缓存只留 7 天,
+    更早计划的阶段会退化成「待同步」,页面默认隐藏。
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
     from .models import PlanItem, Shipment
 
+    since = timezone.now() - timedelta(days=days) if days else None
     items_by_plan: dict[str, list] = {}
     for it in PlanItem.objects.select_related("plan").order_by("-plan__seq"):
-        seq = it.plan.seq
+        plan = it.plan
+        if since and plan.lingxing_created_at and plan.lingxing_created_at < since:
+            continue
+        seq = plan.seq
         if seq not in items_by_plan:
             if len(items_by_plan) >= limit:
                 break

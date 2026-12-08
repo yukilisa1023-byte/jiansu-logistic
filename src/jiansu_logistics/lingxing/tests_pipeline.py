@@ -50,7 +50,7 @@ class PipelineTests(TestCase):
         self.client.force_login(user)
         resp = self.client.get(reverse("lingxing:pipeline"), {"online": "1"})
         self.assertEqual(resp.status_code, 200)
-        stages.assert_called_once_with(50, online=True)
+        stages.assert_called_once_with(50, online=True, days=14)
         self.assertContains(resp, "已在线校准")
 
     def test_customs_missing_page_renders(self) -> None:
