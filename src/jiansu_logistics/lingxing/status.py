@@ -20,11 +20,11 @@ def stage_of(has_sta: bool, has_box_archive: bool, has_fba: bool,
     if has_accepted is False:
         return "待分仓确认", "/lingxing/placement/?plan={plan}"
     if ship_status is None:
-        return "待下单/待同步", "fw_import 或 sync_shipments"
+        return "待下单/待同步", "/lingxing/fw/?plan={plan}"
     if ship_status == -1:
         return "待配货", "采购 lockStock"
     if ship_status == 0:
-        return "待追踪/待发货", "pipeline_track --plan {plan} → pipeline_send"
+        return "待追踪/待发货", "/lingxing/track/?plan={plan}"
     if ship_status == 1:
         return "已发货", "-"
     return f"状态{ship_status}", "-"
