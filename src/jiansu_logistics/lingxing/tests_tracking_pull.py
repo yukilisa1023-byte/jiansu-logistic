@@ -17,10 +17,12 @@ class PullOneTest(SimpleTestCase):
                              side_effect=lambda site, fn: fn()), \
                 patch.object(tracking_pull.portal, "find_by_fba", return_value=rows), \
                 patch.object(tracking_pull.portal, "box_tracking_map",
-                             return_value={"B1": "T1", "B2": "", "B3": None}):
+                             return_value={"FBA15TEST0001U000001": "T1",
+                                           "FBA15TEST0001U000002": "",
+                                           "FBA15OTHER99U000001": "T9"}):
             got = tracking_pull.pull_one("RP1", "FBA15TEST0001")
-        self.assertEqual(got["pairs"], {"B1": "T1"})
-        self.assertEqual(got["n_boxes"], 3)
+        self.assertEqual(got["pairs"], {"FBA15TEST0001U000001": "T1"})
+        self.assertEqual(got["n_boxes"], 2, "别的 FBA 的箱不计入")
         self.assertEqual(got["sn"], "BY1")
 
     def test_unknown_site_reports_error(self) -> None:

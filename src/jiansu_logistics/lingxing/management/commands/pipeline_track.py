@@ -104,5 +104,7 @@ class Command(BaseCommand):
                 site, lambda: portal.box_tracking_map(site, sn, row_id=rows[0].get("_id")))
         except portal.SessionExpired as e:
             raise CommandError(f"{fba}: {e}\n自动重登失败,先跑: fw_login --site {site}")
+        # 同一货代运单可能混多个 FBA 的箱:只回填本票 FBA 的箱,别串货
+        boxes = {b: c for b, c in (boxes or {}).items() if b.startswith(fba)}
         return {**ship, "site": site, "sn": sn,
                 "pairs": ready_pairs(boxes), "n_boxes": len(boxes or {})}

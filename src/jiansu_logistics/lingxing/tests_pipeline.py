@@ -131,11 +131,14 @@ class ParallelInspectTest(TestCase):
                 patch.object(pipeline_track.portal, "find_by_fba",
                              side_effect=[[{"运单号": "SN1", "_id": 1}], []]), \
                 patch.object(pipeline_track.portal, "box_tracking_map",
-                             return_value={"FBA1U000001": "TRK1"}):
+                             return_value={"FBA15AAA111U000001": "TRK1",
+                                           "FBA15OTHER22U000001": "TRK9"}):
             hit = cmd._inspect("RP1", {"fba": "FBA15AAA111", "ship_id": "sh1"})
             miss = cmd._inspect("RP1", {"fba": "FBA15BBB222", "ship_id": "sh2"})
         self.assertEqual(hit["sn"], "SN1")
-        self.assertEqual(hit["pairs"], [{"box_id": "FBA1U000001", "tracking_id": "TRK1"}])
+        self.assertEqual(hit["pairs"],
+                         [{"box_id": "FBA15AAA111U000001", "tracking_id": "TRK1"}],
+                         "混在同一运单里的别的 FBA 箱必须过滤掉")
         self.assertTrue(miss["not_found"])
 
     def test_labels_fetch_warns_and_succeeds(self):

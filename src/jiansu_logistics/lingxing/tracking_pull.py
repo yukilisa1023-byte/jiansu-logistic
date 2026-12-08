@@ -33,9 +33,11 @@ def pull_one(plan: str, fba: str) -> dict:
     except Exception as e:  # noqa: BLE001 —— 页面降级显示,不要 500
         return {"fba": fba, "site": site,
                 "error": f"{e.__class__.__name__}: {e}"}
-    pairs = {box: code for box, code in (boxes or {}).items() if code}
+    # 同一货代运单可能混多个 FBA:只算本票 FBA 的箱
+    boxes = {b: c for b, c in (boxes or {}).items() if b.startswith(fba)}
+    pairs = {box: code for box, code in boxes.items() if code}
     return {"fba": fba, "site": site, "sn": sn, "pairs": pairs,
-            "n_boxes": len(boxes or {})}
+            "n_boxes": len(boxes)}
 
 
 def pull_plan(plan: str, fbas: list[str]) -> dict[str, dict]:
