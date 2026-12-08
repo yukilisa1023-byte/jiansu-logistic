@@ -99,6 +99,7 @@
       <tbody id="totals"></tbody>
     </table>
     <div class="box-foot" id="summary-foot"></div>
+    <div class="box-foot" id="estimate"></div>
   </aside>
 </div>
 {% endif %}
@@ -276,6 +277,46 @@ function updateTotals() {
   const foot = document.getElementById('summary-foot');
   foot.className = allOk ? 'box-foot ok' : 'box-foot bad';
   foot.textContent = `共 ${totalN} 箱 · ${totalW.toFixed(2)} kg · ` + (allOk ? '总量全部对上' : '总量没对上,不能保存');
+  scheduleEstimate();
+}
+
+/* 运费预估:按当前箱规实时算,500ms 防抖;只读不写库 */
+let estTimer = null;
+function scheduleEstimate() {
+  clearTimeout(estTimer);
+  estTimer = setTimeout(refreshEstimate, 500);
+}
+
+async function refreshEstimate() {
+  const el = document.getElementById('estimate');
+  if (!el) return;
+  if (!PLAN || !boxes.length) { el.textContent = ''; return; }
+  const payload = payloadBoxes().map(b => ({
+    l: b.dimensions.length, w: b.dimensions.width,
+    h: b.dimensions.height, kg: b.weight.value,
+  }));
+  try {
+    const resp = await fetch('{% url "lingxing:estimate-api" %}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+      body: JSON.stringify({plan: PLAN, boxes: payload})
+    });
+    const d = await resp.json();
+    if (!d.ok) {
+      el.className = 'box-foot muted';
+      el.textContent = '预估运费: ' + d.error;
+      return;
+    }
+    el.className = 'box-foot';
+    el.innerHTML = `预估运费 <strong>¥${Number(d.fee).toFixed(2)}</strong>`
+      + ` · ${Number(d.weight).toFixed(2)}kg × ${Number(d.rate).toFixed(2)}/kg`
+      + `<div class="muted">${esc(d.channel)} · ${esc(d.country)}`
+      + (d.min_box > 0 ? ` · 每箱底重 ${d.min_box}kg` : '')
+      + ';按当前箱规估算,分仓后以领星为准</div>';
+  } catch (e) {
+    el.className = 'box-foot muted';
+    el.textContent = '预估失败: ' + e;
+  }
 }
 
 function payloadBoxes() {

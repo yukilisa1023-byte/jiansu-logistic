@@ -346,7 +346,7 @@ def _accepted_shipments(plan: str):
 HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
-              "plan_batches", "feishu_send_labels", "estimate_fees"}
+              "plan_batches", "feishu_send_labels"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -987,54 +987,67 @@ def invoice_file(request):
 
 
 @staff_member_required
-def estimate_page(request):
-    """运费预估:按发货单试跑/写领星预估栏(estimate_fees 的页面入口)。
+@require_POST
+def estimate_api(request):
+    """装箱页内嵌运费预估:按当前箱规算计费重,取计划渠道分档价。
 
-    只处理待发货(status=0);写库确认单号必须与试跑结果一致。
+    不碰领星、不写库;箱规没填全或渠道无国家档价时返回原因,页面降级显示。
     """
-    import re as _re
+    from decimal import Decimal
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+    from .management.commands.estimate_fees import (
+        chargeable_kg, min_box_kg, money, pick_rate, seller_country)
 
-    msg, error, out = "", "", ""
-    sn_text = (request.POST.get("sns") or "").strip()
-    rate_text = (request.POST.get("rates") or "").strip()
-    confirm = (request.POST.get("confirm") or "").strip()
-    if request.method == "POST":
-        sns = [x.strip() for x in _re.split(r"[\s,，]+", sn_text) if x.strip()]
-        if not sns:
-            error = "至少填一个发货单号"
-        rates = []
-        for line in rate_text.replace("，", ",").splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                sn, price = line.split("=", 1)
-                float(price)
-            except ValueError:
-                error = f"单价覆盖格式应为 SP…=单价: {line}"
-                break
-            rates.append(f"{sn.strip()}={price.strip()}")
-        if not error:
-            action = (request.POST.get("action") or "dry").strip()
-            kw = {"sn": sns}
-            if rates:
-                kw["rate"] = rates
-            if action == "write":
-                if not _can_write(request.user):
-                    error = "只读账号无写权限"
-                elif not confirm:
-                    error = "写库要填试跑列出的单号(逗号分隔)"
-                else:
-                    kw.update(write=True, confirm=confirm)
-            if not error:
-                out = _run_cmd("estimate_fees", **kw)
-                if "[CommandError]" in out or "[Exception]" in out:
-                    error, out = out, ""
-                else:
-                    msg = "已写库(看输出)" if action == "write" else "试跑完成"
-    return render(request, "lingxing/estimate.html", {
-        "sns": sn_text, "rates": rate_text, "confirm": confirm,
-        "msg": msg, "error": error, "out": out})
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "").strip()
+    if not plan:
+        return JsonResponse({"ok": False, "error": "没有计划号"}, status=400)
+    parsed = []
+    for b in body.get("boxes") or []:
+        try:
+            length = float(b.get("l") or 0)
+            width = float(b.get("w") or 0)
+            height = float(b.get("h") or 0)
+            kg = float(b.get("kg") or 0)
+        except (TypeError, ValueError):
+            return JsonResponse({"ok": False, "error": "箱规没填全"})
+        if not (length > 0 and width > 0 and height > 0 and kg > 0):
+            return JsonResponse({"ok": False, "error": "箱规没填全或不是正数"})
+        parsed.append({"weight": kg, "length": length,
+                       "width": width, "height": height})
+    if not parsed:
+        return JsonResponse({"ok": False, "error": "还没有箱子"})
+
+    item = PlanItem.objects.filter(plan__seq=plan).first()
+    if not item:
+        return JsonResponse({"ok": False, "error": "本地没有该计划数据"})
+    channel = (Channel.objects.filter(channel_name=item.logistics_name).first()
+               or Channel.objects.filter(lingxing_id=item.logistics_channel_id).first())
+    if not channel:
+        return JsonResponse({"ok": False,
+                             "error": f"本地没有渠道「{item.logistics_name or '-'}」,先同步主数据"})
+    provider = channel.provider_name or ""
+    country = ""
+    if item.shop_name:
+        code, _err = seller_country(item.shop_name)
+        country = code
+    country = country or COUNTRY_TOKENS.get(item.nation, "")
+    if not country:
+        return JsonResponse({"ok": False,
+                             "error": f"认不出计划国家「{item.nation or '-'}」"})
+    min_kg = min_box_kg(provider, item.logistics_name, country)
+    weight = chargeable_kg(parsed, min_kg)
+    rate = pick_rate((channel.raw_json or {}).get("freight"), country, weight)
+    if rate is None:
+        return JsonResponse({"ok": False,
+                             "error": f"渠道没有 {country} 分档价: {channel.channel_name}"})
+    fee = money(Decimal(str(rate)) * Decimal(str(weight)))
+    return JsonResponse({"ok": True, "weight": weight, "rate": rate,
+                         "fee": float(fee), "country": country,
+                         "channel": channel.channel_name, "provider": provider,
+                         "min_box": min_kg, "boxes": len(parsed)})
 
 
 @staff_member_required
