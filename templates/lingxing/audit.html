@@ -1,14 +1,52 @@
 {% extends "base.html" %}
-{% block title %}审计 · 见素物流{% endblock %}
+{% block title %}操作审计 · 见素物流{% endblock %}
 {% block content %}
 <h1>操作审计</h1>
+<p class="muted">记录建 STA、装箱、分仓、配送、追踪回填、发货单、货代、箱唛、发票核验、报关、物流商评分等写操作。共 {{ page_obj.paginator.count }} 条。</p>
+
+<form method="get" class="row">
+  <input name="actor" value="{{ actor }}" placeholder="操作人" size="12">
+  <input name="action" value="{{ action }}" placeholder="动作(如 placement.confirm)" size="22">
+  <input name="q" value="{{ q }}" placeholder="对象/说明关键字(计划号、FBA、单号)" size="28">
+  <label class="muted">从 <input type="date" name="date_from" value="{{ date_from }}"></label>
+  <label class="muted">到 <input type="date" name="date_to" value="{{ date_to }}"></label>
+  <button type="submit">筛选</button>
+  <a href="{% url 'lingxing:audit' %}">清除</a>
+</form>
+
 <table>
-  <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>详情</th></tr></thead>
+  <thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>对象</th><th>说明</th><th>变更</th></tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr><td>{{ r.created_at|date:"Y-m-d H:i:s" }}</td><td>{{ r.actor }}</td>
-        <td>{{ r.action }}</td><td>{{ r.target }}</td><td class="muted">{{ r.detail|default:""|truncatechars:80 }}</td></tr>
-  {% empty %}<tr><td colspan="5" class="muted">没有记录</td></tr>{% endfor %}
+    <tr>
+      <td>{{ r.created_at|date:"Y-m-d H:i:s" }}</td>
+      <td>{{ r.actor }}</td>
+      <td><code>{{ r.action }}</code></td>
+      <td>{{ r.target }}</td>
+      <td class="muted">{{ r.detail|default:""|truncatechars:120 }}</td>
+      <td>
+        {% if r.before or r.after %}
+        <details><summary class="muted">查看</summary>
+          <pre class="muted" style="white-space:pre-wrap;margin:.3rem 0">{{ r.before|pprint }}</pre>
+          <div class="muted">→</div>
+          <pre class="muted" style="white-space:pre-wrap;margin:.3rem 0">{{ r.after|pprint }}</pre>
+        </details>
+        {% else %}<span class="muted">-</span>{% endif %}
+      </td>
+    </tr>
+  {% empty %}<tr><td colspan="6" class="muted">没有记录</td></tr>{% endfor %}
   </tbody>
 </table>
+
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="row">
+  {% if page_obj.has_previous %}
+    <a href="{% querystring page=page_obj.previous_page_number %}">← 上一页</a>
+  {% endif %}
+  <span class="muted">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+  {% if page_obj.has_next %}
+    <a href="{% querystring page=page_obj.next_page_number %}">下一页 →</a>
+  {% endif %}
+</div>
+{% endif %}
 {% endblock %}

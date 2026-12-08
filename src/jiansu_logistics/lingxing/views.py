@@ -38,6 +38,18 @@ def _json_body(request):
         return None, JsonResponse({"ok": False, "error": "请求体不是 JSON"}, status=400)
 
 
+def _audit(request, action: str, target: str = "", detail: str = "",
+           before: dict | None = None, after: dict | None = None) -> None:
+    """页面写操作统一落 AuditLog;审计失败不影响业务。"""
+    try:
+        from jiansu_logistics.audit.models import log_action
+        log_action(action, target=str(target or ""), detail=str(detail or ""),
+                   before=before, after=after,
+                   actor=request.user.get_username())
+    except Exception:  # noqa: BLE001
+        pass
+
+
 from jiansu_logistics.roles import can_write as _can_write  # noqa: E402
 
 
@@ -154,6 +166,9 @@ def customs_missing(request):
                       "src": "manual", "checked": "",
                       "raw_json": {"source": "customs_missing_web",
                                    "fba": fba, "plan": plan}})
+        _audit(request, "customs.manual", f"{sku}/{country}",
+               detail=f"fba={fba} plan={plan} price={price}",
+               after={"name_cn": name_cn, "hs_code": hs_code})
         return redirect(f"{request.path}?plan={plan}&fba={fba}&saved=1")
     return render(request, "lingxing/customs_missing.html", {
         "plan": plan, "fba": fba, "rows": _missing_rows(plan, fba),
@@ -280,6 +295,8 @@ def packing_save_view(request):
     result, err = packing_ops.save_packing(plan, boxes)
     if err:
         return JsonResponse({"ok": False, "error": err})
+    _audit(request, "packing.save", plan, f"{len(boxes)} 箱",
+           after={"archive": result["archive"], "boxes": len(boxes)})
     return JsonResponse({"ok": True, "archive": result["archive"]})
 
 
@@ -300,6 +317,8 @@ def packing_factory_view(request):
     result, serr = packing_ops.save_packing(plan, boxes)
     if serr:
         return JsonResponse({"ok": False, "error": serr})
+    _audit(request, "packing.factory", plan, f"原厂包装 {len(boxes)} 箱",
+           after={"archive": result["archive"]})
     return JsonResponse({"ok": True, "archive": result["archive"],
                          "boxes": len(boxes)})
 
@@ -333,6 +352,7 @@ def placement_generate_view(request):
     _, err = placement_ops.generate_placement(plan)
     if err:
         return JsonResponse({"ok": False, "error": err})
+    _audit(request, "placement.generate", plan)
     return JsonResponse({"ok": True})
 
 
@@ -352,6 +372,10 @@ def placement_confirm_view(request):
     print(f"[confirm] done err={err}", flush=True)
     if err:
         return JsonResponse({"ok": False, "error": err})
+    _audit(request, "placement.confirm", plan,
+           detail=str(body.get("option_id") or ""),
+           after={"shipment_ids": body.get("shipment_ids") or [],
+                  "note": result.get("note") or ""})
     return JsonResponse({"ok": True, "note": result.get("note") or ""})
 
 
@@ -373,6 +397,11 @@ def placement_rebuild_view(request):
         plan, target_wh=str(body.get("target_wh") or ""), rounds=rounds)
     if err:
         return JsonResponse({"ok": False, "error": err})
+    _audit(request, "placement.rebuild", plan,
+           detail=f"target={str(body.get('target_wh') or '')} rounds={rounds}",
+           after={"inbound_plan_id": result.get("inbound_plan_id"),
+                  "rounds_used": result.get("rounds_used"),
+                  "note": result.get("note") or ""})
     return JsonResponse({"ok": True, "note": result.get("note") or "",
                          "inbound_plan_id": result.get("inbound_plan_id"),
                          "rounds_used": result.get("rounds_used"),
@@ -507,6 +536,9 @@ def sp_page(request):
                             err = f"建单失败: {(row or {}).get('process_msg')}"
                         else:
                             out = "发货单已生成:\n" + _json.dumps(row, ensure_ascii=False, indent=1)
+                            _audit(request, "sp.create", plan,
+                                   detail=f"{len(rows)} 行",
+                                   after={"result": row})
         elif action == "find":
             flag = (request.POST.get("flag") or "").strip()
             if not flag:
@@ -520,6 +552,9 @@ def sp_page(request):
             else:
                 data, serr = sp_ops.send_goods(sns)
                 out = serr or _json.dumps(data, ensure_ascii=False)
+                if not serr:
+                    _audit(request, "sp.send", ",".join(sns),
+                           after={"result": data})
 
     return render(request, "lingxing/sp.html", {
         "plans": _plan_choices(), "plan": plan, "spec": spec,
@@ -554,6 +589,11 @@ def fw_page(request):
         else:
             try:
                 out, err = _fw_action(action, site, plan, request)
+                if not err and action in ("import", "cancel", "label"):
+                    _audit(request, f"fw.{action}", plan or site or "",
+                           detail=f"site={site or ''} "
+                                  f"fba={(request.POST.get('fba') or '').strip()} "
+                                  f"sn={(request.POST.get('sn') or '').strip()}")
             except Exception as e:  # noqa: BLE001 —— 页面显示原因,不吞成 500
                 err = f"{e.__class__.__name__}: {e}"
             finally:
@@ -665,6 +705,14 @@ def assets_page(request):
                 if c:
                     kw["confirm"] = c
                 out = _run_cmd("customs_" + act, **kw)
+            if act:
+                params = {k: (request.POST.get(k) or "").strip()
+                          for k in ("file", "sku", "verdict", "line", "dir",
+                                    "confirm", "skus")}
+                params["online"] = request.POST.get("online") == "1"
+                _audit(request, f"assets.{act}",
+                       detail=json.dumps(params, ensure_ascii=False)[:500],
+                       after={"output": (out or "")[-300:]})
     return render(request, "lingxing/assets.html", {
         "q": q, "tab": tab, "products": products,
         "listings": listings, "customs": customs, "gaps": gaps,
@@ -673,9 +721,40 @@ def assets_page(request):
 
 @staff_member_required
 def audit_page(request):
+    """操作审计:按操作人/动作/关键字/日期筛,100 条一页。"""
+    from datetime import datetime
+
+    from django.core.paginator import Paginator
+    from django.db.models import Q
+
     from jiansu_logistics.audit.models import AuditLog
-    rows = AuditLog.objects.order_by("-id")[:200]
-    return render(request, "lingxing/audit.html", {"rows": rows})
+
+    actor = (request.GET.get("actor") or "").strip()
+    action = (request.GET.get("action") or "").strip()
+    q = (request.GET.get("q") or "").strip()
+    date_from = (request.GET.get("date_from") or "").strip()
+    date_to = (request.GET.get("date_to") or "").strip()
+    qs = AuditLog.objects.all().order_by("-id")
+    if actor:
+        qs = qs.filter(actor__icontains=actor)
+    if action:
+        qs = qs.filter(action__icontains=action)
+    if q:
+        qs = qs.filter(Q(target__icontains=q) | Q(detail__icontains=q))
+    for key, op in (("date_from", "gte"), ("date_to", "lte")):
+        raw = date_from if key == "date_from" else date_to
+        if not raw:
+            continue
+        try:
+            day = datetime.strptime(raw, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+        qs = qs.filter(**{f"created_at__date__{op}": day})
+    page_obj = Paginator(qs, 100).get_page(request.GET.get("page"))
+    return render(request, "lingxing/audit.html", {
+        "rows": page_obj, "page_obj": page_obj,
+        "actor": actor, "action": action, "q": q,
+        "date_from": date_from, "date_to": date_to})
 
 
 @staff_member_required
@@ -688,6 +767,7 @@ def pipeline_sta_create(request):
     if not _can_write(request.user):
         return HttpResponseRedirect("/lingxing/pipeline/")
     _run_cmd("pipeline_run", plan=plan, confirm=plan)
+    _audit(request, "sta.create", plan)
     return HttpResponseRedirect(
         f"/lingxing/packing/?plan={plan}")
 
@@ -845,6 +925,7 @@ def sync_page(request):
                 out = _run_cmd("sync_master", only="plans")
             else:
                 out = _run_cmd("sync_shipments")
+            _audit(request, f"sync.{what}", detail=out.strip()[-300:])
     nxt = (request.POST.get("next") or "").strip()
     if not nxt.startswith("/lingxing/"):
         nxt = "/lingxing/"
@@ -880,6 +961,7 @@ def labels_page(request):
                     err = perr
                 else:
                     msg = f"已生成: {path.name}"
+                    _audit(request, "labels.fba", plan, f"{kind} {path.name}")
 
     if request.method == "POST" and plan and action == "fwlabels":
         if not _can_write(request.user):
@@ -890,6 +972,7 @@ def labels_page(request):
                 err = out
             else:
                 msg = out.strip()[:2000]
+                _audit(request, "labels.fw", plan, out.strip()[-300:])
 
     if request.method == "POST" and plan and request.POST.get("action") == "feishu":
         if not _can_write(request.user):
@@ -916,6 +999,10 @@ def labels_page(request):
                 kw["chat_id"] = cid
             out_fs = _run_cmd("feishu_send_labels", **kw)
             msg = msg or out_fs.strip()[:800]
+            _audit(request, "labels.feishu", plan,
+                   f"dry_run={request.POST.get('dry_run') == '1'} "
+                   f"chat_id={(request.POST.get('chat_id') or '').strip()}",
+                   after={"output": out_fs.strip()[:500]})
 
     shots, fw_files = [], []
     if plan:
@@ -1047,6 +1134,11 @@ def track_page(request):
                     err = f"回填失败: {uerr}"
                 else:
                     msg = "追踪码已回填"
+                    _audit(request, "track.upload", plan,
+                           detail=f"{ship['fba']} pairs={len(pairs)} ltl={freight}",
+                           after={"shipment_id": ship["shipment_id"],
+                                  "pairs": len(pairs),
+                                  "freight_bill": freight})
     return render(request, "lingxing/track.html", {
         "plans": _plan_choices(), "plan": plan, "rows": rows,
         "msg": msg, "error": err})
@@ -1069,6 +1161,7 @@ def invoice_page(request):
         elif fname:
             verify_msg = _run_cmd("invoice_verify", file=str(
                 _P(settings.BASE_DIR) / "data" / "forms" / fname), by=who).strip()
+            _audit(request, "invoice.verify", plan, f"file={fname} by={who}")
     forms_dir = _P(settings.BASE_DIR) / "data" / "forms"
     groups = {}
     if plan:
@@ -1259,6 +1352,11 @@ def delivery_commit_view(request):
                            "ship_date": view.get("ship_date") or ""})
     results = delivery_ops.delivery_commit(plan, selections)
     ok = all(r.get("ok") for r in results) and bool(results)
+    _audit(request, "delivery.commit", plan, f"{len(results)} 票",
+           after={"ok": ok,
+                  "results": [{"shipment_id": r.get("shipment_id"),
+                               "ok": r.get("ok"), "error": r.get("error")}
+                              for r in results]})
     return JsonResponse({"ok": ok, "results": results})
 
 

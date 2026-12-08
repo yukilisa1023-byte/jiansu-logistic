@@ -15,6 +15,8 @@ from django.views.decorators.http import require_POST
 from .analysis import econ_sections, tier_clusters
 from .importers import import_workbook
 from .models import Quote, QuoteSource
+
+from jiansu_logistics.audit.models import log_action  # noqa: E402
 from .source_sync import sync_to_source
 
 INBOX = Path(settings.BASE_DIR) / "data" / "quote_inbox"
@@ -69,6 +71,10 @@ def index(request):
             sync_note = (f"源表未同步: {sync_err}" if sync_err
                          else (f"已同步源表 {synced.name}" if synced else ""))
             message = ";".join(x for x in (message, sync_note) if x)
+            log_action("quotes.import", target=_safe_name(f.name),
+                       detail=(message or error)[:500],
+                       after={"ok": not error},
+                       actor=request.user.get_username())
     return render(request, "quotes/index.html", {
         "error": error,
         "message": message,
