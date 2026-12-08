@@ -1,4 +1,4 @@
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.test import TestCase
 from django.urls import reverse
 
@@ -7,7 +7,7 @@ from jiansu_logistics.audit.models import AuditLog
 
 class AuditPageTest(TestCase):
     def setUp(self) -> None:
-        user = User.objects.create_user("_audit", password="x", is_staff=True)
+        user = User.objects.create_superuser("_audit", "a@example.com", "x")
         self.client.force_login(user)
         AuditLog.objects.create(actor="alice", action="placement.confirm",
                                 target="RP1", detail="方案 A")
@@ -30,3 +30,19 @@ class AuditPageTest(TestCase):
         resp = self.get(date_from="not-a-date")
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "packing.save")
+
+
+class AuditPermissionTest(TestCase):
+    def test_plain_staff_forbidden_and_nav_hidden(self) -> None:
+        user = User.objects.create_user("_ops", password="x", is_staff=True)
+        user.groups.create(name="运营")
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse("lingxing:audit")).status_code, 403)
+        page = self.client.get(reverse("lingxing:pipeline")).content.decode()
+        self.assertNotIn("/lingxing/audit/", page)
+
+    def test_admin_group_can_view(self) -> None:
+        user = User.objects.create_user("_admin", password="x", is_staff=True)
+        user.groups.add(Group.objects.create(name="管理员"))
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse("lingxing:audit")).status_code, 200)

@@ -1,6 +1,7 @@
-from .roles import can_write
+from .roles import can_write, is_admin
 
 
 def roles(request):
-    """所有模板可见 can_write,与后端 staff_write_required 同一口径。"""
-    return {"can_write": can_write(request.user)}
+    """模板可见 can_write / is_admin,与后端装饰器同一口径。"""
+    return {"can_write": can_write(request.user),
+            "is_admin": is_admin(request.user)}

@@ -5,6 +5,7 @@ import os
 import time
 
 from django.contrib.admin.views.decorators import staff_member_required
+from django.core.exceptions import PermissionDenied
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
@@ -51,6 +52,7 @@ def _audit(request, action: str, target: str = "", detail: str = "",
 
 
 from jiansu_logistics.roles import can_write as _can_write  # noqa: E402
+from jiansu_logistics.roles import is_admin as _is_admin
 
 
 def staff_write_required(view):
@@ -61,6 +63,19 @@ def staff_write_required(view):
     def wrapper(request, *args, **kwargs):
         if not _can_write(request.user):
             return JsonResponse({"ok": False, "error": "只读账号无写权限"}, status=403)
+        return view(request, *args, **kwargs)
+
+    return wrapper
+
+
+def admin_required(view):
+    """管理面(操作审计):仅超管/管理员组。"""
+
+    @staff_member_required
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not _is_admin(request.user):
+            raise PermissionDenied("只有管理员能看操作审计")
         return view(request, *args, **kwargs)
 
     return wrapper
@@ -719,7 +734,7 @@ def assets_page(request):
         "out": out})
 
 
-@staff_member_required
+@admin_required
 def audit_page(request):
     """操作审计:按操作人/动作/关键字/日期筛,100 条一页。"""
     from datetime import datetime
