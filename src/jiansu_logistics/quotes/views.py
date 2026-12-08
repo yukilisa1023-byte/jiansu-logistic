@@ -254,12 +254,22 @@ def preview(request):
                        {"code": "GB", "name": "英国"},
                        {"code": "ES", "name": "西班牙"},
                        {"code": "IT", "name": "意大利"}]
+    products = list(Quote.objects.filter(country=country).exclude(product="")
+                    .values_list("product", flat=True).distinct().order_by("product")
+                    ) if country else []
+    has_generic = bool(country and Quote.objects.filter(
+        country=country, product="").exists())
+    product_sel = (request.GET.get("product") or "").strip()
+    if product_sel != "通用" and product_sel not in products:
+        product_sel = "通用" if has_generic else (products[0] if products else "")
+    product_arg = "" if product_sel in ("", "通用") else product_sel
     ctx = {"country": country,
            "weight": (request.GET.get("weight") or "").strip(),
            "days": (request.GET.get("days") or "").strip(),
            "mode": (request.GET.get("mode") or "").strip(),
            "tax": (request.GET.get("tax") or "").strip(),
-           "product": (request.GET.get("product") or "").strip(),
+           "product": product_arg, "product_sel": product_sel,
+           "products": products, "has_generic": has_generic,
            "warehouse": (request.GET.get("warehouse") or "").strip(),
            "top": (request.GET.get("top") or "5").strip(),
            "wh_map": wh_map, "country_choices": country_choices,
@@ -284,15 +294,12 @@ def preview(request):
         # 不填重量:直接给报价价格段(20/50/100KG)
         from .analysis import econ_sections
 
-        keyword = ctx["product"]
-        products = list(Quote.objects.filter(country=ctx["country"])
-                        .exclude(product="")
-                        .values_list("product", flat=True).distinct())
-        chosen = next((p for p in products if keyword and keyword in p), "")
-        if not chosen and not keyword:
-            chosen = "" if Quote.objects.filter(
-                country=ctx["country"], product="").exists() else (
-                products[0] if products else "")
+        if ctx["product_sel"] == "通用":
+            chosen = ""
+        elif ctx["product_sel"]:
+            chosen = ctx["product_sel"]
+        else:
+            chosen = "" if has_generic else (products[0] if products else "")
         sections = econ_sections(ctx["country"], chosen)
         try:
             max_days = int(ctx["days"]) if ctx["days"] else 0

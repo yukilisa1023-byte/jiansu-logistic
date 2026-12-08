@@ -6,7 +6,7 @@
 
 <form method="get" class="row">
   <label class="row" style="margin:0">国家
-    <select name="country" required>
+    <select name="country" onchange="this.form.requestSubmit()" required>
       <option value="">选国家</option>
       {% for c in country_choices %}
         <option value="{{ c.code }}" {% if c.code == country %}selected{% endif %}>{{ c.name }} {{ c.code }}</option>
@@ -30,7 +30,12 @@
     <option value="自税递延" {% if tax == '自税递延' %}selected{% endif %}>自税递延</option>
   </select>
   <input name="warehouse" value="{{ warehouse }}" list="whs" placeholder="目标仓(可多选,逗号)" size="18">
-  <input name="product" value="{{ product }}" placeholder="品类关键词(可空)" size="14">
+  <select name="product">
+    {% if has_generic %}<option value="通用" {% if product_sel == '通用' %}selected{% endif %}>通用渠道(原始货代表)</option>{% endif %}
+    {% for p in products %}
+      <option value="{{ p }}" {% if p == product_sel %}selected{% endif %}>{{ p }}</option>
+    {% endfor %}
+  </select>
   <select name="top">
     <option value="3" {% if top == '3' %}selected{% endif %}>前 3</option>
     <option value="5" {% if top == '5' %}selected{% endif %}>前 5</option>
