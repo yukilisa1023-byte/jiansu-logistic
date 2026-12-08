@@ -105,6 +105,26 @@ input.short { width: 90px; }
 .panel table th, .panel table td { border-left: 0; border-right: 0; }
 #status { white-space: pre-wrap; }
 
+/* 全局等待遮罩 */
+#loading-mask {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(255, 255, 255, .65);
+  display: flex; align-items: center; justify-content: center;
+}
+#loading-mask[hidden] { display: none; }
+.loading-box {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 1rem 1.4rem; text-align: center; min-width: 280px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .08);
+}
+.loading-box #loading-text { font-weight: 600; margin-bottom: .2rem; }
+.spinner {
+  width: 26px; height: 26px; margin: 0 auto .6rem;
+  border: 3px solid var(--line); border-top-color: var(--accent);
+  border-radius: 50%; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 @media (max-width: 640px) {
   .topbar { height: auto; flex-wrap: wrap; padding: .4rem .8rem; }
   main.page { padding: .8rem .8rem 3rem; }

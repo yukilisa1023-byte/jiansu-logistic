@@ -48,10 +48,70 @@
   </div>
 </dialog>
 
+<div id="loading-mask" hidden>
+  <div class="loading-box">
+    <div class="spinner"></div>
+    <div id="loading-text">加载中…</div>
+    <div class="muted" id="loading-sub">领星接口较慢时约 10–60 秒,请勿重复点击</div>
+  </div>
+</div>
+
 <main class="page">
 {% block content %}{% endblock %}
 </main>
 {% block scripts %}{% endblock %}
+<script>
+/* 全局等待遮罩:表单提交/同站跳转/超过 0.6 秒的 fetch 都显示 */
+(function () {
+  const mask = document.getElementById('loading-mask');
+  const text = document.getElementById('loading-text');
+  const sub = document.getElementById('loading-sub');
+  let pending = 0, slowTimer = null;
+
+  function begin(msg) {
+    pending += 1;
+    if (pending > 1) return;
+    text.textContent = msg || '加载中…';
+    sub.textContent = '领星接口较慢时约 10–60 秒,请勿重复点击';
+    mask.hidden = false;
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => {
+      if (!mask.hidden) sub.textContent = '还在处理,接口较慢,请继续等待(不要重复点击)';
+    }, 6000);
+  }
+  function end() {
+    pending = Math.max(0, pending - 1);
+    if (pending === 0) {
+      mask.hidden = true;
+      clearTimeout(slowTimer);
+    }
+  }
+
+  document.addEventListener('submit', () => begin('正在提交…'), true);
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest && e.target.closest('a[href]');
+    if (!a || a.target === '_blank' || e.ctrlKey || e.metaKey) return;
+    const href = a.getAttribute('href') || '';
+    if (!href || href.startsWith('#')) return;
+    try {
+      if (new URL(a.href, location.href).origin !== location.origin) return;
+    } catch (_) { return; }
+    begin('正在打开…');
+  }, true);
+
+  const origFetch = window.fetch;
+  window.fetch = function () {
+    let shown = false;
+    const timer = setTimeout(() => { shown = true; begin('处理中…'); }, 600);
+    return origFetch.apply(this, arguments).finally(() => {
+      clearTimeout(timer);
+      if (shown) end();
+    });
+  };
+
+  window.addEventListener('pageshow', () => { pending = 0; mask.hidden = true; });
+})();
+</script>
 <script>
 /* 计划体检自动弹窗:当前 URL 带 plan 且体检有问题时弹出 */
 (function () {
