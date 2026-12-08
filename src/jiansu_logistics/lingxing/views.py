@@ -220,11 +220,17 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
         country = NATION_CODE.get(it.nation or "", "")
         cus = (Customs.objects.filter(sku=it.sku, country=country).first()
                if country else Customs.objects.filter(sku=it.sku).first())
-        missing = not cus or not cus.name_cn or not cus.hs_code or cus.price is None
+        missing = []
+        if not cus or not cus.name_cn:
+            missing.append("中文品名")
+        if not cus or not cus.hs_code:
+            missing.append("HS")
+        if not cus or cus.price is None:
+            missing.append("申报单价")
         if missing:
             rows.append({"sku": it.sku, "name": it.product_name,
                          "country": country, "nation": it.nation,
-                         "cus": cus})
+                         "cus": cus, "missing": missing})
     return rows
 
 
@@ -891,13 +897,22 @@ def _plan_checks(plan: str) -> list[dict]:
         missing_cus = []
         for i in items:
             if not i.sku:
-                missing_cus.append(i.msku or "?")
+                missing_cus.append(f"{i.msku or '?'}(未认 SKU)")
                 continue
-            if not Customs.objects.filter(sku=i.sku, country=country,
-                                          provider__in=[provider, ""]).exists():
-                missing_cus.append(i.sku)
+            cus = Customs.objects.filter(
+                sku=i.sku, country=country, provider__in=[provider, ""]).first()
+            fields = []
+            if not cus or not cus.name_cn:
+                fields.append("中文品名")
+            if not cus or not cus.hs_code:
+                fields.append("HS")
+            if not cus or cus.price is None:
+                fields.append("申报单价")
+            if fields:
+                missing_cus.append(f"{i.sku}({'/'.join(fields)})")
+        detail = "、".join(missing_cus[:4]) + ("…" if len(missing_cus) > 4 else "")
         add("warn", "报关行", not missing_cus,
-            f"缺 {len(missing_cus)} 行 → 补全货件信息页补" if missing_cus
+            f"缺 {len(missing_cus)} 行: {detail} → 补全货件信息页补" if missing_cus
             else f"货代={provider} 国家={country} 齐")
     else:
         add("warn", "报关行", False,

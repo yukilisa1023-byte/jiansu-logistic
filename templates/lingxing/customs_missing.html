@@ -2,7 +2,7 @@
 {% block title %}补全货件信息 · 见素物流{% endblock %}
 {% block content %}
 <h1>补全货件信息</h1>
-<p class="muted">按发货计划列出缺 中文品名/HS/申报单价 的 SKU;提交后写 Customs(来源 manual)。</p>
+<p class="muted">按发货计划列出报关资料不全的 SKU,逐行标明缺 <b>中文品名 / HS / 申报单价</b>;点「去补」自动带入 SKU、国家。提交后写 Customs(来源 manual)。</p>
 
 <form class="row" method="get">
   <select name="plan" onchange="this.form.submit()">
@@ -27,12 +27,19 @@
 <h2>缺口 <span class="muted">{{ rows|length }}</span></h2>
 {% if rows %}
 <table>
-  <thead><tr><th>SKU</th><th>品名</th><th>国家</th><th>现有报关行</th></tr></thead>
+  <thead><tr><th>SKU</th><th>品名</th><th>国家</th><th>现有报关行</th><th>缺什么</th><th></th></tr></thead>
   <tbody>
   {% for r in rows %}
     <tr>
       <td>{{ r.sku }}</td><td>{{ r.name }}</td><td>{{ r.nation }}({{ r.country }})</td>
-      <td>{% if r.cus %}{{ r.cus.name_cn }} / {{ r.cus.hs_code }} / {{ r.cus.price|default:"" }}{% else %}<span class="muted">无</span>{% endif %}</td>
+      <td>{% if r.cus %}{{ r.cus.name_cn|default:"-" }} / {{ r.cus.hs_code|default:"-" }} / {{ r.cus.price|default:"-" }}{% else %}<span class="muted">无</span>{% endif %}</td>
+      <td>{% for m in r.missing %}<span class="warn">{{ m }}</span>{% if not forloop.last %}、{% endif %}{% endfor %}</td>
+      <td><button type="button" class="fill-cus"
+            data-sku="{{ r.sku }}" data-country="{{ r.country }}"
+            data-name-cn="{{ r.cus.name_cn|default:'' }}"
+            data-hs="{{ r.cus.hs_code|default:'' }}"
+            data-price="{{ r.cus.price|default:'' }}"
+            data-provider="{{ r.cus.provider|default:'manual' }}">去补</button></td>
     </tr>
   {% endfor %}
   </tbody>
@@ -47,12 +54,12 @@
   <input type="hidden" name="fba" value="{{ fba }}">
   <table class="kv">
     <tbody>
-      <tr><th>SKU*</th><td><input name="sku" required size="30"></td>
-          <th>国家*</th><td><input name="country" required size="4" placeholder="FR"></td></tr>
-      <tr><th>中文品名*</th><td><input name="name_cn" required size="30"></td>
-          <th>HS*</th><td><input name="hs_code" required size="14"></td></tr>
-      <tr><th>申报单价*</th><td><input name="price" required size="8"></td>
-          <th>货代</th><td><input name="provider" size="12" placeholder="manual"></td></tr>
+      <tr><th>SKU*</th><td><input id="f_sku" name="sku" required size="30"></td>
+          <th>国家*</th><td><input id="f_country" name="country" required size="4" placeholder="FR"></td></tr>
+      <tr><th>中文品名*</th><td><input id="f_name_cn" name="name_cn" required size="30"></td>
+          <th>HS*</th><td><input id="f_hs" name="hs_code" required size="14"></td></tr>
+      <tr><th>申报单价*</th><td><input id="f_price" name="price" required size="8"></td>
+          <th>货代</th><td><input id="f_provider" name="provider" size="12" placeholder="manual"></td></tr>
       <tr><th>材质</th><td><input name="material" size="20"></td>
           <th>用途</th><td><input name="usage" size="20"></td></tr>
       <tr><th>品牌</th><td><input name="brand" size="20"></td>
@@ -66,4 +73,18 @@
 {% else %}
 <p class="muted">先选发货计划。</p>
 {% endif %}
+
+<script>
+document.querySelectorAll('.fill-cus').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    const d = btn.dataset;
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
+    set('f_sku', d.sku); set('f_country', d.country);
+    set('f_name_cn', d.nameCn); set('f_hs', d.hs);
+    set('f_price', d.price); set('f_provider', d.provider);
+    document.getElementById('f_name_cn').focus();
+    document.querySelector('h2:nth-of-type(2)')?.scrollIntoView({behavior: 'smooth'});
+  });
+});
+</script>
 {% endblock %}
