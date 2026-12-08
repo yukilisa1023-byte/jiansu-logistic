@@ -13,6 +13,7 @@
   <nav>
     <a href="{% url 'lingxing:progress' %}" class="{% if request.path == '/lingxing/progress/' %}active{% endif %}">进度</a>
     <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">统筹起始台</a>
+    <a href="{% url 'quotes:preview' %}" class="{% if request.path == '/quotes/preview/' %}active{% endif %}">发货计划预览</a>
     <a href="{% url 'lingxing:packing' %}" class="{% if request.path == '/lingxing/packing/' %}active{% endif %}">装箱</a>
     <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
     <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">配送</a>
@@ -27,7 +28,6 @@
     <a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>
     <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>
     <span class="sep"></span>
-    <a href="{% url 'quotes:preview' %}" class="{% if request.path == '/quotes/preview/' %}active{% endif %}">预览</a>
     <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价</a>
     <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">比价</a>
     <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">时效</a>

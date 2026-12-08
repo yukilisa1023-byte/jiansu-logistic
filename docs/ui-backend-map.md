@@ -62,7 +62,7 @@
 |---|---|---|
 | quotes_import 等 | 报价页(上传) | ✅ |
 | quotes_compare / tiers | 比价/时效页 | ✅ |
-| logistics_preview | /quotes/preview/ 页面(国家+重量+仓/方式/时效/税制 → 候选渠道) | ✅ |
+| logistics_preview | /quotes/preview/ 第⓪步「发货计划建立预览」(国家+总重+仓/方式/时效/税制 → 候选渠道) | ✅ |
 | invoice_analyze / channel_match / prune | 保留 CLI:分析/清洗工具 | 🔧 |
 
 ## audit
