@@ -352,10 +352,29 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
                 "note": f"{note};新方案 {len(options)} 个,仓库 {whs}"}, None
     matched = options_with_warehouse(options, target_wh)
     if matched:
-        return {"inbound_plan_id": new_pid,
-                "matched_options": [{"id": o["id"], "status": o["status"]} for o in matched],
-                "note": f"{note};新方案分到了目标仓 {target_wh.upper()}"
-                        f"(匹配 {len(matched)} 个方案,待你核对后确认)"}, None
+        # 硬闸:目标仓命中还不够,必须有 SPD 承运选项,否则继续刷
+        from . import delivery_ops as _dops
+        ok_opts, reasons = [], []
+        for o in matched:
+            ids = [s["shipment_id"] for s in o.get("shipments") or []]
+            missing, serr = _dops.spd_check(sid, new_pid, ids)
+            if serr:
+                reasons.append(serr)
+                continue
+            if missing:
+                reasons.append(f"{len(missing)} 票无 SPD")
+                continue
+            ok_opts.append(o)
+        if ok_opts:
+            return {"inbound_plan_id": new_pid,
+                    "matched_options": [{"id": o["id"], "status": o["status"]}
+                                        for o in ok_opts],
+                    "note": f"{note};目标仓 {target_wh.upper()} + SPD 均满足"
+                            f"(匹配 {len(ok_opts)} 个方案,待你核对后确认)"}, None
+        _log(plan_seq, f"目标仓 {target_wh} 命中但 SPD 不满足({'; '.join(reasons)}),继续刷")
+        return {"inbound_plan_id": new_pid, "matched_options": [],
+                "note": f"{note};分到目标仓 {target_wh.upper()} 但 "
+                        f"{'；'.join(reasons)} —— 继续刷下一轮"}, None
     return {"inbound_plan_id": new_pid, "matched_options": [],
             "note": f"{note};新方案没分到目标仓 {target_wh.upper()},实际仓库 {whs} —— "
                     "可再刷一次,或人工处理"}, None

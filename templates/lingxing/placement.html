@@ -121,8 +121,10 @@ async function confirmOption(optionId, shipmentIds) {
   }, 500);
   let d = null, errText = '';
   try {
+    const targetWh = (document.getElementById('targetWh').value || '').trim().toUpperCase();
     d = await post('{% url "lingxing:placement-confirm" %}',
-                   {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds, confirm: PLAN});
+                   {plan: PLAN, option_id: optionId, shipment_ids: shipmentIds,
+                    confirm: PLAN, target_wh: targetWh});
   } catch (e) {
     errText = '请求失败: ' + e;
   } finally {
