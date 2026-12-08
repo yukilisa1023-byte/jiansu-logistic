@@ -28,7 +28,7 @@
 {% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认并跑过统筹流程后,各家货代发票/货单会出现在这里,可在线核对再下单。</div>{% endif %}
 
-{% if plan and not groups %}<div class="empty-state"><strong>这个计划还没有发票/货单文件</strong>先确认分仓,再跑统筹流程(会自动出箱唛 + 各家发票/货单):<code>uv run python manage.py pipeline_run --plan {{ plan }}</code></div>{% endif %}
+{% if plan and not groups %}<div class="empty-state"><strong>这个计划还没有发票/货单文件</strong>先确认分仓,再跑统筹流程(会自动出FBA标签 + 各家发票/货单):<code>uv run python manage.py pipeline_run --plan {{ plan }}</code></div>{% endif %}
 
 {% for fba, files in groups.items %}
 <h2>{{ fba }}</h2>

@@ -5,7 +5,7 @@ from jiansu_logistics.lingxing.util import is_accepted
 
 
 class Command(BaseCommand):
-    help = "第④步:下载 FBA 箱唛 PDF(热敏 100×100)到 data/labels/<批次号>/"
+    help = "第④步:下载 FBA FBA标签 PDF(热敏 100×100)到 data/labels/<批次号>/"
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True, help="批次号 RP…")
@@ -25,4 +25,4 @@ class Command(BaseCommand):
         path, err = labels_ops.save_labels(plan, ids)
         if err:
             raise CommandError(err)
-        self.stdout.write(self.style.SUCCESS(f"箱唛已存: {path}"))
+        self.stdout.write(self.style.SUCCESS(f"FBA标签已存: {path}"))

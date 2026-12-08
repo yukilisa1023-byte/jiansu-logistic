@@ -2,7 +2,7 @@
 {% block title %}操作审计 · 见素物流{% endblock %}
 {% block content %}
 <h1>操作审计</h1>
-<p class="muted">记录建 STA、装箱、分仓、配送、追踪回填、发货单、货代、箱唛、发票核验、报关、物流商评分等写操作。共 {{ page_obj.paginator.count }} 条。</p>
+<p class="muted">记录建 STA、装箱、分仓、配送、追踪回填、发货单、货代、FBA标签、发票核验、报关、物流商评分等写操作。共 {{ page_obj.paginator.count }} 条。</p>
 
 <form method="get" class="row">
   <input name="actor" value="{{ actor }}" placeholder="操作人" size="12">

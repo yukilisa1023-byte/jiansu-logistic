@@ -188,7 +188,7 @@ class PortalParseTest(SimpleTestCase):
         self.assertIn("RP1", body)
         self.assertIn("FBA15TEST001 | 德国 | 3 箱 | 耳塞", body)
         self.assertNotIn("SO1", body)
-        self.assertIn("PDF 货唛随后发送", body)
+        self.assertIn("PDF 物流发票随后发送", body)
 
 
 class FileGateTest(SimpleTestCase):

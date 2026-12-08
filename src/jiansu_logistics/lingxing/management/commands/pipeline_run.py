@@ -4,7 +4,7 @@
   无 STA  → 建 STA(必须 --confirm RP,只支持单批次)→ 停在人工装箱
   有 STA  → 读装箱;没箱 → 停在人工装箱
   有箱    → 读分仓;没确认 → 停在人工分仓
-  已确认  → 自动出箱唛 + 各家发票/货单 → 停在人工核对后下单
+  已确认  → 自动出FBA标签 + 各家发票/货单 → 停在人工核对后下单
 """
 import io
 import sys
@@ -39,7 +39,7 @@ class Command(BaseCommand):
         parser.add_argument("--plan", required=True, help="批次号 RP…")
         parser.add_argument("--confirm", default="", help="建 STA 时原样输批次号")
         parser.add_argument("--overwrite", action="store_true", help="覆盖已存在的发票/货单")
-        parser.add_argument("--skip-labels", action="store_true", help="不下载箱唛")
+        parser.add_argument("--skip-labels", action="store_true", help="不下载FBA标签")
         parser.add_argument("--warehouse", default="",
                             help="货代地址库编码(自动出内置货代表单时必填,如 CDG7-60300)")
 
@@ -92,8 +92,8 @@ class Command(BaseCommand):
         if not skip_labels:
             path, err = labels_ops.save_labels(plan, [s["shipment_id"] for s in ships])
             if err:
-                raise CommandError(f"箱唛失败: {err}")
-            self.stdout.write(self.style.SUCCESS(f"箱唛: {path}"))
+                raise CommandError(f"FBA标签失败: {err}")
+            self.stdout.write(self.style.SUCCESS(f"FBA标签: {path}"))
 
         detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
         if err:

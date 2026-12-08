@@ -67,5 +67,5 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(f"已下单: {order_no}。要撤: fw_cancel --site {site} --sn <运单号>"))
         self.stdout.write(f"先真实查单确认: fw_query --site {site} --fba {order_no}"
                           "(查不到 = 可能没下成功,停,别继续贴标)")
-        self.stdout.write("下一步: 下载货唛并发打包群 → pipeline_labels --plan <批次号> "
+        self.stdout.write("下一步: 下载物流发票并发打包群 → pipeline_labels --plan <批次号> "
                           "→ feishu_send_labels --plan <批次号>;次日追踪 pipeline_track --plan <批次号>")

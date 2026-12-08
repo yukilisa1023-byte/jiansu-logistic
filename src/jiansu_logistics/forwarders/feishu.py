@@ -1,4 +1,4 @@
-"""飞书应用机器人:发文本 + 上传 PDF 货唛。
+"""飞书应用机器人:发文本 + 上传 PDF 物流发票。
 
 需要环境变量:
   FEISHU_APP_ID / FEISHU_APP_SECRET
@@ -109,7 +109,7 @@ COUNTRY_LABEL = {"DE": "德国", "FR": "法国", "GB": "英国", "IT": "意大�
 
 
 def build_text(plan: str, manifest: list[dict]) -> str:
-    lines = [f"【见素物流】批次 {plan} 货唛，请按 FBA/箱号贴标："]
+    lines = [f"【见素物流】批次 {plan} 物流发票，请按 FBA/箱号贴标："]
     for m in manifest:
         if m.get("kind") == "fba_label":
             continue
@@ -119,7 +119,7 @@ def build_text(plan: str, manifest: list[dict]) -> str:
         lines.append(
             f"{m['fba']} | {country} | {boxes if boxes is not None else '-'} 箱 | {goods}")
     if any(m.get("kind") == "fba_label" for m in manifest):
-        lines.append("FBA 箱唛 + 货代货唛 PDF 随后发送。")
+        lines.append("FBA FBA标签 + 货代物流发票 PDF 随后发送。")
     else:
-        lines.append("PDF 货唛随后发送。")
+        lines.append("PDF 物流发票随后发送。")
     return "\n".join(lines)

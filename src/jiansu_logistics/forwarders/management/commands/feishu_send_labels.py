@@ -17,7 +17,7 @@ def file_sha(p: Path) -> str:
 
 
 class Command(BaseCommand):
-    help = "把 FBA 号 + 下载好的货唛 PDF 发到飞书群(阿姨打包贴标)"
+    help = "把 FBA 号 + 下载好的物流发票 PDF 发到飞书群(阿姨打包贴标)"
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True, help="批次号 RP…")
@@ -31,14 +31,14 @@ class Command(BaseCommand):
                dry_run: bool, **opts):
         manifests = list(LABEL_ROOT.glob(f"*/{plan}/manifest.json"))
         if not manifests:
-            raise CommandError(f"没有 {plan} 的货唛清单,先跑 pipeline_labels --plan {plan}")
+            raise CommandError(f"没有 {plan} 的物流发票清单,先跑 pipeline_labels --plan {plan}")
         items = []
         for m in manifests:
             items.extend(json.loads(m.read_text(encoding="utf-8")))
         items = [x for x in items if Path(x.get("file", "")).exists()]
         if not items:
             raise CommandError("清单里的 PDF 都不在了,重跑 pipeline_labels")
-        # 只发两类:FBA 箱唛 + 货代货唛;发票/表单/其它文件一律拒发
+        # 只发两类:FBA FBA标签 + 货代物流发票;发票/表单/其它文件一律拒发
         bad = []
         for x in items:
             p = Path(x.get("file", "")).resolve()
@@ -46,7 +46,7 @@ class Command(BaseCommand):
                                                      for part in p.parts):
                 bad.append(str(p))
         if bad:
-            raise CommandError("清单含非箱唛/货唛文件,拒发(打包群只发两类 PDF):\n  "
+            raise CommandError("清单含非FBA标签/物流发票文件,拒发(打包群只发两类 PDF):\n  "
                                + "\n  ".join(bad[:10]))
 
         body = feishu.build_text(plan, items)

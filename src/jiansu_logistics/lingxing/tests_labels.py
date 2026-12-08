@@ -65,4 +65,4 @@ class LabelsPageTest(TestCase):
             r = self.client.post(reverse("lingxing:labels"),
                                  {"plan": "RP1", "action": "feishu", "dry_run": "1"})
         run.assert_not_called()
-        self.assertContains(r, "货唛")
+        self.assertContains(r, "物流发票")

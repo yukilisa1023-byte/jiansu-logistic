@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}箱唛 · 见素物流{% endblock %}
+{% block title %}FBA标签 · 见素物流{% endblock %}
 {% block content %}
-<h1>箱唛</h1>
+<h1>FBA标签</h1>
 
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">
@@ -15,7 +15,7 @@
 
 {% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
-{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后才能生成箱唛(按货件查 PDF)。</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后才能生成FBA标签(按货件查 PDF)。</div>{% endif %}
 
 {% if plan and can_write %}
 <form method="post" class="row">
@@ -30,8 +30,8 @@
 <form method="post" class="row">
   {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
   <input type="hidden" name="action" value="fwlabels">
-  <button type="submit">下载货唛(物流商标签)+FBA标签</button>
-  <span class="muted">需货代已下单。阿姨打包群要两种 PDF 一起发:货唛 + FBA 标签</span>
+  <button type="submit">下载物流发票+FBA标签</button>
+  <span class="muted">需货代已下单。阿姨打包群要两种 PDF 一起发:物流发票 + FBA 标签</span>
 </form>
 {% endif %}
 
@@ -41,16 +41,16 @@
   <input type="hidden" name="action" value="feishu">
   <input name="chat_id" placeholder="飞书群 chat_id(空=默认)" size="26">
   <label><input type="checkbox" name="dry_run" value="1"> 只打印不发</label>
-  <button>发货唛+FBA标签到飞书群</button>
+  <button>发物流发票+FBA标签到飞书群</button>
 </form>
 {% endif %}
 
 {% if plan and not fw_files %}
-<p class="muted">货唛(物流商标签)还没下载;飞书群发送前必须有货唛 + FBA 标签两类 PDF。</p>
+<p class="muted">物流发票还没下载;飞书群发送前必须有物流发票 + FBA 标签两类 PDF。</p>
 {% endif %}
 
 {% if fw_files %}
-<h2>货唛(物流商标签)</h2>
+<h2>物流发票</h2>
 <table>
   <thead><tr><th>货代</th><th>文件</th><th class="num">大小</th><th></th></tr></thead>
   <tbody>

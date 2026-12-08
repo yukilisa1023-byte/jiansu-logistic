@@ -105,15 +105,15 @@ def _mark_accepted(plan_seq: str, option_id: str) -> None:
 
 
 def _early_labels(plan_seq: str, shipment_ids: list[str]) -> str:
-    """分仓确认成功后立刻拉箱唛缓存(SHIPPED 后接口就锁了)。失败只提示,不回滚确认。"""
+    """分仓确认成功后立刻拉FBA标签缓存(SHIPPED 后接口就锁了)。失败只提示,不回滚确认。"""
     if not shipment_ids:
         return ""
     try:
         from . import labels_ops
         path, err = labels_ops.save_labels(plan_seq, shipment_ids)
-    except Exception as e:  # 箱唛失败不影响分仓结果
-        return f"箱唛没拉到: {e.__class__.__name__}: {e}"
-    return f"箱唛已缓存 {path}" if path else f"箱唛没拉到(下单前重试): {err}"
+    except Exception as e:  # FBA标签失败不影响分仓结果
+        return f"FBA标签没拉到: {e.__class__.__name__}: {e}"
+    return f"FBA标签已缓存 {path}" if path else f"FBA标签没拉到(下单前重试): {err}"
 
 
 def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):

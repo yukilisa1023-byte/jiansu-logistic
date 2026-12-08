@@ -1042,9 +1042,9 @@ def labels_page(request):
                              f"*/{safe_plan}"))
             has_fba = any((data_root / "labels" / safe_plan).glob("*.pdf"))
             if not has_fw:
-                err = "货唛(物流商标签)还没下载,阿姨打包群要货唛+FBA标签一起发"
+                err = "物流发票还没下载,阿姨打包群要物流发票+FBA标签一起发"
             elif not has_fba:
-                err = "FBA 标签还没生成,阿姨打包群要货唛+FBA标签一起发"
+                err = "FBA 标签还没生成,阿姨打包群要物流发票+FBA标签一起发"
         if err:
             pass
         else:
