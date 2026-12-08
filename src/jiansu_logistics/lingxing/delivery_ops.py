@@ -87,7 +87,9 @@ def ensure_transport(sid: int, pid: str, shipment_ids: list[str], ship_date: str
 
 
 def transport_spd(sid: int, pid: str, shid: str):
-    """该货件「其他承运人」的承运选项(SPD 小包 / LTL 零担都收)。
+    """该货件「其他承运人 + SPD 小包」承运选项。
+
+    业务只走 SPD,FREIGHT_LTL(零担)一律剔除;只剩 LTL 时明确报错,不静默。
     openapi 实测 14 秒,别高频调。"""
     data, err = client.call(TRANSPORT_LIST, {"sid": sid, "inboundPlanId": pid,
                                              "shipmentId": shid})
@@ -95,12 +97,13 @@ def transport_spd(sid: int, pid: str, shid: str):
         return [], err
     items = (data or {}).get("transportVOList") or []
     out = [t for t in items
-           if t.get("shippingMode") in ("GROUND_SMALL_PARCEL", "FREIGHT_LTL")
+           if t.get("shippingMode") == "GROUND_SMALL_PARCEL"
            and t.get("shippingSolution") == placement_ops.OWN_CARRIER]
     other = [t for t in out if t.get("alphaCode") == "Other"]
     out = other or out
-    # SPD 优先(原有口径),没有再用 LTL
-    out.sort(key=lambda t: 0 if t.get("shippingMode") == "GROUND_SMALL_PARCEL" else 1)
+    if not out and any(t.get("shippingMode") == "FREIGHT_LTL" for t in items):
+        return [], ("领星只返回零担(FREIGHT_LTL),业务只走 SPD;"
+                    "可改制装箱/发货日期让亚马逊重新给 SPD 选项")
     return out, None
 
 
