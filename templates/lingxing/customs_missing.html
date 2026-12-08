@@ -2,7 +2,7 @@
 {% block title %}补全货件信息 · 见素物流{% endblock %}
 {% block content %}
 <h1>补全货件信息</h1>
-<p class="muted">按发货计划列出报关资料不全的 SKU,逐行标明缺 <b>中文品名 / HS / 申报单价</b>;点「去补」自动带入 SKU、国家。提交后写 Customs(来源 manual)。</p>
+<p class="muted">按发货计划列出报关资料不全的 SKU,逐行标明缺 <b>中文品名 / HS / 申报单价</b>;展开行内表单只填缺的字段即可,已有值已预填。</p>
 
 <form class="row" method="get">
   <select name="plan" onchange="this.form.submit()">
@@ -34,57 +34,73 @@
       <td>{{ r.sku }}</td><td>{{ r.name }}</td><td>{{ r.nation }}({{ r.country }})</td>
       <td>{% if r.cus %}{{ r.cus.name_cn|default:"-" }} / {{ r.cus.hs_code|default:"-" }} / {{ r.cus.price|default:"-" }}{% else %}<span class="muted">无</span>{% endif %}</td>
       <td>{% for m in r.missing %}<span class="warn">{{ m }}</span>{% if not forloop.last %}、{% endif %}{% endfor %}</td>
-      <td><button type="button" class="fill-cus"
-            data-sku="{{ r.sku }}" data-country="{{ r.country }}"
-            data-name-cn="{{ r.cus.name_cn|default:'' }}"
-            data-hs="{{ r.cus.hs_code|default:'' }}"
-            data-price="{{ r.cus.price|default:'' }}"
-            data-provider="{{ r.cus.provider|default:'manual' }}">去补</button></td>
+      <td><a href="#fill-{{ forloop.counter }}">去补</a></td>
     </tr>
   {% endfor %}
   </tbody>
 </table>
 {% else %}<p class="empty">没有缺口。</p>{% endif %}
 
-<h2>录入</h2>
-{% if not can_write %}<p class="muted">只读账号:不能录入报关行</p>{% else %}
-<form method="post">
-  {% csrf_token %}
-  <input type="hidden" name="plan" value="{{ plan }}">
-  <input type="hidden" name="fba" value="{{ fba }}">
-  <table class="kv">
-    <tbody>
-      <tr><th>SKU*</th><td><input id="f_sku" name="sku" required size="30"></td>
-          <th>国家*</th><td><input id="f_country" name="country" required size="4" placeholder="FR"></td></tr>
-      <tr><th>中文品名*</th><td><input id="f_name_cn" name="name_cn" required size="30"></td>
-          <th>HS*</th><td><input id="f_hs" name="hs_code" required size="14"></td></tr>
-      <tr><th>申报单价*</th><td><input id="f_price" name="price" required size="8"></td>
-          <th>货代</th><td><input id="f_provider" name="provider" size="12" placeholder="manual"></td></tr>
-      <tr><th>材质</th><td><input name="material" size="20"></td>
-          <th>用途</th><td><input name="usage" size="20"></td></tr>
-      <tr><th>品牌</th><td><input name="brand" size="20"></td>
-          <th>型号</th><td><input name="model" size="20"></td></tr>
-      <tr><th>链接</th><td colspan="3"><input name="link" size="70"></td></tr>
-    </tbody>
-  </table>
-  <button type="submit" class="primary">保存报关行</button>
-</form>
-{% endif %}
+{% if can_write and rows %}
+<h2>录入(只填标出的缺项)</h2>
+{% for r in rows %}
+<details class="panel" id="fill-{{ forloop.counter }}">
+  <summary><b>{{ r.sku }}</b> · {{ r.name }} · <span class="warn">缺 {{ r.missing|join:"、" }}</span></summary>
+  <form method="post" style="margin-top:.5rem">
+    {% csrf_token %}
+    <input type="hidden" name="plan" value="{{ plan }}">
+    <input type="hidden" name="fba" value="{{ fba }}">
+    <input type="hidden" name="sku" value="{{ r.sku }}">
+    <input type="hidden" name="country" value="{{ r.country }}">
+    <input type="hidden" name="provider" value="{{ r.cus.provider|default:'manual' }}">
+    <table class="kv">
+      <tbody>
+        <tr>
+          <th>中文品名*{% if '中文品名' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
+          <td><input name="name_cn" required size="30" value="{{ r.cus.name_cn|default:'' }}"
+                     {% if '中文品名' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
+          <th>HS*{% if 'HS' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
+          <td><input name="hs_code" required size="14" value="{{ r.cus.hs_code|default:'' }}"
+                     {% if 'HS' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
+        </tr>
+        <tr>
+          <th>申报单价*{% if '申报单价' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
+          <td><input name="price" required size="8" value="{{ r.cus.price|default_if_none:'' }}"
+                     {% if '申报单价' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
+          <th>货代</th><td class="muted">{{ r.cus.provider|default:"manual" }}</td>
+        </tr>
+      </tbody>
+    </table>
+    <details>
+      <summary class="muted">选填:材质 / 用途 / 品牌 / 型号 / 链接</summary>
+      <table class="kv"><tbody>
+        <tr><th>材质</th><td><input name="material" size="20" value="{{ r.cus.material|default:'' }}"></td>
+            <th>用途</th><td><input name="usage" size="20" value="{{ r.cus.usage|default:'' }}"></td></tr>
+        <tr><th>品牌</th><td><input name="brand" size="20" value="{{ r.cus.brand|default:'' }}"></td>
+            <th>型号</th><td><input name="model" size="20" value="{{ r.cus.model|default:'' }}"></td></tr>
+        <tr><th>链接</th><td colspan="3"><input name="link" size="70" value="{{ r.cus.link|default:'' }}"></td></tr>
+      </tbody></table>
+    </details>
+    <button type="submit" class="primary">保存 {{ r.sku }}</button>
+  </form>
+</details>
+{% endfor %}
+{% elif not can_write %}<p class="muted">只读账号:不能录入报关行</p>{% endif %}
 {% else %}
 <p class="muted">先选发货计划。</p>
 {% endif %}
 
 <script>
-document.querySelectorAll('.fill-cus').forEach(function (btn) {
-  btn.addEventListener('click', function () {
-    const d = btn.dataset;
-    const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-    set('f_sku', d.sku); set('f_country', d.country);
-    set('f_name_cn', d.nameCn); set('f_hs', d.hs);
-    set('f_price', d.price); set('f_provider', d.provider);
-    document.getElementById('f_name_cn').focus();
-    document.querySelector('h2:nth-of-type(2)')?.scrollIntoView({behavior: 'smooth'});
-  });
-});
+/* 「去补」锚点:展开对应 details 并滚动 */
+function openFill() {
+  if (!location.hash) return;
+  const el = document.querySelector(location.hash);
+  if (el && el.tagName === 'DETAILS') {
+    el.open = true;
+    el.scrollIntoView({behavior: 'smooth'});
+  }
+}
+window.addEventListener('hashchange', openFill);
+openFill();
 </script>
 {% endblock %}
