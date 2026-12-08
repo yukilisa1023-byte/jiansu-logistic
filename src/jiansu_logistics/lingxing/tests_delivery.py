@@ -10,7 +10,9 @@ class DeliveryCommitValidationTest(SimpleTestCase):
         view = {"sid": 1, "inbound_plan_id": "p1", "options": [{
             "status": "ACCEPTED", "shipments": [{"shipment_id": "sh-1", "wh": "B"}]}]}
         with patch.object(delivery_ops.placement_ops, "placement_options",
-                          return_value=(view, None)):
+                          return_value=(view, None)), \
+                patch.object(delivery_ops.sta_ops, "ensure_active_sta",
+                             return_value=("p1", None)):
             res = delivery_ops.delivery_commit("RP1", [
                 {"shipment_id": "sh-1", "window_id": "w1", "transport_mode": ""},
                 {"shipment_id": "sh-1", "window_id": "", "transport_mode": "陆运"},
@@ -38,6 +40,8 @@ class DeliveryViewConcurrencyTest(SimpleTestCase):
 
         with patch.object(delivery_ops.placement_ops, "placement_options",
                           return_value=(view, None)), \
+                patch.object(delivery_ops.sta_ops, "ensure_active_sta",
+                             return_value=("p1", None)), \
                 patch.object(delivery_ops, "channel_aging",
                              return_value=(30, "测试", "德国空派")), \
                 patch.object(delivery_ops, "ensure_windows", side_effect=wins) as ew, \

@@ -157,6 +157,9 @@ def delivery_view(plan_seq: str):
     """已确认分仓的每个货件:SPD 选项 + 送达档位 + 自动选中及原因 + 运输方式。只读。
     货件并发查:transport_list 每货件 ~14s,并发后约 1 个货件的耗时。
     ponytail: client 的限流计数不是线程安全的,并发打满可能触发 3001008 退避,可接受。"""
+    _, sta_err = sta_ops.ensure_active_sta(plan_seq)
+    if sta_err:
+        return {"ready": False, "reason": sta_err}, None
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return None, err
@@ -240,6 +243,9 @@ def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
     """提交配送预约(写操作,调用方带人工闸)。selections:
     [{shipment_id, window_id, start, end, option_id, transport_mode, ship_date}]
     两步逐货件:锁时段 → 定服务;逐货件报成败。"""
+    _, sta_err = sta_ops.ensure_active_sta(plan_seq)
+    if sta_err:
+        return [{"error": sta_err}]
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return [{"error": err}]
