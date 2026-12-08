@@ -884,8 +884,9 @@ def _plan_checks(plan: str) -> list[dict]:
         provider = plan_provider(plan)
     except Exception:
         provider = ""
-    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
-    country = COUNTRY_TOKENS.get(nation, "")
+    # 业务只追加西班牙/意大利,其余国家不猜
+    country = {"德国": "DE", "法国": "FR", "英国": "GB",
+               "西班牙": "ES", "意大利": "IT"}.get(nation, "")
     if provider and country:
         missing_cus = []
         for i in items:
