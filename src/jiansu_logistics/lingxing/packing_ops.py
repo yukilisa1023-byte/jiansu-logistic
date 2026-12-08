@@ -22,6 +22,8 @@ from .models import PlanItem
 GROUP_LIST = "/amzStaServer/openapi/inbound-packing/listPackingGroupItems"
 BOX_QUERY = "/amzStaServer/openapi/inbound-plan/listInboundPlanGroupPacking"
 PACK_SAVE = "/amzStaServer/openapi/inbound-packing/setLocalPackingInformation"
+# 提交到货件层(刷仓回填/分仓前真正落箱用;只存 local 会导致配送时货件箱数据为空)
+PACK_SUBMIT = "/amzStaServer/openapi/inbound-packing/setPackingInformation"
 
 PACK_DIR = Path(settings.BASE_DIR) / "data" / "packing"
 
@@ -271,7 +273,10 @@ def factory_boxes(plan_seq: str) -> tuple[list[dict] | None, str | None]:
 
 
 def save_packing(plan_seq: str, boxes: list[dict]):
-    """校验并写入领星(setLocalPackingInformation),成功后归档。写操作,调用方带确认闸。"""
+    """校验并写入领星:先存 local,再提交货件层(setPackingInformation),成功后归档。
+
+    只存 local 时,分仓确认后货件箱数据可能为空,配送会报「装箱数据为空」。
+    """
     link, err = sta_link(plan_seq)
     if err:
         return None, err
@@ -293,6 +298,13 @@ def save_packing(plan_seq: str, boxes: list[dict]):
     })
     if err:
         return None, err
+    sub_data, serr = client.call(PACK_SUBMIT, {
+        "sid": link["sid"], "inboundPlanId": link["inbound_plan_id"],
+        "packageGroupings": [{"packingGroupId": groups[0]["packingGroupId"],
+                              "boxes": payload}],
+    })
+    if serr:
+        return None, f"本地装箱已保存,但提交货件装箱失败: {serr}"
     path = save_archive(plan_seq, link["sid"], link["inbound_plan_id"], payload,
-                        note="packing_save")
-    return {"data": data, "archive": str(path)}, None
+                        note="packing_save+submit")
+    return {"data": sub_data or data, "archive": str(path)}, None

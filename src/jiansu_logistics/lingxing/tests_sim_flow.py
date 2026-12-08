@@ -70,6 +70,8 @@ class FakeLy:
                                            "shipmentPackingList": []}]}, None)
         if p == "setLocalPackingInformation":
             return ({}, None)
+        if p == "setPackingInformation":
+            return ({}, None)
         if p == "detail":
             seq = self._seq_of_pid(body.get("inboundPlanId", ""))
             return ({"inboundPlanId": body.get("inboundPlanId"), "status": "ACTIVE",
