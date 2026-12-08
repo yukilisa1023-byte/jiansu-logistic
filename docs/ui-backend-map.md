@@ -20,7 +20,7 @@
 | sp_prepare / sp_precheck / sp_create / sp_send | 发货单页 | ✅ |
 | sp_find | 发货单页「查创建结果」 | ✅ |
 | sync_master / sync_shipments | 自检页同步按钮 | ✅ |
-| estimate_fees | 保留 CLI:批量费用估算,分析用 | 🔧 |
+| estimate_fees | /estimate/ 运费预估页(批量单号试跑/写预估栏,单价可覆盖) | ✅ |
 | team_user | 保留 CLI:账号批量建,一次性 | 🔧 |
 
 ## forwarders 货代

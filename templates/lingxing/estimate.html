@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}运费预估 · 见素物流{% endblock %}
+{% block content %}
+<h1>运费预估</h1>
+<p class="muted">
+  只写领星预估栏,不发货、不碰库存,只处理待发货(status=0)。<br>
+  计费重 = 逐箱 max(毛重, 长×宽×高/6000);欧克每箱不足 12kg(英国 10kg)按底重计。
+  单价取领星渠道分档价,可手动覆盖。需 SOCKS 隧道。
+</p>
+
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if out %}<pre class="msg">{{ out }}</pre>{% endif %}
+
+<form method="post" class="panel">
+  {% csrf_token %}
+  <div class="row">
+    <label>发货单号(SP…,逗号/换行分隔)
+      <textarea name="sns" rows="3" style="width:100%;min-width:520px">{{ sns }}</textarea>
+    </label>
+  </div>
+  <div class="row">
+    <label>手动单价覆盖(每行 <code>SP…=21</code>,可选)
+      <textarea name="rates" rows="2" style="width:100%;min-width:520px">{{ rates }}</textarea>
+    </label>
+  </div>
+  <div class="row">
+    <input name="confirm" value="{{ confirm }}" placeholder="写库:试跑列出的单号,逗号分隔" style="flex:1;min-width:320px">
+    <button type="submit" name="action" value="dry">试跑(dry-run)</button>
+    {% if can_write %}
+      <button type="submit" class="primary" name="action" value="write">写入领星预估栏</button>
+    {% else %}
+      <span class="muted">只读账号只能试跑,不能写库</span>
+    {% endif %}
+  </div>
+  <p class="muted">写库前必须先试跑,把试跑结果里的单号原样填入右侧确认框(状态非待发货的单会被跳过,确认号以跳过后剩下的为准)。</p>
+</form>
+{% endblock %}

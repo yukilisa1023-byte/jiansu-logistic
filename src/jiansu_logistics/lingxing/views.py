@@ -346,7 +346,7 @@ def _accepted_shipments(plan: str):
 HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
-              "plan_batches", "feishu_send_labels"}
+              "plan_batches", "feishu_send_labels", "estimate_fees"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -984,6 +984,57 @@ def invoice_file(request):
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     return FileResponse(open(target, "rb"), content_type=ctype,
                         filename=target.name)
+
+
+@staff_member_required
+def estimate_page(request):
+    """运费预估:按发货单试跑/写领星预估栏(estimate_fees 的页面入口)。
+
+    只处理待发货(status=0);写库确认单号必须与试跑结果一致。
+    """
+    import re as _re
+
+    msg, error, out = "", "", ""
+    sn_text = (request.POST.get("sns") or "").strip()
+    rate_text = (request.POST.get("rates") or "").strip()
+    confirm = (request.POST.get("confirm") or "").strip()
+    if request.method == "POST":
+        sns = [x.strip() for x in _re.split(r"[\s,，]+", sn_text) if x.strip()]
+        if not sns:
+            error = "至少填一个发货单号"
+        rates = []
+        for line in rate_text.replace("，", ",").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                sn, price = line.split("=", 1)
+                float(price)
+            except ValueError:
+                error = f"单价覆盖格式应为 SP…=单价: {line}"
+                break
+            rates.append(f"{sn.strip()}={price.strip()}")
+        if not error:
+            action = (request.POST.get("action") or "dry").strip()
+            kw = {"sn": sns}
+            if rates:
+                kw["rate"] = rates
+            if action == "write":
+                if not _can_write(request.user):
+                    error = "只读账号无写权限"
+                elif not confirm:
+                    error = "写库要填试跑列出的单号(逗号分隔)"
+                else:
+                    kw.update(write=True, confirm=confirm)
+            if not error:
+                out = _run_cmd("estimate_fees", **kw)
+                if "[CommandError]" in out or "[Exception]" in out:
+                    error, out = out, ""
+                else:
+                    msg = "已写库(看输出)" if action == "write" else "试跑完成"
+    return render(request, "lingxing/estimate.html", {
+        "sns": sn_text, "rates": rate_text, "confirm": confirm,
+        "msg": msg, "error": error, "out": out})
 
 
 @staff_member_required
