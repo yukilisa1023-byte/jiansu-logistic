@@ -1410,15 +1410,12 @@ def delivery_page(request):
         if not _can_write(request.user):
             ctx["error"] = "只读账号无写权限"
         else:
-            results, derr = delivery_ops.auto_schedule(plan)
-            if derr:
-                ctx["error"] = derr
+            out = _run_cmd("delivery_commit", plan=plan, confirm=plan)
+            if "[CommandError]" in out or "[Exception]" in out:
+                ctx["error"] = out
             else:
-                ok = sum(1 for r in results or [] if r.get("ok"))
-                ctx["msg"] = f"配送预约已自动提交: {ok}/{len(results or [])} 票成功"
-                _audit(request, "delivery.auto", plan,
-                       detail=ctx["msg"],
-                       after={"results": results})
+                ctx["msg"] = out.strip()[:1500]
+                _audit(request, "delivery.auto", plan, detail=ctx["msg"][-300:])
     if plan:
         view, err = delivery_ops.delivery_view(plan)
         if err:
