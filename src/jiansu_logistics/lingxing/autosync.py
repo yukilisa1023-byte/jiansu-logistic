@@ -74,12 +74,17 @@ def _run(name: str, **kwargs) -> None:
 
 def _loop() -> None:
     last_ships = time.time()   # 启动先只拉计划,发货单等满 10 分钟再拉,避免每次重启全量风暴
+    last_backup = None         # 启动先备一次,之后每天一次
     while True:
         t0 = time.time()
         _run("sync_master", only="plans")
         if time.time() - last_ships >= SHIPS_EVERY:
             _run("sync_shipments")
             last_ships = time.time()
+        today = datetime.date.today()
+        if last_backup != today:
+            _run("db_backup")
+            last_backup = today
         sleep_left = max(5.0, PLANS_EVERY - (time.time() - t0))
         time.sleep(sleep_left)
 
