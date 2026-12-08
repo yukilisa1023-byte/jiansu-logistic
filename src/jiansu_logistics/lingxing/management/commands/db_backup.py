@@ -31,6 +31,18 @@ def last_backup_mtime(out_dir=None) -> float | None:
     return files[-1].stat().st_mtime if files else None
 
 
+def quick_check(path) -> bool:
+    """SQLite 完整性自检;返回 True=ok。"""
+    conn = sqlite3.connect(str(path))
+    try:
+        row = conn.execute("PRAGMA quick_check").fetchone()
+    except sqlite3.DatabaseError:
+        return False
+    finally:
+        conn.close()
+    return bool(row) and str(row[0]).lower() == "ok"
+
+
 def backup_db(keep: int = 14, out_dir=None, source=None) -> tuple[Path, int]:
     """复制一份一致快照到 out_dir,删掉超出 keep 的旧份;返回 (路径, 删除数)。"""
     src = Path(source) if source else sqlite_source()
@@ -47,6 +59,9 @@ def backup_db(keep: int = 14, out_dir=None, source=None) -> tuple[Path, int]:
     finally:
         d.close()
         s.close()
+    if not quick_check(dst):
+        dst.unlink(missing_ok=True)
+        raise CommandError(f"备份校验失败,已删除坏文件: {dst.name}")
     removed = 0
     if keep > 0:
         for old in sorted(out.glob("db-*.sqlite3"))[:-keep]:

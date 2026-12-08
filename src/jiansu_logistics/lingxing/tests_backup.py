@@ -3,6 +3,10 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
+from unittest.mock import patch
+
+from django.core.management.base import CommandError
+
 from .management.commands.db_backup import backup_db, last_backup_mtime
 
 
@@ -39,6 +43,13 @@ class DbBackupTest(SimpleTestCase):
         self.assertIsNone(last_backup_mtime(self.out))
         backup_db(keep=2, out_dir=self.out, source=self.src)
         self.assertIsNotNone(last_backup_mtime(self.out))
+
+    def test_bad_backup_deleted(self) -> None:
+        with patch("jiansu_logistics.lingxing.management.commands.db_backup.quick_check",
+                   return_value=False):
+            with self.assertRaisesMessage(CommandError, "校验失败"):
+                backup_db(keep=2, out_dir=self.out, source=self.src)
+        self.assertEqual(list(self.out.glob("db-*.sqlite3")), [])
 
     def test_missing_source_errors(self) -> None:
         with self.assertRaisesMessage(Exception, "不存在"):
