@@ -19,7 +19,8 @@
   <tbody>
   {% for it in to_generate %}
     <tr>
-      <td>{{ it.plan.seq }}</td><td>{{ it.sku }}</td><td>{{ it.msku }}</td><td>{{ it.product_name }}</td>
+      <td><a href="{% url 'lingxing:packing' %}?plan={{ it.plan.seq }}">{{ it.plan.seq }}</a></td>
+      <td>{{ it.sku }}</td><td>{{ it.msku }}</td><td>{{ it.product_name }}</td>
       <td class="num">{{ it.quantity }}</td><td class="num">{{ it.box_num|default:"" }}</td><td>{{ it.nation }}</td>
       <td>{{ it.method_name }}</td><td>{{ it.shipment_date|date:"Y-m-d" }}</td>
     </tr>
@@ -49,7 +50,7 @@
 <h2>待发货 <span class="muted">{{ n_ship }}</span></h2>
 {% if to_ship %}
 <table>
-  <thead><tr><th>发货单号</th><th>货代</th><th>渠道</th><th>目的仓</th><th>预期到仓</th><th>创建人</th><th>更新时间</th></tr></thead>
+  <thead><tr><th>发货单号</th><th>货代</th><th>渠道</th><th>目的仓</th><th>预期到仓</th><th>创建人</th><th>更新时间</th><th></th></tr></thead>
   <tbody>
   {% for sp in to_ship %}
     <tr>
@@ -57,6 +58,7 @@
       <td>{{ sp.logistics_channel_name }}</td><td>{{ sp.destination_fulfillment_center_id }}</td>
       <td>{{ sp.expected_arrival_date|date:"Y-m-d" }}</td><td>{{ sp.create_user }}</td>
       <td>{{ sp.lingxing_updated_at|date:"Y-m-d H:i" }}</td>
+      <td><a href="{% url 'lingxing:sp' %}?shipment_nos={{ sp.shipment_sn|urlencode }}">去发货</a></td>
     </tr>
   {% endfor %}
   </tbody>

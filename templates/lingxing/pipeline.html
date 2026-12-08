@@ -42,6 +42,7 @@
       <td class="muted">
         {% if r.next|slice:":1" == "/" %}<a href="{{ r.next }}">打开页面</a>
         {% else %}<code>{{ r.next }}</code>{% endif %}
+        {% if r.stage == "待追踪/待发货" %} · <a href="{% url 'lingxing:sp' %}?plan={{ r.plan }}">去发货</a>{% endif %}
       </td>
       <td>{{ r.fba|default:"-" }}</td>
       {% if can_write and r.stage == "待建STA" %}

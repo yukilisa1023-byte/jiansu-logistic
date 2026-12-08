@@ -15,7 +15,7 @@
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 {% if out %}<pre class="msg ok" style="white-space:pre-wrap">{{ out }}</pre>{% endif %}
-{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后按步骤生成发货单。</div>{% endif %}
+{% if not plan and not sn_input %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后按步骤生成发货单;也可以从进度页「去发货」带单号直接来。</div>{% endif %}
 
 {% if plan and can_write %}
 <div class="row">
@@ -29,9 +29,11 @@
     <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="create">
     <button class="danger">3. 创建发货单</button></form>
 </div>
+{% endif %}
+{% if can_write %}
 <form method="post" class="row">{% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="send">
-  <label class="row" style="margin:0">发货单号(逗号分隔)
+  <label class="row" style="margin:0">发货单号(逗号分隔;进度页「去发货」会带过来)
     <input name="shipment_nos" value="{{ sn_input }}" size="40" placeholder="SP…,SP…"></label>
   <button class="danger">4. 发货并扣库存</button>
 </form>

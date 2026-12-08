@@ -417,7 +417,8 @@ def sp_page(request):
         except ValueError:
             spec = None
 
-    if request.method == "POST" and action and action != "find" and not plan:
+    # send 只要发货单号,不依赖计划;其余动作必须有计划
+    if request.method == "POST" and action and action not in ("find", "send") and not plan:
         err = "缺计划号"
     elif request.method == "POST" and action:
         if not _can_write(request.user):
@@ -480,7 +481,8 @@ def sp_page(request):
 
     return render(request, "lingxing/sp.html", {
         "plans": _plan_choices(), "plan": plan, "spec": spec,
-        "sn_input": (request.POST.get("shipment_nos") or ""),
+        "sn_input": (request.GET.get("shipment_nos")
+                     or request.POST.get("shipment_nos") or ""),
         "out": out, "error": err})
 
 
