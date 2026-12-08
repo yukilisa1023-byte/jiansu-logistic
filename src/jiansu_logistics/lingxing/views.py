@@ -372,7 +372,7 @@ def _accepted_shipments(plan: str):
 HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
-              "plan_batches", "feishu_send_labels"}
+              "plan_batches", "feishu_send_labels", "pipeline_labels"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -817,8 +817,9 @@ def labels_page(request):
     from . import labels_ops
 
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    action = (request.POST.get("action") or "").strip()
     msg, err = "", ""
-    if request.method == "POST" and plan:
+    if request.method == "POST" and plan and action == "":
         if not _can_write(request.user):
             err = "只读账号无写权限"
         else:
@@ -837,6 +838,16 @@ def labels_page(request):
                     err = perr
                 else:
                     msg = f"已生成: {path.name}"
+
+    if request.method == "POST" and plan and action == "fwlabels":
+        if not _can_write(request.user):
+            err = "只读账号无写权限"
+        else:
+            out = _run_cmd("pipeline_labels", plan=plan)
+            if "[CommandError]" in out or "[Exception]" in out:
+                err = out
+            else:
+                msg = out.strip()[:2000]
 
     if request.method == "POST" and plan and request.POST.get("action") == "feishu":
         if not _can_write(request.user):

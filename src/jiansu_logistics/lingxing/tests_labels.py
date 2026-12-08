@@ -1,4 +1,8 @@
-from django.test import SimpleTestCase
+from unittest.mock import patch
+
+from django.contrib.auth.models import User
+from django.test import SimpleTestCase, TestCase
+from django.urls import reverse
 
 from .labels_summary import goods_by_box
 
@@ -19,3 +23,25 @@ class LabelsSummaryTests(SimpleTestCase):
             {"sku": "A", "quantity": 2}, {"sku": "B", "quantity": 1}]}]
         self.assertEqual(goods_by_box(boxes, {"A": "甲", "B": "乙"}),
                          "混装(甲×2+乙×1)1箱")
+
+
+class LabelsPageTest(TestCase):
+    def setUp(self) -> None:
+        user = User.objects.create_superuser("_labels", "l@example.com", "x")
+        self.client.force_login(user)
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd",
+           return_value="完成 1/1 票")
+    def test_fwlabels_button_runs_pipeline_labels(self, run) -> None:
+        r = self.client.post(reverse("lingxing:labels"),
+                             {"plan": "RP1", "action": "fwlabels"})
+        run.assert_called_once_with("pipeline_labels", plan="RP1")
+        self.assertContains(r, "完成 1/1 票")
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="dry ok")
+    @patch("jiansu_logistics.lingxing.labels_ops.save_labels")
+    def test_feishu_action_does_not_regenerate_labels(self, save, run) -> None:
+        self.client.post(reverse("lingxing:labels"),
+                         {"plan": "RP1", "action": "feishu", "dry_run": "1"})
+        save.assert_not_called()
+        run.assert_called_once_with("feishu_send_labels", plan="RP1", dry_run=True)

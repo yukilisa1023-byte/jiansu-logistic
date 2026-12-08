@@ -27,6 +27,12 @@
   </select>
   <button type="submit" class="primary">生成并保存</button>
 </form>
+<form method="post" class="row">
+  {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="fwlabels">
+  <button type="submit">从货代平台下货唛/系统标签</button>
+  <span class="muted">需货代已下单;下完才能发飞书群(只发 FBA 箱唛 + 货代货唛两类 PDF)</span>
+</form>
 {% endif %}
 
 {% if plan and can_write %}
