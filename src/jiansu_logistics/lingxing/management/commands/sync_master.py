@@ -2,7 +2,8 @@ from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import client
 from jiansu_logistics.lingxing.sync import (
-    upsert_channel, upsert_plan, upsert_product, upsert_seller, upsert_stock,
+    prune_missing_plans, upsert_channel, upsert_plan, upsert_product,
+    upsert_seller, upsert_stock,
 )
 
 # 名称 -> (接口路径, 额外参数, upsert 函数);sellers 是 GET 非分页,单独处理
@@ -41,5 +42,11 @@ class Command(BaseCommand):
             for row in rows:
                 _, is_new = upsert(row)
                 created += is_new
-            self.stdout.write(f"{name}: 拉取 {len(rows)} 条,新增 {created},更新 {len(rows) - created}")
+            extra = ""
+            if name == "plans":
+                removed = prune_missing_plans(rows)
+                if removed:
+                    extra = f",清理领星已删除的未建单计划 {removed}"
+            self.stdout.write(f"{name}: 拉取 {len(rows)} 条,新增 {created},"
+                              f"更新 {len(rows) - created}{extra}")
         self.stdout.write(self.style.SUCCESS("主数据同步完成"))

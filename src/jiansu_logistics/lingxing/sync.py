@@ -153,6 +153,27 @@ def upsert_stock(row: dict) -> tuple[InventoryStock, bool]:
     )
 
 
+def prune_missing_plans(rows: list[dict]) -> int:
+    """清掉领星已不存在、本地残留的未建单计划。
+
+    rows = 本次全量拉取的计划行。只删从没建过 STA、没有 FBA 关联的残留;
+    有 STA/货件历史的计划一律保留(接口查不回也要留本地记录)。
+    """
+    seen = {_int(r.get("ispg_id")) for r in rows if r.get("ispg_id")}
+    if not seen:
+        return 0
+    removed = 0
+    for plan in ShipmentPlan.objects.exclude(ispg_id__in=seen):
+        items = list(plan.items.all())
+        if any(i.sta_inbound_plan_id for i in items):
+            continue
+        if any((i.raw_json or {}).get("mws_relate") for i in items):
+            continue
+        plan.delete()
+        removed += 1
+    return removed
+
+
 @transaction.atomic
 def upsert_plan(row: dict) -> tuple[ShipmentPlan, bool]:
     plan, created = ShipmentPlan.objects.update_or_create(
