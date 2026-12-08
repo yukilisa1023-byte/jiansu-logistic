@@ -18,8 +18,8 @@
     <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
     <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">头程物流配送设置</a>
     <a href="{% url 'lingxing:customs-missing' %}" class="{% if request.path == '/lingxing/customs-missing/' %}active{% endif %}">补全货件信息</a>
-    <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">物流发票</a>
     <a href="{% url 'lingxing:labels' %}" class="{% if request.path == '/lingxing/labels/' %}active{% endif %}">FBA标签</a>
+    <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">物流发票</a>
     <a href="{% url 'lingxing:track' %}" class="{% if request.path == '/lingxing/track/' %}active{% endif %}">追踪</a>
     <a href="{% url 'lingxing:sp' %}" class="{% if request.path == '/lingxing/sp/' %}active{% endif %}">发货单</a>
     <a href="{% url 'lingxing:fw' %}" class="{% if request.path == '/lingxing/fw/' %}active{% endif %}">货代</a>
