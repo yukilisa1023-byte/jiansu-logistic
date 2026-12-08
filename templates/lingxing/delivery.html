@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}配送预约 · 见素物流{% endblock %}
+{% block title %}头程物流配送设置 · 见素物流{% endblock %}
 {% block content %}
-<h1>配送预约</h1>
+<h1>头程物流配送设置</h1>
 
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">
@@ -12,7 +12,7 @@
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 {% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
-{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>配送预约只能对已确认分仓的计划提交。</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>头程物流配送设置只能对已确认分仓的计划提交。</div>{% endif %}
 
 {% if view and not view.ready %}
   <p class="muted">{{ view.reason }}</p>
@@ -41,7 +41,7 @@
 {% endif %}
 <div id="cards"></div>
 <div class="row">
-  {% if can_write %}<button type="button" class="danger" onclick="submitAll()">提交配送预约</button>
+  {% if can_write %}<button type="button" class="danger" onclick="submitAll()">提交配送设置</button>
   {% else %}<span class="muted">只读账号:可查看配送信息,不能提交</span>{% endif %}
   <span id="status" class="muted"></span>
 </div>
