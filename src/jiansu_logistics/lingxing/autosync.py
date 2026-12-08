@@ -34,6 +34,7 @@ def _env_int(name: str, default: int) -> int:
 BACKUP_EVERY = max(60, _env_int("BACKUP_EVERY_SECONDS", 86400))  # 默认每天
 BACKUP_KEEP = max(1, _env_int("BACKUP_KEEP", 14))                # 保留份数
 TUNNEL_EVERY = 300                                               # 隧道检查 5 分钟
+TRACK_AUTO_EVERY = max(600, _env_int("TRACK_AUTO_EVERY_SECONDS", 21600))  # 6 小时
 
 
 def _port_open(port: int = 1080) -> bool:
@@ -137,6 +138,7 @@ def _loop() -> None:
     last_ships = time.time()   # 启动先只拉计划,发货单等满 10 分钟再拉,避免每次重启全量风暴
     last_backup_check = 0.0    # 每小时检查一次;按最近备份文件的年龄判断,重启不重复备
     last_tunnel_check = 0.0    # 启动先查;之后每 5 分钟
+    last_track = time.time()   # 追踪自动回填:启动不立刻跑,之后每 6 小时
     while True:
         t0 = time.time()
         if time.time() - last_tunnel_check >= TUNNEL_EVERY:
@@ -146,6 +148,9 @@ def _loop() -> None:
         if time.time() - last_ships >= SHIPS_EVERY:
             _run("sync_shipments")
             last_ships = time.time()
+        if time.time() - last_track >= TRACK_AUTO_EVERY:
+            _run("track_auto")
+            last_track = time.time()
         if time.time() - last_backup_check >= 3600:
             last_backup_check = time.time()
             mt = last_backup_mtime()
