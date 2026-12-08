@@ -471,10 +471,10 @@ def build_rows(ctx: dict, boxes: list[dict], lay: dict | None = None
     return rows, mixed, missing
 
 
-# 国家 → 税制(业务口径:德国包税;法/英/西班牙走自税递延)。
+# 国家 → 税制(业务口径:德国包税;法/英/西/意走自税递延,其余国家不默认)。
 # 渠道名里常带「递延」二字(运输术语),不能拿来判税制。
 COUNTRY_TAX = {"DE": "包税", "FR": "自税递延", "GB": "自税递延",
-               "ES": "自税递延"}
+               "ES": "自税递延", "IT": "自税递延"}
 
 
 def derive_tax(channel: str, country: str = "") -> str:
