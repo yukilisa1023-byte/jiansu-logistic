@@ -283,6 +283,9 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         "plan_name": f"{plan_seq}-{nation}-{channel}"[:40],
         "items": [{"msku": it.msku, "quantity": it.quantity,
                    "labelOwner": "SELLER", "prepOwner": "SELLER",
+                   # 与 batch_to_payload 对齐:领星要求显式预处理信息;
+                   # create_sta 拿到 getPrepDetails 权威值时会覆盖
+                   "prepCategory": "NONE", "prepTypes": ["ITEM_NO_PREP"],
                    "order_sn": it.order_sn or ""} for it in items if it.msku],
     }
     # 刷仓是「作废后再建」,别按 planName 复用作废旧任务

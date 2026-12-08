@@ -251,14 +251,40 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
         pending.write_text(json.dumps({"sid": sid, "plan_name": plan_name}),
                            encoding="utf-8")
     data, err = client.call(CREATE_PATH, body)
-    if err and "prepOwner应选择下述选项之一" in err:
-        import re
-        for m in re.finditer(r"商品([^\s:：。]+):prepOwner应选择下述选项之一\[([^\]]+)\]", err):
-            msku, opts = m.group(1), [x.strip() for x in m.group(2).split("、") if x.strip()]
+    # 商品档案给的预处理信息可能与亚马逊要求冲突:
+    # 按报错把 prepOwner/prepTypes/prepCategory 改成领星要求的选项,最多纠正两轮
+    import re
+
+    def _apply_prep_fixes(message: str) -> bool:
+        patched = False
+
+        def _set(msku: str, key: str, value) -> bool:
+            nonlocal patched
+            for it in body["inboundPlanItems"]:
+                if it.get("msku") == msku and it.get(key) != value:
+                    it[key] = value
+                    patched = True
+                    return True
+            return False
+
+        for m in re.finditer(r"商品([^\s:：。]+):prepOwner应选择下述选项之一\[([^\]]+)\]", message):
+            opts = [x.strip() for x in m.group(2).split("、") if x.strip()]
             if opts:
-                for it in body["inboundPlanItems"]:
-                    if it.get("msku") == msku:
-                        it["prepOwner"] = opts[0]
+                _set(m.group(1), "prepOwner", opts[0])
+        for m in re.finditer(r"商品([^\s:：。]+)[:：]prepTypes改为\[([^\]]+)\]", message):
+            opts = [x.strip() for x in re.split(r"[,、]", m.group(2)) if x.strip()]
+            if opts:
+                _set(m.group(1), "prepTypes", opts)
+        for m in re.finditer(r"商品([^\s:：。]+)[:：]prepCategory改为\[([^\]]+)\]", message):
+            if m.group(2).strip():
+                _set(m.group(1), "prepCategory", m.group(2).strip())
+        return patched
+
+    for _ in range(2):
+        if not err:
+            break
+        if not _apply_prep_fixes(err):
+            break
         data, err = client.call(CREATE_PATH, body)
     if err:
         if not any(x in err for x in _UNCERTAIN):
