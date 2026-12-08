@@ -60,7 +60,7 @@ class PipelineTests(TestCase):
         resp = self.client.get(reverse("lingxing:customs-missing"),
                                {"plan": "RP0", "fba": ""})
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "补报关行")
+        self.assertContains(resp, "补全货件信息")
 
     def test_ready_pairs_drops_empty_codes(self) -> None:
         got = ready_pairs({"BOX1": "TRK1", "BOX2": "", "BOX3": None})

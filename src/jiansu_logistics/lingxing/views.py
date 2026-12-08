@@ -884,7 +884,8 @@ def _plan_checks(plan: str) -> list[dict]:
         provider = plan_provider(plan)
     except Exception:
         provider = ""
-    country = {"德国": "DE", "法国": "FR", "英国": "GB"}.get(nation, "")
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+    country = COUNTRY_TOKENS.get(nation, "")
     if provider and country:
         missing_cus = []
         for i in items:
@@ -895,10 +896,12 @@ def _plan_checks(plan: str) -> list[dict]:
                                           provider__in=[provider, ""]).exists():
                 missing_cus.append(i.sku)
         add("warn", "报关行", not missing_cus,
-            f"缺 {len(missing_cus)} 行 → 报关缺件页补" if missing_cus
+            f"缺 {len(missing_cus)} 行 → 补全货件信息页补" if missing_cus
             else f"货代={provider} 国家={country} 齐")
     else:
-        add("warn", "报关行", False, "货代/国家解析不全,暂无法检查")
+        add("warn", "报关行", False,
+            f"暂无法检查: 货代={provider or '解析不到'} "
+            f"国家={nation or '空'}(代码 {country or '-'})")
     return checks
 
 
