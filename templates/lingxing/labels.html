@@ -25,48 +25,53 @@
     <option value="box">箱子标签(热敏100)</option>
     <option value="card">卡板标签</option>
   </select>
-  <button type="submit" class="primary">生成并保存 FBA 标签</button>
-</form>
-<form method="post" class="row">
-  {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
-  <input type="hidden" name="action" value="fwlabels">
-  <button type="submit">下载物流发票+FBA标签</button>
-  <span class="muted">需货代已下单。阿姨打包群要两种 PDF 一起发:物流发票 + FBA 标签</span>
+  <button type="submit" class="primary">① 生成并保存 FBA 标签</button>
 </form>
 {% endif %}
 
-{% if plan and can_write %}
+{% if plan %}
+<div class="panel">
+  <strong>② 物流发票检查 + 人工审核</strong>
+  {% if not invoice_total %}
+    <p class="muted" style="margin:.3rem 0">物流发票还没生成。
+      <a href="{% url 'lingxing:invoice' %}?plan={{ plan|urlencode }}">去物流发票页生成</a></p>
+  {% elif invoice_unverified %}
+    <p class="warn" style="margin:.3rem 0">还有 {{ invoice_unverified }}/{{ invoice_total }} 份未核验,必须核验完才能进入下一步。
+      <a href="{% url 'lingxing:invoice' %}?plan={{ plan|urlencode }}">去核验物流发票</a></p>
+  {% else %}
+    <p class="ok" style="margin:.3rem 0">物流发票 {{ invoice_total }} 份已全部核验,可以下载物流发票并发飞书群。</p>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if plan and can_write and invoice_ready %}
+<form method="post" class="row">
+  {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="fwlabels">
+  <button type="submit">③ 下载物流发票(缺 FBA标签会一起补)</button>
+  <span class="muted">需货代已下单。顺序:FBA标签 → 物流发票检查/审核 → 下载物流发票</span>
+</form>
+{% endif %}
+
+{% if plan and can_write and invoice_ready %}
 <form method="post" class="row">{% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}">
   <input type="hidden" name="action" value="feishu">
   <input name="chat_id" placeholder="飞书群 chat_id(空=默认)" size="26">
   <label><input type="checkbox" name="dry_run" value="1"> 只打印不发</label>
-  <button>发物流发票+FBA标签到飞书群</button>
+  <button>发 FBA标签 + 物流发票到飞书群(按此顺序)</button>
 </form>
 {% endif %}
 
-{% if plan and not fw_files %}
-<p class="muted">物流发票还没下载;飞书群发送前必须有物流发票 + FBA 标签两类 PDF。</p>
+{% if plan and not files %}
+<p class="muted">FBA标签还没生成;先点上面的「生成并保存 FBA 标签」。</p>
 {% endif %}
-
-{% if fw_files %}
-<h2>物流发票</h2>
-<table>
-  <thead><tr><th>货代</th><th>文件</th><th class="num">大小</th><th></th></tr></thead>
-  <tbody>
-  {% for f in fw_files %}
-    <tr>
-      <td>{{ f.site }}</td><td>{{ f.name }}</td>
-      <td class="num">{{ f.size|filesizeformat }}</td>
-      <td><a href="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&site={{ f.site|urlencode }}&name={{ f.name|urlencode }}" target="_blank">打开</a></td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
+{% if plan and not fw_files %}
+<p class="muted">物流发票还没下载;飞书发送前需要 FBA标签 + 物流发票两类 PDF。</p>
 {% endif %}
 
 {% if files %}
-<h2>FBA 标签</h2>
+<h2>① FBA标签</h2>
 <table>
   <thead><tr><th>文件</th><th class="num">大小</th><th></th></tr></thead>
   <tbody>
@@ -84,5 +89,21 @@
   <iframe src="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&name={{ f.name|urlencode }}"
           style="width:100%;height:520px;border:1px solid var(--line);border-radius:6px"></iframe>
 {% endfor %}
+{% endif %}
+
+{% if fw_files %}
+<h2>③ 物流发票(货代平台)</h2>
+<table>
+  <thead><tr><th>货代</th><th>文件</th><th class="num">大小</th><th></th></tr></thead>
+  <tbody>
+  {% for f in fw_files %}
+    <tr>
+      <td>{{ f.site }}</td><td>{{ f.name }}</td>
+      <td class="num">{{ f.size|filesizeformat }}</td>
+      <td><a href="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&site={{ f.site|urlencode }}&name={{ f.name|urlencode }}" target="_blank">打开</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
 {% endif %}
 {% endblock %}

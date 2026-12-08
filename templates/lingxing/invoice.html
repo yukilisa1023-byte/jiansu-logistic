@@ -28,17 +28,29 @@
 {% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认并跑过统筹流程后,各家货代发票/货单会出现在这里,可在线核对再下单。</div>{% endif %}
 
-{% if plan and not groups %}<div class="empty-state">
-  <strong>这个计划还没有物流发票文件</strong>
-  先确认分仓;然后点下面按钮,自动出 FBA标签 + 各家物流发票。生成后每份仍要核验,未核验不能下单。
-  {% if can_write %}
-  <form method="post" class="row" style="margin-top:.6rem">{% csrf_token %}
-    <input type="hidden" name="plan" value="{{ plan }}">
-    <input type="hidden" name="action" value="build">
-    <button class="primary">生成 FBA标签 + 物流发票</button>
-  </form>
+{% if plan and not groups %}
+  {% if not accepted %}
+  <div class="empty-state">
+    <strong>分仓还没确认</strong>
+    流程第③步先确认分仓;确认后才会自动出 FBA标签 + 物流发票。
+    <div class="row" style="margin-top:.6rem">
+      <a class="cluster" href="{% url 'lingxing:placement' %}?plan={{ plan|urlencode }}">去分仓页生成/确认</a>
+    </div>
+  </div>
+  {% else %}
+  <div class="empty-state">
+    <strong>这个计划还没有物流发票文件</strong>
+    分仓已确认,可以生成 FBA标签 + 各家物流发票。生成后每份仍要核验,未核验不能下单。
+    {% if can_write %}
+    <form method="post" class="row" style="margin-top:.6rem">{% csrf_token %}
+      <input type="hidden" name="plan" value="{{ plan }}">
+      <input type="hidden" name="action" value="build">
+      <button class="primary">生成 FBA标签 + 物流发票</button>
+    </form>
+    {% endif %}
+  </div>
   {% endif %}
-</div>{% endif %}
+{% endif %}
 
 {% for fba, files in groups.items %}
 <h2>{{ fba }}</h2>

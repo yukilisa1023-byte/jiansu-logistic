@@ -30,13 +30,47 @@ class LabelsPageTest(TestCase):
         user = User.objects.create_superuser("_labels", "l@example.com", "x")
         self.client.force_login(user)
 
+    @staticmethod
+    def seed_invoice(tmp, verified=True):
+        from pathlib import Path
+
+        from jiansu_logistics.lingxing.models import PlanItem, ShipmentPlan
+        plan, _ = ShipmentPlan.objects.get_or_create(ispg_id=1,
+                                                     defaults={"seq": "RP1"})
+        PlanItem.objects.create(
+            plan=plan, isp_id=1,
+            raw_json={"mws_relate": [{"shipment_mws_sn": "FBA15TEST001"}]})
+        forms = Path(tmp) / "data" / "forms"
+        forms.mkdir(parents=True, exist_ok=True)
+        f = forms / "FBA15TEST001_欧克.xlsx"
+        f.write_bytes(b"x")
+        if not verified:
+            Path(str(f) + ".UNVERIFIED").write_text("{}", encoding="utf-8")
+
     @patch("jiansu_logistics.lingxing.views._run_cmd",
            return_value="完成 1/1 票")
     def test_fwlabels_button_runs_pipeline_labels(self, run) -> None:
-        r = self.client.post(reverse("lingxing:labels"),
-                             {"plan": "RP1", "action": "fwlabels"})
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, \
+                self.settings(BASE_DIR=Path(tmp)):
+            self.seed_invoice(tmp)
+            r = self.client.post(reverse("lingxing:labels"),
+                                 {"plan": "RP1", "action": "fwlabels"})
         run.assert_called_once_with("pipeline_labels", plan="RP1")
         self.assertContains(r, "完成 1/1 票")
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="x")
+    def test_unverified_invoice_blocks_fwlabels(self, run) -> None:
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, \
+                self.settings(BASE_DIR=Path(tmp)):
+            self.seed_invoice(tmp, verified=False)
+            r = self.client.post(reverse("lingxing:labels"),
+                                 {"plan": "RP1", "action": "fwlabels"})
+        run.assert_not_called()
+        self.assertContains(r, "未核验")
 
     @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="dry ok")
     @patch("jiansu_logistics.lingxing.labels_ops.save_labels")
@@ -45,6 +79,7 @@ class LabelsPageTest(TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as tmp, \
                 self.settings(BASE_DIR=Path(tmp)):
+            self.seed_invoice(tmp)
             d = Path(tmp) / "data" / "fw_labels" / "百易" / "RP1"
             d.mkdir(parents=True)
             (d / "BY1.pdf").write_bytes(b"%PDF-1.4")

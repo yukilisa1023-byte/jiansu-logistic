@@ -38,6 +38,9 @@ class Command(BaseCommand):
         items = [x for x in items if Path(x.get("file", "")).exists()]
         if not items:
             raise CommandError("清单里的 PDF 都不在了,重跑 pipeline_labels")
+        # 发送顺序:先 FBA标签(data/labels),再物流发票(fw_labels)
+        items.sort(key=lambda x: 1 if "/fw_labels/" in Path(
+            x.get("file", "")).as_posix() else 0)
         # 只发两类:FBA FBA标签 + 货代物流发票;发票/表单/其它文件一律拒发
         bad = []
         for x in items:

@@ -999,6 +999,20 @@ def labels_page(request):
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     action = (request.POST.get("action") or "").strip()
     msg, err = "", ""
+    # 第②步:物流发票检查 + 人工审核。forms 里本计划文件全部核验后才放行后续
+    forms_dir = _P(settings.BASE_DIR) / "data" / "forms"
+    fbas = set()
+    if plan:
+        for it in PlanItem.objects.filter(plan__seq=plan):
+            fbas.update(_re.findall(r"FBA[0-9A-Z]{9}", str(it.raw_json or "")))
+    invoice_files = [f for f in forms_dir.glob("*")
+                     if f.is_file() and any(fb in f.name for fb in fbas)] \
+        if fbas and forms_dir.exists() else []
+    invoice_unverified = sum(
+        1 for f in invoice_files
+        if f.with_suffix(f.suffix + ".UNVERIFIED").exists())
+    invoice_ready = bool(invoice_files) and invoice_unverified == 0
+
     if request.method == "POST" and plan and action == "":
         if not _can_write(request.user):
             err = "只读账号无写权限"
@@ -1023,6 +1037,9 @@ def labels_page(request):
     if request.method == "POST" and plan and action == "fwlabels":
         if not _can_write(request.user):
             err = "只读账号无写权限"
+        elif not invoice_ready:
+            err = ("先完成第②步物流发票检查与人工审核:"
+                   "物流发票页生成并逐份核验后才下载物流发票")
         else:
             out = _run_cmd("pipeline_labels", plan=plan)
             if "[CommandError]" in out or "[Exception]" in out:
@@ -1041,7 +1058,10 @@ def labels_page(request):
                          for site_dir in (data_root / "fw_labels").glob(
                              f"*/{safe_plan}"))
             has_fba = any((data_root / "labels" / safe_plan).glob("*.pdf"))
-            if not has_fw:
+            if not invoice_ready:
+                err = ("先完成第②步物流发票检查与人工审核:"
+                       "物流发票页生成并逐份核验后才能发飞书群")
+            elif not has_fw:
                 err = "物流发票还没下载,阿姨打包群要物流发票+FBA标签一起发"
             elif not has_fba:
                 err = "FBA 标签还没生成,阿姨打包群要物流发票+FBA标签一起发"
@@ -1079,7 +1099,10 @@ def labels_page(request):
         fw_files.sort(key=lambda x: x["name"], reverse=True)
     return render(request, "lingxing/labels.html", {
         "plans": _plan_choices(), "plan": plan, "files": shots,
-        "fw_files": fw_files, "msg": msg, "error": err})
+        "fw_files": fw_files, "msg": msg, "error": err,
+        "invoice_total": len(invoice_files),
+        "invoice_unverified": invoice_unverified,
+        "invoice_ready": invoice_ready})
 
 
 @staff_member_required
@@ -1220,9 +1243,19 @@ def invoice_page(request):
             if not plan:
                 verify_msg = "先选发货计划"
             else:
-                verify_msg = _run_cmd("pipeline_run", plan=plan).strip()
-                _audit(request, "invoice.build", plan,
-                       detail=verify_msg[-300:])
+                try:
+                    _pv, _pe = placement_ops.placement_options(plan)
+                    ready = bool(_pe is None and any(
+                        str(o.get("status")).upper() == "ACCEPTED"
+                        for o in (_pv or {}).get("options") or []))
+                except Exception:
+                    ready = False
+                if not ready:
+                    verify_msg = "分仓还没确认,先去分仓页确认后再生成"
+                else:
+                    verify_msg = _run_cmd("pipeline_run", plan=plan).strip()
+                    _audit(request, "invoice.build", plan,
+                           detail=verify_msg[-300:])
         elif fname:
             verify_msg = _run_cmd("invoice_verify", file=str(
                 _P(settings.BASE_DIR) / "data" / "forms" / fname), by=who).strip()
@@ -1252,9 +1285,19 @@ def invoice_page(request):
         for f in files:
             if f["ext"] == ".xlsx":
                 f["preview"] = _preview_xlsx(forms_dir / f["name"])
+    accepted = False
+    if plan:
+        try:
+            _v, _e = placement_ops.placement_options(plan)
+            accepted = bool(_e is None and any(
+                str(o.get("status")).upper() == "ACCEPTED"
+                for o in (_v or {}).get("options") or []))
+        except Exception:
+            accepted = False
     return render(request, "lingxing/invoice.html",
                   {"plan": plan, "groups": groups, "verify_msg": verify_msg,
-                   "plans": _plan_choices(), "forms_dir": str(forms_dir)})
+                   "plans": _plan_choices(), "forms_dir": str(forms_dir),
+                   "accepted": accepted})
 
 
 def _preview_xlsx(path, max_rows=30, max_cols=12):
