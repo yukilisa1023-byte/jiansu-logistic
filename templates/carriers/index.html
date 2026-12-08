@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}物流商 · 见素物流{% endblock %}
+{% block content %}
+<h1>物流商信用档案</h1>
+<p class="muted">发货票数按领星发货单货代名匹配;事故自动关联运单/FBA。人工分只压低最终分,不能抬高。等级 A≥90 B≥75 C≥60 D。</p>
+
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
+{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if out %}<pre class="msg">{{ out }}</pre>{% endif %}
+
+<table>
+  <thead><tr>
+    <th>物流商</th><th class="num">发货票</th><th class="num">丢货</th><th class="num">破损</th>
+    <th class="num">延误</th><th class="num">丢货率</th><th class="num">拒赔</th>
+    <th class="num">丢货未报</th><th class="num">人工分</th><th class="num">信用分</th>
+    <th>等级</th><th class="num">理赔合计</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><a href="?carrier={{ r.carrier.name|urlencode }}">{{ r.carrier.name }}</a>
+        {% if r.carrier.aliases %}<div class="muted">{{ r.carrier.aliases }}</div>{% endif %}</td>
+      <td class="num">{{ r.ships }}</td>
+      <td class="num">{{ r.lost }}</td>
+      <td class="num">{{ r.damaged }}</td>
+      <td class="num">{{ r.delayed }}</td>
+      <td class="num">{{ r.rate_text }}</td>
+      <td class="num">{{ r.rejected }}</td>
+      <td class="num">{{ r.unclaimed }}</td>
+      <td class="num">{{ r.manual|default_if_none:"-" }}</td>
+      <td class="num"><strong>{{ r.score }}</strong></td>
+      <td class="{% if r.grade == 'A' %}ok{% elif r.grade == 'D' %}bad{% elif r.grade == 'C' %}warn{% endif %}">{{ r.grade }}</td>
+      <td class="num">{{ r.claim_text }}</td>
+    </tr>
+  {% empty %}<tr><td colspan="12" class="muted">还没有物流商档案,先跑「同步骨架」</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+{% if can_write %}
+<h2>录入事故</h2>
+<form method="post" class="panel">
+  {% csrf_token %}<input type="hidden" name="action" value="incident">
+  <div class="row">
+    <select name="carrier_id" required>
+      <option value="">物流商…</option>
+      {% for c in carriers %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}
+    </select>
+    <select name="kind">
+      {% for value, label in kind_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+    <input type="date" name="occurred_on" value="{{ today|date:'Y-m-d' }}">
+    <input name="reference" placeholder="运单/FBA/计划号(自动关联发货单)" style="min-width:260px">
+    <input name="sku" placeholder="SKU">
+    <input type="number" name="qty" placeholder="件数" min="0">
+    <input name="amount" placeholder="货值">
+  </div>
+  <div class="row">
+    <select name="claim_status">
+      {% for value, label in claim_choices %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
+    </select>
+    <input name="claim_amount" placeholder="理赔金额">
+    <input name="description" placeholder="经过" style="flex:1;min-width:280px">
+    <button class="primary">记录事故</button>
+  </div>
+</form>
+
+<h2>人工评分</h2>
+<form method="post" class="panel">
+  {% csrf_token %}<input type="hidden" name="action" value="score">
+  <div class="row">
+    <select name="carrier_id" required>
+      <option value="">物流商…</option>
+      {% for c in carriers %}<option value="{{ c.pk }}">{{ c.name }}{% if c.manual_score is not None %}(现 {{ c.manual_score }}){% endif %}</option>{% endfor %}
+    </select>
+    <input type="number" name="score" min="0" max="100" placeholder="0-100">
+    <input name="manual_note" placeholder="为什么扣分(补录丢件等)" style="min-width:300px">
+    <button class="primary">保存人工分</button>
+    <label class="muted"><input type="checkbox" name="clear" value="1" style="height:auto"> 清除人工分</label>
+  </div>
+</form>
+{% else %}
+<p class="muted">只读账号:不能录入事故或评分。</p>
+{% endif %}
+
+<h2>骨架同步 / 事故关联回填</h2>
+<div class="row">
+  <form method="post" class="panel" style="flex:1;min-width:320px">
+    {% csrf_token %}<input type="hidden" name="action" value="sync">
+    <strong>同步物流商骨架</strong>
+    <p class="muted">规范名+别名、合并重复、补领星里出现但未建档的物流商。先试跑,核对条数原样输入。</p>
+    <div class="row">
+      <input name="confirm" placeholder="dry-run 报的条数(写库才填)">
+      <button type="submit" name="run" value="dry">试跑</button>
+      <button type="submit" class="primary" name="run" value="write">按条数写库</button>
+    </div>
+  </form>
+  <form method="post" class="panel" style="flex:1;min-width:320px">
+    {% csrf_token %}<input type="hidden" name="action" value="link">
+    <strong>事故关联回填</strong>
+    <p class="muted">按运单/FBA 把已录入事故关联到领星发货单,报物流商不一致。同样 dry-run + 条数确认。</p>
+    <div class="row">
+      <input name="confirm" placeholder="dry-run 报的条数(写库才填)">
+      <button type="submit" name="run" value="dry">试跑</button>
+      <button type="submit" class="primary" name="run" value="write">按条数写库</button>
+    </div>
+  </form>
+</div>
+
+<h2>事故记录</h2>
+<form method="get" class="row">
+  <select name="carrier" onchange="this.form.submit()">
+    <option value="">全部物流商</option>
+    {% for c in carriers %}<option value="{{ c.name }}" {% if c.name == inc_carrier %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+  </select>
+  {% if inc_carrier %}<a href="/carriers/">清除筛选</a>{% endif %}
+</form>
+<table>
+  <thead><tr>
+    <th>日期</th><th>物流商</th><th>类型</th><th>运单/FBA</th><th>发货单</th>
+    <th>SKU</th><th class="num">件数</th><th class="num">货值</th>
+    <th>理赔</th><th class="num">理赔金额</th><th>经过</th>
+  </tr></thead>
+  <tbody>
+  {% for i in incidents %}
+    <tr>
+      <td>{{ i.occurred_on|date:"Y-m-d" }}</td>
+      <td>{{ i.carrier.name }}</td>
+      <td>{{ i.get_kind_display }}</td>
+      <td>{{ i.reference|default:"-" }}</td>
+      <td>{{ i.shipment_sn|default:"-" }}{% if i.shipment %}<div class="muted">{{ i.shipment.logistics_provider_name }}</div>{% endif %}</td>
+      <td>{{ i.sku|default:"-" }}</td>
+      <td class="num">{{ i.qty }}</td>
+      <td class="num">{{ i.amount|default_if_none:"-" }}</td>
+      <td>{{ i.get_claim_status_display }}</td>
+      <td class="num">{{ i.claim_amount|default_if_none:"-" }}</td>
+      <td class="muted">{{ i.description|truncatechars:60 }}</td>
+    </tr>
+  {% empty %}<tr><td colspan="11" class="muted">没有事故记录</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% endblock %}

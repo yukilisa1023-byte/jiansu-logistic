@@ -22,6 +22,7 @@
     <a href="{% url 'lingxing:track' %}" class="{% if request.path == '/lingxing/track/' %}active{% endif %}">追踪</a>
     <a href="{% url 'lingxing:sp' %}" class="{% if request.path == '/lingxing/sp/' %}active{% endif %}">发货单</a>
     <a href="{% url 'lingxing:fw' %}" class="{% if request.path == '/lingxing/fw/' %}active{% endif %}">货代</a>
+    <a href="{% url 'carriers:index' %}" class="{% if request.path == '/carriers/' %}active{% endif %}">物流商</a>
     <a href="{% url 'lingxing:assets' %}" class="{% if request.path == '/lingxing/assets/' %}active{% endif %}">商品库</a>
     <a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>
     <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>

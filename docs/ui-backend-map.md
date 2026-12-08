@@ -44,6 +44,16 @@
 | products_verdict | 商品库·MSKU 映射页「认领判定」 | ✅ |
 | shop_tax | 保留 admin:/admin/products/shoptax/ | 🔧(Django admin 已覆盖) |
 
+## carriers 物流商
+
+| 后端 | 前端入口 | 状态 |
+|---|---|---|
+| carrier_trust | /carriers/ 信用总表(发货票/丢货率/拒赔/信用分/等级/理赔) | ✅ |
+| carrier_incident_add | /carriers/ 录入事故(运单/FBA 自动关联发货单) | ✅ |
+| carrier_score | /carriers/ 人工评分(只压低,含清除) | ✅ |
+| carrier_sync | /carriers/ 骨架同步(dry-run + 条数确认) | ✅ |
+| carrier_incident_link | /carriers/ 事故关联回填(dry-run + 条数确认) | ✅ |
+
 ## quotes 报价
 
 | 后端 | 前端入口 | 状态 |
