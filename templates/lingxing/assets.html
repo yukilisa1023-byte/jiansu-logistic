@@ -83,7 +83,7 @@
 </table>
 {% elif tab == 'customs' %}
 <table>
-  <thead><tr><th>SKU</th><th>国家</th><th>货代</th><th>中文品名</th><th>HS</th><th class="num">单价</th></tr></thead>
+  <thead><tr><th>SKU</th><th>国家</th><th>货代</th><th>中文品名</th><th>海关编码</th><th class="num">单价</th></tr></thead>
   <tbody>
   {% for x in customs %}
     <tr><td>{{ x.sku }}</td><td>{{ x.country }}</td><td>{{ x.provider }}</td>

@@ -164,7 +164,7 @@ def customs_missing(request):
             return render(request, "lingxing/customs_missing.html", {
                 "plan": plan, "fba": fba, "plans": plans, "fbas": fbas,
                 "rows": _missing_rows(plan, fba),
-                "error": "SKU/国家/中文品名/HS/申报价必填",
+                "error": "SKU/国家/中文品名/海关编码/申报价必填",
             })
         from decimal import Decimal, InvalidOperation
         try:
@@ -224,7 +224,7 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
         if not cus or not cus.name_cn:
             missing.append("中文品名")
         if not cus or not cus.hs_code:
-            missing.append("HS")
+            missing.append("海关编码")
         if not cus or cus.price is None:
             missing.append("申报单价")
         if missing:
@@ -905,7 +905,7 @@ def _plan_checks(plan: str) -> list[dict]:
             if not cus or not cus.name_cn:
                 fields.append("中文品名")
             if not cus or not cus.hs_code:
-                fields.append("HS")
+                fields.append("海关编码")
             if not cus or cus.price is None:
                 fields.append("申报单价")
             if fields:

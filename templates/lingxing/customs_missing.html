@@ -2,7 +2,7 @@
 {% block title %}补全货件信息 · 见素物流{% endblock %}
 {% block content %}
 <h1>补全货件信息</h1>
-<p class="muted">按发货计划列出报关资料不全的 SKU,逐行标明缺 <b>中文品名 / HS / 申报单价</b>;展开行内表单只填缺的字段即可,已有值已预填。</p>
+<p class="muted">按发货计划列出报关资料不全的 SKU,逐行标明缺 <b>中文品名 / 海关编码 / 申报单价</b>;展开行内表单只填缺的字段即可,已有值已预填。</p>
 
 <form class="row" method="get">
   <select name="plan" onchange="this.form.submit()">
@@ -59,9 +59,9 @@
           <th>中文品名*{% if '中文品名' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
           <td><input name="name_cn" required size="30" value="{{ r.cus.name_cn|default:'' }}"
                      {% if '中文品名' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
-          <th>HS*{% if 'HS' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
+          <th>海关编码*{% if '海关编码' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
           <td><input name="hs_code" required size="14" value="{{ r.cus.hs_code|default:'' }}"
-                     {% if 'HS' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
+                     {% if '海关编码' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
         </tr>
         <tr>
           <th>申报单价*{% if '申报单价' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
