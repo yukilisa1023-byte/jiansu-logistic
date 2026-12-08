@@ -323,10 +323,17 @@ def preview(request):
                     and (not max_days or (r["hi"] is not None and r["hi"] <= max_days))]
             if rows:
                 filtered.append({**sec, "rows": rows, "n": len(rows)})
-        if not filtered and sections and (ctx["mode"] or ctx["tax"] or max_days):
-            ctx["filter_note"] = "；".join(x for x in (
-                fallback_note, "当前方式/税制/天数筛选无匹配,下面显示该产品全部渠道") if x)
-            filtered = sections
+        if not filtered and sections:
+            conds = []
+            if ctx["mode"]:
+                conds.append(f"方式={ctx['mode']}")
+            if ctx["tax"]:
+                conds.append(f"税制={ctx['tax']}")
+            if max_days:
+                conds.append(f"最晚 {max_days} 天")
+            ctx["empty_note"] = ("没有符合筛选的渠道(" + "、".join(conds) +
+                                 "),放宽条件再试")
+        ctx["filter_note"] = fallback_note
         ctx["sections"] = filtered
         ctx["preview_product"] = chosen or "通用渠道"
     return render(request, "quotes/preview.html", ctx)

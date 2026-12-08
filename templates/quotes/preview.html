@@ -79,7 +79,7 @@
   </table>
 {% endfor %}
 {% elif country and not weight and not error %}
-<p class="muted">当前国家/产品没有可用报价;换产品、放宽方式/税制/天数再试。</p>
+<p class="muted">{{ empty_note|default:"当前国家/产品没有可用报价;换产品、放宽方式/税制/天数再试。" }}</p>
 {% endif %}
 
 {% if not out and not sections and not error and not country %}<div class="empty-state"><strong>选国家(总重可空),点「出建议」</strong>不填总重看 20/50/100KG 价格段;填总重给候选渠道建议。</div>{% endif %}
