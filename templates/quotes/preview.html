@@ -6,9 +6,14 @@
 
 <form method="get" class="row">
   <label class="row" style="margin:0">国家
-    <input name="country" value="{{ country }}" placeholder="DE" size="5" required></label>
-  <label class="row" style="margin:0">总重 kg
-    <input name="weight" value="{{ weight }}" placeholder="20" size="6" required></label>
+    <select name="country" required>
+      <option value="">选国家</option>
+      {% for c in country_choices %}
+        <option value="{{ c.code }}" {% if c.code == country %}selected{% endif %}>{{ c.name }} {{ c.code }}</option>
+      {% endfor %}
+    </select></label>
+  <label class="row" style="margin:0">总重 kg(可空)
+    <input name="weight" value="{{ weight }}" placeholder="不填=看价格段" size="12"></label>
   <label class="row" style="margin:0">最晚天数
     <input name="days" value="{{ days }}" placeholder="不限" size="5"></label>
   <select name="mode">
@@ -40,5 +45,36 @@
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 {% if out %}<pre class="msg ok" style="white-space:pre-wrap;max-height:620px;overflow:auto">{{ out }}</pre>{% endif %}
-{% if not out and not error and not country %}<div class="empty-state"><strong>填国家 + 总重,点「出建议」</strong>输出:候选渠道、价格、时效、税制、信用分。</div>{% endif %}
+
+{% if sections %}
+<h2>报价价格段 · {{ preview_product }}</h2>
+<p class="muted">不填总重时列出 20/50/100KG 档位价;填总重给候选渠道建议。单价按行内币种。</p>
+{% for s in sections %}
+  <div class="cluster">{{ s.label }}({{ s.n }} 条渠道)</div>
+  <table>
+    <thead><tr>
+      <th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>税制</th><th>币种</th>
+      <th class="num">20KG单价</th><th class="num">50KG单价</th><th class="num">100KG单价</th>
+      <th class="num">操作费</th>
+    </tr></thead>
+    <tbody>
+    {% for x in s.rows %}
+      <tr>
+        <td>{{ x.prov }}</td>
+        <td class="path">{{ x.channel_lx|default:x.path }}</td>
+        <td>{{ x.time }}</td><td>{{ x.tax }}</td><td>{{ x.currency }}</td>
+        <td class="num"><b>{{ x.p20|default:"-" }}</b></td>
+        <td class="num">{{ x.p50|default:"-" }}</td>
+        <td class="num">{{ x.p100|default:"-" }}</td>
+        <td class="num">{{ x.op_fee|default_if_none:"-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endfor %}
+{% elif country and not weight and not error %}
+<p class="muted">该国家/产品没有导入报价。</p>
+{% endif %}
+
+{% if not out and not sections and not error and not country %}<div class="empty-state"><strong>选国家(总重可空),点「出建议」</strong>不填总重看 20/50/100KG 价格段;填总重给候选渠道建议。</div>{% endif %}
 {% endblock %}

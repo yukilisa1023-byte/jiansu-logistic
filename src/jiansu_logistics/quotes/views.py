@@ -243,9 +243,15 @@ def preview(request):
     from django.core.management import call_command
     from django.core.management.base import CommandError
     from jiansu_logistics.lingxing.warehouses import warehouses_by_country
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
 
     wh_map = warehouses_by_country()
-    ctx = {"country": (request.GET.get("country") or "").strip().upper(),
+    raw_country = (request.GET.get("country") or "").strip()
+    country = COUNTRY_TOKENS.get(raw_country, raw_country.upper())
+    country_choices = sorted(
+        ({"code": code, "name": name} for name, code in COUNTRY_TOKENS.items()),
+        key=lambda x: x["code"])
+    ctx = {"country": country,
            "weight": (request.GET.get("weight") or "").strip(),
            "days": (request.GET.get("days") or "").strip(),
            "mode": (request.GET.get("mode") or "").strip(),
@@ -253,8 +259,9 @@ def preview(request):
            "product": (request.GET.get("product") or "").strip(),
            "warehouse": (request.GET.get("warehouse") or "").strip(),
            "top": (request.GET.get("top") or "5").strip(),
-           "wh_map": wh_map, "out": "", "error": ""}
-    if ctx["country"] or ctx["weight"]:
+           "wh_map": wh_map, "country_choices": country_choices,
+           "out": "", "error": ""}
+    if ctx["country"] and ctx["weight"]:
         buf = _io.StringIO()
         try:
             kw = {"country": ctx["country"],
@@ -264,8 +271,38 @@ def preview(request):
                   "warehouse": ctx["warehouse"], "top": int(ctx["top"] or 5)}
             call_command("logistics_preview", stdout=buf, stderr=buf, **kw)
             ctx["out"] = buf.getvalue()
-        except (CommandError, ValueError) as e:
-            ctx["error"] = f"参数不是数字或不合规: {e}"
+        except CommandError as e:
+            ctx["error"] = str(e)
+        except ValueError as e:
+            ctx["error"] = f"参数不是数字: {e}"
         except Exception as e:  # noqa: BLE001
             ctx["error"] = f"{e.__class__.__name__}: {e}"
+    elif ctx["country"]:
+        # 不填重量:直接给报价价格段(20/50/100KG)
+        from .analysis import econ_sections
+
+        keyword = ctx["product"]
+        products = list(Quote.objects.filter(country=ctx["country"])
+                        .exclude(product="")
+                        .values_list("product", flat=True).distinct())
+        chosen = next((p for p in products if keyword and keyword in p), "")
+        if not chosen and not keyword:
+            chosen = "" if Quote.objects.filter(
+                country=ctx["country"], product="").exists() else (
+                products[0] if products else "")
+        sections = econ_sections(ctx["country"], chosen)
+        try:
+            max_days = int(ctx["days"]) if ctx["days"] else 0
+        except ValueError:
+            max_days, ctx["error"] = 0, "最晚天数必须是整数"
+        filtered = []
+        for sec in sections:
+            rows = [r for r in sec["rows"]
+                    if (not ctx["mode"] or r["mode"] == ctx["mode"])
+                    and (not ctx["tax"] or r["tax"] == ctx["tax"])
+                    and (not max_days or (r["hi"] is not None and r["hi"] <= max_days))]
+            if rows:
+                filtered.append({**sec, "rows": rows, "n": len(rows)})
+        ctx["sections"] = filtered
+        ctx["preview_product"] = chosen or "通用渠道"
     return render(request, "quotes/preview.html", ctx)
