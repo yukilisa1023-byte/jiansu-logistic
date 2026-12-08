@@ -144,6 +144,17 @@ def delivery_view(plan_seq: str):
 
     aging, aging_how, ch_name = channel_aging(plan_seq)
     mode, mode_how = mode_from_channel(ch_name)
+    if not mode:
+        # 渠道名常只有「限时达/快递派」;退回计划行的运输方式(method_name)
+        from .models import PlanItem
+        method = (PlanItem.objects.filter(plan__seq=plan_seq)
+                  .exclude(method_name="")
+                  .values_list("method_name", flat=True).first())
+        if method:
+            fallback, _ = mode_from_channel(method)
+            if fallback:
+                mode = fallback
+                mode_how = f"渠道名未带方式,按计划运输方式「{method}」"
     tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
     est = ((datetime.date.today()
             + datetime.timedelta(days=1 + aging + BUFFER_DAYS)).isoformat()
