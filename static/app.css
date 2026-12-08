@@ -38,6 +38,26 @@ a:hover { text-decoration: underline; }
 .topbar nav a.active { background: var(--surface); font-weight: 600; }
 .topbar nav .sep { width: 1px; background: var(--line); margin: .3rem .5rem; }
 
+/* 导航分组 */
+.topbar nav details.nav-group { position: relative; }
+.topbar nav summary {
+  list-style: none; cursor: pointer; padding: .3rem .55rem; border-radius: 6px;
+  white-space: nowrap;
+}
+.topbar nav summary::-webkit-details-marker { display: none; }
+.topbar nav summary::after { content: " ▾"; font-size: 10px; opacity: .6; }
+.topbar nav summary:hover, .topbar nav details[open] summary { background: var(--surface); }
+.topbar nav details[open] summary { font-weight: 600; }
+.nav-menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 30;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .08); padding: .3rem;
+  display: flex; flex-direction: column; min-width: 170px;
+}
+.nav-menu a { padding: .3rem .5rem; border-radius: 4px; white-space: nowrap; }
+.nav-menu a:hover { background: var(--surface); text-decoration: none; }
+.nav-menu a.active { background: var(--surface); font-weight: 600; }
+
 main.page { max-width: 1280px; margin: 0 auto; padding: 1.2rem 1.2rem 4rem; }
 h1 { font-size: 20px; margin: 0 0 .4rem; }
 h2 { font-size: 15px; margin: 1.6rem 0 .4rem; }

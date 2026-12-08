@@ -12,26 +12,44 @@
   <span class="brand">见素物流</span>
   <nav>
     <a href="{% url 'quotes:preview' %}" class="{% if request.path == '/quotes/preview/' %}active{% endif %}">发货计划预览</a>
-    <a href="{% url 'lingxing:progress' %}" class="{% if request.path == '/lingxing/progress/' %}active{% endif %}">进度</a>
-    <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">统筹起始台</a>
-    <a href="{% url 'lingxing:packing' %}" class="{% if request.path == '/lingxing/packing/' %}active{% endif %}">装箱</a>
-    <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
-    <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">头程物流配送设置</a>
-    <a href="{% url 'lingxing:customs-missing' %}" class="{% if request.path == '/lingxing/customs-missing/' %}active{% endif %}">补全货件信息</a>
-    <a href="{% url 'lingxing:labels' %}" class="{% if request.path == '/lingxing/labels/' %}active{% endif %}">FBA标签</a>
-    <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">物流发票</a>
-    <a href="{% url 'lingxing:track' %}" class="{% if request.path == '/lingxing/track/' %}active{% endif %}">追踪</a>
-    <a href="{% url 'lingxing:sp' %}" class="{% if request.path == '/lingxing/sp/' %}active{% endif %}">发货单</a>
-    <a href="{% url 'lingxing:fw' %}" class="{% if request.path == '/lingxing/fw/' %}active{% endif %}">货代</a>
-    <a href="{% url 'carriers:index' %}" class="{% if request.path == '/carriers/' %}active{% endif %}">物流商</a>
-    <a href="{% url 'lingxing:assets' %}" class="{% if request.path == '/lingxing/assets/' %}active{% endif %}">商品库</a>
-    {% if is_admin %}<a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>{% endif %}
-    <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>
-    <span class="sep"></span>
-    <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价表导入</a>
-    <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">渠道经济性对比</a>
-    <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">渠道时效性对比</a>
-    <span class="sep"></span>
+    <details class="nav-group">
+      <summary>发货流程</summary>
+      <div class="nav-menu">
+        <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">统筹起始台</a>
+        <a href="{% url 'lingxing:packing' %}" class="{% if request.path == '/lingxing/packing/' %}active{% endif %}">装箱</a>
+        <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
+        <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">头程物流配送设置</a>
+        <a href="{% url 'lingxing:customs-missing' %}" class="{% if request.path == '/lingxing/customs-missing/' %}active{% endif %}">补全货件信息</a>
+        <a href="{% url 'lingxing:labels' %}" class="{% if request.path == '/lingxing/labels/' %}active{% endif %}">FBA标签</a>
+        <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">物流发票</a>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>追踪发货</summary>
+      <div class="nav-menu">
+        <a href="{% url 'lingxing:progress' %}" class="{% if request.path == '/lingxing/progress/' %}active{% endif %}">进度</a>
+        <a href="{% url 'lingxing:track' %}" class="{% if request.path == '/lingxing/track/' %}active{% endif %}">追踪</a>
+        <a href="{% url 'lingxing:sp' %}" class="{% if request.path == '/lingxing/sp/' %}active{% endif %}">发货单</a>
+        <a href="{% url 'lingxing:fw' %}" class="{% if request.path == '/lingxing/fw/' %}active{% endif %}">货代</a>
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>数据</summary>
+      <div class="nav-menu">
+        <a href="{% url 'carriers:index' %}" class="{% if request.path == '/carriers/' %}active{% endif %}">物流商</a>
+        <a href="{% url 'lingxing:assets' %}" class="{% if request.path == '/lingxing/assets/' %}active{% endif %}">商品库</a>
+        <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>
+        {% if is_admin %}<a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>{% endif %}
+      </div>
+    </details>
+    <details class="nav-group">
+      <summary>报价</summary>
+      <div class="nav-menu">
+        <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价表导入</a>
+        <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">渠道经济性对比</a>
+        <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">渠道时效性对比</a>
+      </div>
+    </details>
     <a href="{% url 'lingxing:index' %}" class="{% if request.path == '/lingxing/' %}active{% endif %}">自检</a>
   </nav>
 </header>
