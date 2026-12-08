@@ -200,6 +200,27 @@ def _plan_choices():
     return out
 
 
+def _packing_defaults(items) -> dict:
+    """装箱默认箱规:计划行自带 cg_* 优先,缺的字段回退商品库箱规。"""
+    raw = items[0].raw_json if items else {}
+    out = {"length": raw.get("cg_box_length") or "",
+           "width": raw.get("cg_box_width") or "",
+           "height": raw.get("cg_box_height") or "",
+           "weight": raw.get("cg_box_weight") or ""}
+    if all(out.values()):
+        return out
+    skus = [it.sku for it in items if it.sku]
+    for p in Product.objects.filter(sku__in=skus).order_by("sku"):
+        if p.box_l and p.box_w and p.box_h:
+            out["length"] = out["length"] or p.box_l
+            out["width"] = out["width"] or p.box_w
+            out["height"] = out["height"] or p.box_h
+            out["weight"] = out["weight"] or (p.box_weight or "")
+            if all(out.values()):
+                break
+    return out
+
+
 @staff_member_required
 def packing_page(request):
     plans = _plan_choices()
@@ -208,13 +229,7 @@ def packing_page(request):
            "boxes": [], "defaults": {}, "archive": None}
     if plan:
         items = list(PlanItem.objects.filter(plan__seq=plan))
-        raw = items[0].raw_json if items else {}
-        ctx["defaults"] = {
-            "length": raw.get("cg_box_length") or "",
-            "width": raw.get("cg_box_width") or "",
-            "height": raw.get("cg_box_height") or "",
-            "weight": raw.get("cg_box_weight") or "",
-        }
+        ctx["defaults"] = _packing_defaults(items)
         link, err = packing_ops.sta_link(plan)
         if err:
             ctx["error"] = err
