@@ -300,29 +300,42 @@ def preview(request):
             chosen = ctx["product_sel"]
         else:
             chosen = "" if has_generic else (products[0] if products else "")
-        sections = econ_sections(ctx["country"], chosen)
-        fallback_note = ""
-        if not sections and products:
-            for p in products:
-                secs = econ_sections(ctx["country"], p)
-                if secs:
-                    fallback_note = (f"「{ctx['product_sel'] or '通用渠道'}」没有可用价格段,"
-                                     f"已自动切到「{p}」")
-                    chosen, sections = p, secs
-                    break
-        ctx["filter_note"] = fallback_note
         try:
             max_days = int(ctx["days"]) if ctx["days"] else 0
         except ValueError:
             max_days, ctx["error"] = 0, "最晚天数必须是整数"
-        filtered = []
-        for sec in sections:
-            rows = [r for r in sec["rows"]
-                    if (not ctx["mode"] or r["mode"] == ctx["mode"])
-                    and (not ctx["tax"] or r["tax"] == ctx["tax"])
-                    and (not max_days or (r["hi"] is not None and r["hi"] <= max_days))]
-            if rows:
-                filtered.append({**sec, "rows": rows, "n": len(rows)})
+
+        def _tax_key(value: str) -> str:
+            return (value or "").replace("/", "").replace(" ", "")
+
+        def _apply(secs: list) -> list:
+            out = []
+            for sec in secs:
+                rows = [r for r in sec["rows"]
+                        if (not ctx["mode"] or r["mode"] == ctx["mode"])
+                        and (not ctx["tax"]
+                             or _tax_key(r["tax"]) == _tax_key(ctx["tax"]))
+                        and (not max_days
+                             or (r["hi"] is not None and r["hi"] <= max_days))]
+                if rows:
+                    out.append({**sec, "rows": rows, "n": len(rows)})
+            return out
+
+        sections = econ_sections(ctx["country"], chosen)
+        filtered = _apply(sections)
+        fallback_note = ""
+        if not filtered:
+            # 当前产品筛选无结果:在该国家其它产品 sheet 里找,命中再切
+            for p in products:
+                if p == chosen:
+                    continue
+                secs = econ_sections(ctx["country"], p)
+                got = _apply(secs)
+                if got:
+                    fallback_note = (f"「{ctx['product_sel'] or '通用渠道'}」没有符合"
+                                     f"条件的渠道,已切到「{p}」")
+                    chosen, sections, filtered = p, secs, got
+                    break
         if not filtered and sections:
             conds = []
             if ctx["mode"]:
