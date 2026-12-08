@@ -1,4 +1,4 @@
-# Jiansu logistics - local LAN server
+# Jiansu logistics - local LAN server (bundles the Lingxing SOCKS tunnel)
 # Usage: run this script, or point a Startup shortcut at it.
 # ASCII-only comments: Windows PowerShell 5.1 reads BOM-less files as ANSI,
 # Chinese path literals would be garbled. Paths derive from $PSScriptRoot.
@@ -8,12 +8,34 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
+# --- 1) Lingxing SOCKS tunnel (ssh -D 1080 to the IP-whitelisted server) ---
+# Start it only if 1080 is not already listening, so reruns never double-up.
+try {
+    $listening = Get-NetTCPConnection -LocalPort 1080 -State Listen -ErrorAction SilentlyContinue
+    if (-not $listening) {
+        $key = Join-Path $env:USERPROFILE '.ssh\aliyun_key'
+        $gitSsh = 'C:\Program Files\Git\usr\bin\ssh.exe'
+        $winSsh = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
+        $ssh = if (Test-Path $gitSsh) { $gitSsh } else { $winSsh }
+        Start-Process -FilePath $ssh -WindowStyle Hidden -ArgumentList @(
+            '-i', $key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+            '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes',
+            '-N', '-D', '127.0.0.1:1080', 'root@120.24.36.83')
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 500
+            if (Get-NetTCPConnection -LocalPort 1080 -State Listen -ErrorAction SilentlyContinue) { break }
+        }
+    }
+} catch {
+    # Tunnel failure must not block the web UI; Lingxing calls will show errors.
+}
+
+# --- 2) Django via waitress ---
 $env:DJANGO_DEBUG = '0'
 $env:DJANGO_SSL_REDIRECT = '0'      # plain HTTP on LAN
 $env:DJANGO_COOKIE_SECURE = '0'     # otherwise login cookie is not stored
 $env:DJANGO_ALLOWED_HOSTS = '192.168.0.157,127.0.0.1,localhost'
 $env:AUTO_SYNC = '1'                # plans every 30s, shipments every 10min
-# Lingxing API needs the SOCKS tunnel (ssh -D 1080 to the cloud server).
 $env:HTTPS_PROXY = 'socks5h://127.0.0.1:1080'
 $env:HTTP_PROXY = 'socks5h://127.0.0.1:1080'
 $env:NO_PROXY = '127.0.0.1,localhost'
