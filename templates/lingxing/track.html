@@ -5,7 +5,7 @@
 <p class="muted"><a href="{% url 'lingxing:track-watch' %}">待追踪计划批量查码总览 →</a></p>
 
 <form method="get" class="row">
-  <select name="plan" onchange="this.form.submit()">
+  <select name="plan" onchange="this.form.requestSubmit()">
     <option value="">— 选发货计划 —</option>
     {% for p in plans %}
       <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>

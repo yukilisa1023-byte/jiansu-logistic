@@ -5,7 +5,7 @@
 <p class="muted">一次列全前置条件;红=必须先处理,黄=可继续但后面会卡,绿=正常。</p>
 
 <form method="get" class="row">
-  <select name="plan" onchange="this.form.submit()">
+  <select name="plan" onchange="this.form.requestSubmit()">
     <option value="">— 选发货计划 —</option>
     {% for p in plans %}
       <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>

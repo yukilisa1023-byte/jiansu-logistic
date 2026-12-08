@@ -4,7 +4,7 @@
 <h1>商品库 / 报关行</h1>
 
 <form method="get" class="row">
-  <select name="tab" onchange="this.form.submit()">
+  <select name="tab" onchange="this.form.requestSubmit()">
     <option value="products" {% if tab == 'products' %}selected{% endif %}>产品</option>
     <option value="listings" {% if tab == 'listings' %}selected{% endif %}>MSKU 映射</option>
     <option value="customs" {% if tab == 'customs' %}selected{% endif %}>报关行</option>

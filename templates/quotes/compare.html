@@ -11,7 +11,7 @@
   {% if products or generic %}
   <form method="get" class="row" style="margin:0">
     <input type="hidden" name="country" value="{{ country }}">
-    <select name="product" onchange="this.form.submit()">
+    <select name="product" onchange="this.form.requestSubmit()">
       {% if generic %}<option value="通用" {% if not product %}selected{% endif %}>通用渠道(原始货代表)</option>{% endif %}
       {% for p in products %}
         <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>

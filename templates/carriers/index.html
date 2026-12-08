@@ -109,7 +109,7 @@
 
 <h2>事故记录</h2>
 <form method="get" class="row">
-  <select name="carrier" onchange="this.form.submit()">
+  <select name="carrier" onchange="this.form.requestSubmit()">
     <option value="">全部物流商</option>
     {% for c in carriers %}<option value="{{ c.name }}" {% if c.name == inc_carrier %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
   </select>
