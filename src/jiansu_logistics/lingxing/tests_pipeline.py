@@ -42,6 +42,16 @@ class PipelineTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "统筹起始台")
 
+    @patch("jiansu_logistics.lingxing.views.plan_stages", return_value=[])
+    def test_pipeline_page_online_flag(self, stages) -> None:
+        user = get_user_model().objects.create_user("_staff_pipe2", password="x",
+                                                    is_staff=True)
+        self.client.force_login(user)
+        resp = self.client.get(reverse("lingxing:pipeline"), {"online": "1"})
+        self.assertEqual(resp.status_code, 200)
+        stages.assert_called_once_with(50, online=True)
+        self.assertContains(resp, "已在线校准")
+
     def test_customs_missing_page_renders(self) -> None:
         user = get_user_model().objects.create_user("_staff_cm", password="x",
                                                     is_staff=True)

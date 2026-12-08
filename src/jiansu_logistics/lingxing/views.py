@@ -86,7 +86,9 @@ NATION_CODE = {"德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT"
 
 @staff_member_required
 def pipeline_page(request):
-    return render(request, "lingxing/pipeline.html", {"rows": plan_stages(50)})
+    online = request.GET.get("online") == "1"
+    return render(request, "lingxing/pipeline.html", {
+        "rows": plan_stages(50, online=online), "online": online})
 
 
 @staff_member_required
