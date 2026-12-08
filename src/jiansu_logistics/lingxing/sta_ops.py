@@ -255,6 +255,8 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
     # 按报错把 prepOwner/prepTypes/prepCategory 改成领星要求的选项,最多纠正两轮
     import re
 
+    fixes: list[str] = []
+
     def _apply_prep_fixes(message: str) -> bool:
         patched = False
 
@@ -262,14 +264,16 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
             nonlocal patched
             for it in body["inboundPlanItems"]:
                 if it.get("msku") == msku and it.get(key) != value:
+                    old = it.get(key)
                     it[key] = value
+                    fixes.append(f"{msku}.{key}: {old!r} -> {value!r}")
                     patched = True
                     return True
             return False
 
         for m in re.finditer(r"商品([^\s:：。]+):prepOwner应选择下述选项之一\[([^\]]+)\]", message):
             opts = [x.strip() for x in m.group(2).split("、") if x.strip()]
-            if opts:
+            if len(opts) == 1:  # 多候选取第一个 = 猜测,停下面板人工选
                 _set(m.group(1), "prepOwner", opts[0])
         for m in re.finditer(r"商品([^\s:：。]+)[:：]prepTypes改为\[([^\]]+)\]", message):
             opts = [x.strip() for x in re.split(r"[,、]", m.group(2)) if x.strip()]
@@ -286,6 +290,14 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
         if not _apply_prep_fixes(err):
             break
         data, err = client.call(CREATE_PATH, body)
+    if fixes:
+        try:
+            from jiansu_logistics.audit.models import log_action
+            log_action("sta.prep_fix", target=plan_name or str(sid),
+                       detail=json.dumps(fixes, ensure_ascii=False)[:500],
+                       actor="cli")
+        except Exception:  # noqa: BLE001
+            pass
     if err:
         if not any(x in err for x in _UNCERTAIN):
             clear_pending(sid, plan_name)

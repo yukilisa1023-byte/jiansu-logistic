@@ -128,8 +128,10 @@ def tier_rows(country: str, product: str) -> list[dict]:
             "time": "", "lo": None, "hi": None,
             "p20": None, "p50": None, "p100": None,
             "tax": tax_of(q.channel), "bands": [],
-            "op_fee": q.carrier.op_fee,
+            "op_fee": q.carrier.op_fee, "currency": q.currency or "CNY",
         })
+        if row["currency"] != (q.currency or "CNY"):
+            row["currency"] = "MIX"
         if q.transit_min is not None:
             row["lo"] = q.transit_min if row["lo"] is None else min(row["lo"], q.transit_min)
             row["hi"] = q.transit_max if row["hi"] is None else max(row["hi"], q.transit_max)
@@ -162,10 +164,17 @@ def competition_ranks(vals: list) -> dict:
 
 
 def _rank_rows(rows: list[dict]) -> None:
-    for w in WEIGHTS:
-        ranks = competition_ranks([r.get(f"p{w}") for r in rows])
-        for r in rows:
-            r[f"r{w}"] = ranks.get(r.get(f"p{w}"), "")
+    """同运输方式、同币种内排名;混币种不互相比。"""
+    from collections import defaultdict
+
+    buckets: dict[tuple, list] = defaultdict(list)
+    for r in rows:
+        buckets[(r["mode"], r.get("currency") or "CNY")].append(r)
+    for bucket in buckets.values():
+        for w in WEIGHTS:
+            ranks = competition_ranks([r.get(f"p{w}") for r in bucket])
+            for r in bucket:
+                r[f"r{w}"] = ranks.get(r.get(f"p{w}"), "")
 
 
 def econ_sections(country: str, product: str) -> list[dict]:

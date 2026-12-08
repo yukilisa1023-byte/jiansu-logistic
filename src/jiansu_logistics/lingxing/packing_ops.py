@@ -232,7 +232,11 @@ def factory_boxes(plan_seq: str) -> tuple[list[dict] | None, str | None]:
         return None, "本地没有该计划的行,先同步计划"
     boxes, missing = [], []
     for it in items:
-        p = Product.objects.filter(sku=it.sku).first()
+        prods = list(Product.objects.filter(sku=it.sku))
+        if len(prods) > 1:
+            missing.append(f"{it.msku}(同 SKU 多条产品档案,先认款)")
+            continue
+        p = prods[0] if prods else None
         if not p or not (p.box_l and p.box_w and p.box_h and p.box_weight):
             missing.append(f"{it.msku}(缺箱规)")
             continue
@@ -241,7 +245,12 @@ def factory_boxes(plan_seq: str) -> tuple[list[dict] | None, str | None]:
         if qty <= 0 or per <= 0:
             missing.append(f"{it.msku}(缺每箱数量)")
             continue
-        nb = max(int(it.box_num or 0), math.ceil(qty / per))
+        expected = math.ceil(qty / per)
+        if it.box_num and int(it.box_num) != expected:
+            missing.append(f"{it.msku}(计划箱数 {it.box_num} 与每箱 {per} 件算出的 "
+                           f"{expected} 箱不一致,先人工确认)")
+            continue
+        nb = expected
         remaining = qty
         for _ in range(nb):
             take = min(per, remaining)

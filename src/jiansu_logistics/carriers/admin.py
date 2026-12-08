@@ -11,6 +11,18 @@ class CarrierAdmin(admin.ModelAdmin):
     list_editable = ("op_fee",)
     search_fields = ("name", "contact", "manual_note")
 
+    def save_model(self, request, obj, form, change):
+        before = None
+        if change and "op_fee" in form.changed_data:
+            before = Carrier.objects.filter(pk=obj.pk).values_list("op_fee", flat=True).first()
+        super().save_model(request, obj, form, change)
+        if change and "op_fee" in form.changed_data:
+            from jiansu_logistics.audit.models import log_action
+            log_action("carrier.op_fee", target=obj.name,
+                       before={"op_fee": str(before)},
+                       after={"op_fee": str(obj.op_fee)},
+                       actor=request.user.get_username())
+
 
 @admin.register(CarrierIncident)
 class CarrierIncidentAdmin(admin.ModelAdmin):

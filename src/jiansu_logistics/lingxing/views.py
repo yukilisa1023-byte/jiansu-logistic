@@ -47,8 +47,9 @@ def _audit(request, action: str, target: str = "", detail: str = "",
         log_action(action, target=str(target or ""), detail=str(detail or ""),
                    before=before, after=after,
                    actor=request.user.get_username())
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception as e:  # noqa: BLE001 —— 审计失败不影响业务,但要留痕
+        import sys
+        print(f"[audit] 写审计失败: {e.__class__.__name__}: {e}", file=sys.stderr)
 
 
 from jiansu_logistics.roles import can_write as _can_write  # noqa: E402
@@ -240,6 +241,8 @@ def _packing_defaults(items) -> dict:
     if all(out.values()):
         return out
     skus = [it.sku for it in items if it.sku]
+    if len(set(skus)) != 1:
+        return out  # 混装计划不同 SKU 箱规不同,不拿其中一个冒充默认值
     for p in Product.objects.filter(sku__in=skus).order_by("sku"):
         if p.box_l and p.box_w and p.box_h:
             out["length"] = out["length"] or p.box_l
@@ -562,14 +565,18 @@ def sp_page(request):
                 out = _run_cmd("sp_find", flag=flag)
         elif action == "send":
             sns = [x.strip() for x in (request.POST.get("shipment_nos") or "").split(",") if x.strip()]
+            confirm = (request.POST.get("confirm") or "").strip()
             if not sns:
                 err = "填发货单号(逗号分隔)"
+            elif not confirm:
+                err = "发货要原样再输一次发货单号确认"
             else:
-                data, serr = sp_ops.send_goods(sns)
-                out = serr or _json.dumps(data, ensure_ascii=False)
-                if not serr:
+                out = _run_cmd("sp_send", sn=",".join(sns), confirm=confirm)
+                if "[CommandError]" in out or "[Exception]" in out:
+                    err, out = out, ""
+                else:
                     _audit(request, "sp.send", ",".join(sns),
-                           after={"result": data})
+                           after={"output": out[-300:]})
 
     return render(request, "lingxing/sp.html", {
         "plans": _plan_choices(), "plan": plan, "spec": spec,

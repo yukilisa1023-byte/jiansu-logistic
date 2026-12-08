@@ -2,16 +2,17 @@
 {% block title %}渠道经济性对比 · 见素物流{% endblock %}
 {% block content %}
 <h1>渠道经济性对比</h1>
-<p class="muted">按运输方式分组,组内按 20KG 价排序;20/50/100KG 单价与并列排名。价格单位 CNY/kg。数据来自报价表导入。</p>
+<p class="muted">按运输方式分组,组内按 20KG 价排序;20/50/100KG 单价与并列排名。单价按行内币种,不换算;排名只在同币种内比较。数据来自报价表导入。</p>
 
 <div class="row">
   {% for c in countries %}
     <a href="?country={{ c }}" class="{% if c == country %}cluster{% endif %}">{% if c == 'DE' %}德国{% elif c == 'FR' %}法国{% elif c == 'GB' %}英国{% elif c == 'ES' %}西班牙{% else %}{{ c }}{% endif %}</a>
   {% endfor %}
-  {% if products %}
+  {% if products or generic %}
   <form method="get" class="row" style="margin:0">
     <input type="hidden" name="country" value="{{ country }}">
     <select name="product" onchange="this.form.submit()">
+      {% if generic %}<option value="通用" {% if not product %}selected{% endif %}>通用渠道(原始货代表)</option>{% endif %}
       {% for p in products %}
         <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>
       {% endfor %}
@@ -28,8 +29,8 @@
   <div class="cluster">{{ s.label }}({{ s.n }} 条渠道)</div>
   <table>
     <thead><tr>
-      <th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th>
-      <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
+      <th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>币种</th>
+      <th class="num">20KG单价</th><th class="num">50KG单价</th><th class="num">100KG单价</th>
       <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
     </tr></thead>
     <tbody>
@@ -37,7 +38,7 @@
       <tr>
         <td>{{ x.prov }}</td>
         <td class="path">{{ x.channel_lx|default:x.path }}</td>
-        <td>{{ x.time }}</td>
+        <td>{{ x.time }}</td><td>{{ x.currency }}</td>
         <td class="num"><b>{{ x.p20|default:"-" }}</b></td>
         <td class="num">{{ x.p50|default:"-" }}</td>
         <td class="num">{{ x.p100|default:"-" }}</td>

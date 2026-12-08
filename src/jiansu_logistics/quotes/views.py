@@ -85,11 +85,11 @@ def index(request):
 
 
 def _workbook_countries() -> list[str]:
-    """有产品分表的国家,按四国工作簿顺序排。"""
+    """有产品分表的国家:四国工作簿顺序在前,其余有数据的国家追加。"""
     have = set(Quote.objects.exclude(product="")
                .values_list("country", flat=True).distinct())
     ordered = [c for c in ("DE", "FR", "GB", "ES") if c in have]
-    return ordered or sorted(have)[:4]
+    return ordered + sorted(have - set(ordered))
 
 
 def _country_products(country: str) -> list[str]:
@@ -99,42 +99,52 @@ def _country_products(country: str) -> list[str]:
                 .values_list("product", flat=True).distinct().order_by("product"))
 
 
-def _pick(country: str, product: str) -> tuple[str, str, list, list]:
+def _has_generic(country: str) -> bool:
+    return bool(country and Quote.objects.filter(country=country, product="").exists())
+
+
+def _pick(country: str, product: str) -> tuple[str, str, list, list, bool]:
     countries = _workbook_countries()
     country = (country or (countries[0] if countries else "")).upper()
     if country not in countries:
         country = countries[0] if countries else ""
     products = _country_products(country)
-    product = (product or (products[0] if products else "")).strip()
-    if product not in products:
+    generic = _has_generic(country)
+    requested = (product or "").strip()
+    if requested == "通用":
+        product = "" if generic else (products[0] if products else "")
+    elif requested in products:
+        product = requested
+    else:
         product = products[0] if products else ""
-    return country, product, countries, products
+    return country, product, countries, products, generic
 
 
 @staff_member_required
 def compare(request):
     """经济性排名(对齐「物流渠道产品经济性排名」工作簿)。"""
-    country, product, countries, products = _pick(
+    country, product, countries, products, generic = _pick(
         request.GET.get("country") or "", request.GET.get("product") or "")
-    sections = econ_sections(country, product) if country and product else []
+    sections = econ_sections(country, product) if country and (product or generic) else []
     return render(request, "quotes/compare.html", {
         "country": country, "product": product, "countries": countries,
-        "products": products, "sections": sections})
+        "products": products, "generic": generic, "sections": sections})
 
 
 @staff_member_required
 def tiers(request):
     """时效分层(对齐「物流时效性对比」工作簿)。"""
-    country, product, countries, products = _pick(
+    country, product, countries, products, generic = _pick(
         request.GET.get("country") or "", request.GET.get("product") or "")
     clusters, cross, unknown = ([], [], [])
-    if country and product:
+    if country and (product or generic):
         clusters, cross, unknown = tier_clusters(country, product)
         if unknown:
             clusters = clusters + [{"label": "未知时效(源表没写)", "rows": unknown}]
     return render(request, "quotes/tiers.html", {
         "country": country, "product": product, "countries": countries,
-        "products": products, "clusters": clusters, "cross": cross})
+        "products": products, "generic": generic,
+        "clusters": clusters, "cross": cross})
 
 
 MAX_UPLOAD = 20 * 1024 * 1024

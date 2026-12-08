@@ -35,6 +35,7 @@
   <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="send">
   <label class="row" style="margin:0">发货单号(逗号分隔;进度页「去发货」会带过来)
     <input name="shipment_nos" value="{{ sn_input }}" size="40" placeholder="SP…,SP…"></label>
+  <input name="confirm" placeholder="原样再输一次发货单号(确认)" size="26">
   <button class="danger">4. 发货并扣库存</button>
 </form>
 {% elif plan %}<p class="muted">只读账号:不能生成/发货</p>{% endif %}

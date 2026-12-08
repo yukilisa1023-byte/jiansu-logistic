@@ -243,7 +243,7 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
 
     # ⓪ 先抓旧箱子(作废后读不到);线上失败退回本地归档
     old_boxes = []
-    cap, _ = packing_ops.capture(sid, old_pid)
+    cap, cap_err = packing_ops.capture(sid, old_pid)
     if cap:
         old_boxes = (cap["packageGroupings"] or [{}])[0].get("boxes") or []
     if not old_boxes:
@@ -251,10 +251,14 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
         old_boxes = arch.get("boxes") or []
     if not old_boxes:
         # 原厂包装:计划每箱数量 + 商品库箱规,旧任务没箱时兜底
-        fboxes, ferr = packing_ops.factory_boxes(plan_seq)
+        fboxes, _ferr = packing_ops.factory_boxes(plan_seq)
         if fboxes:
             old_boxes = fboxes
             _log(plan_seq, f"旧任务无箱,按原厂包装生成 {len(fboxes)} 箱")
+    if not old_boxes:
+        reason = f"(读旧任务装箱失败: {cap_err})" if cap_err else "(旧任务无箱)"
+        return None, (f"{reason} 本地也没有归档/原厂包装数据,不能作废重建;"
+                      "先在装箱页补箱或人工确认")
 
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:

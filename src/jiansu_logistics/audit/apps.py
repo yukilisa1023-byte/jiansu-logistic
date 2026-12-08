@@ -41,11 +41,13 @@ class AuditConfig(AppConfig):
             cli = Path(sys.argv[0]).name.lower() == "manage.py" if sys.argv else False
             if not cli or name in SKIP or "test" in sys.argv[1:2]:
                 return orig(self, *args, **options)
+            secret_keys = ("password", "secret", "token", "key", "credential")
             safe = {k: v for k, v in options.items()
                     if isinstance(v, (str, int, float, bool, type(None)))
                     and k not in ("verbosity", "settings", "pythonpath",
                                   "traceback", "no_color", "force_color",
-                                  "skip_checks")}
+                                  "skip_checks")
+                    and not any(s in k.lower() for s in secret_keys)}
             try:
                 ret = orig(self, *args, **options)
             except Exception as e:  # noqa: BLE001 —— 先记失败再抛

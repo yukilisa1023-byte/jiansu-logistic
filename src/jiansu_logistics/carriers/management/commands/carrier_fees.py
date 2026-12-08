@@ -20,6 +20,7 @@ from jiansu_logistics.carriers.services import carrier_for_name
 def fees_from_workbook(path: Path) -> dict[str, Decimal]:
     wb = load_workbook(path, data_only=True)
     out: dict[str, Decimal] = {}
+    conflicts: list[tuple[str, Decimal, Decimal]] = []
     for name in wb.sheetnames:
         ws = wb[name]
         header, ci, fi = None, None, None
@@ -36,9 +37,16 @@ def fees_from_workbook(path: Path) -> dict[str, Decimal]:
             if not carrier or not fee:
                 continue
             try:
-                out.setdefault(carrier, Decimal(fee))
+                val = Decimal(fee)
             except InvalidOperation:
                 continue
+            if carrier in out and out[carrier] != val:
+                conflicts.append((carrier, out[carrier], val))
+                continue
+            out[carrier] = val
+    for carrier, a, b in conflicts:
+        out.pop(carrier, None)
+        print(f"[冲突] {carrier}: 多个 sheet 操作费不一致 {a} / {b},不自动落库")
     return out
 
 
