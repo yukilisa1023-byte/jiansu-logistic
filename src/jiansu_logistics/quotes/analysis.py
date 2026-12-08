@@ -137,7 +137,11 @@ def tier_rows(country: str, product: str) -> list[dict]:
             row["currency"] = "MIX"
         if q.transit_min is not None:
             row["lo"] = q.transit_min if row["lo"] is None else min(row["lo"], q.transit_min)
-            row["hi"] = q.transit_max if row["hi"] is None else max(row["hi"], q.transit_max)
+            if q.transit_max is not None:
+                row["hi"] = (q.transit_max if row["hi"] is None
+                             else max(row["hi"], q.transit_max))
+            elif row["hi"] is None:
+                row["hi"] = q.transit_min   # 只有下限:按起送天展示,不崩
         if q.weight_min is not None and q.price is not None:
             row["bands"].append((float(q.weight_min),
                                  float(q.weight_max) if q.weight_max is not None else None,

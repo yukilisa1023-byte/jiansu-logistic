@@ -302,6 +302,7 @@ class Command(BaseCommand):
         need_tax = "递延" in tax or "自税" in tax
         slowest, unknown = None, 0
         best_by_channel: dict[tuple, dict] = {}
+        credit_cache: dict[int, tuple[float, str]] = {}
         for q in rows:
             qtax = tax_of(q.channel)
             if tax:
@@ -314,20 +315,27 @@ class Command(BaseCommand):
                     unknown += 1
                     continue
                 if q.transit_max > days:
-                    slowest = q if slowest is None else slowest
+                    if slowest is None or q.transit_max < slowest.transit_max:
+                        slowest = q
                     continue
             price = Decimal(str(q.price or 0))
             freight = price * Decimal(str(weight))
             if q.min_charge:
                 freight = max(freight, Decimal(str(q.min_charge)))
             carrier = q.carrier
-            score, grade = _credit(carrier)
+            cached = credit_cache.get(carrier.pk)
+            if cached is None:
+                cached = _credit(carrier)
+                credit_cache[carrier.pk] = cached
+            score, grade = cached
             ch_key = (carrier.name, q.channel_original or q.channel, q.mode)
             item = {
                 "carrier": carrier.name, "channel": q.channel_original or q.channel,
                 "mode": MODES.get(q.mode, q.mode), "tax": qtax or "未标注",
                 "transit": (f"{q.transit_min}-{q.transit_max}天"
-                            if q.transit_min is not None else "未知"),
+                            if q.transit_max is not None
+                            else (f"{q.transit_min}天起"
+                                  if q.transit_min is not None else "未知")),
                 "price": price, "freight": freight, "grade": grade, "score": score,
             }
             old = best_by_channel.get(ch_key)
