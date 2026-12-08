@@ -10,7 +10,7 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from jiansu_logistics.forwarders import portal
+from jiansu_logistics.forwarders import portal, session
 from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
 from jiansu_logistics.lingxing import labels_ops, packing_ops, sta_ops, track_ops
 from jiansu_logistics.lingxing.labels_summary import goods_by_box
@@ -92,9 +92,9 @@ class Command(BaseCommand):
         if not site:
             return {"warning": f"{code}: {unknown_site_hint(provider)}"}
         try:
-            rows = portal.find_by_fba(site, code)
+            rows = session.call(site, lambda: portal.find_by_fba(site, code))
         except portal.SessionExpired as e:
-            raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+            raise CommandError(f"{e}\n自动重登失败,先跑: fw_login --site {site}")
         if not rows:
             return {"warning": f"{code} @ {site}: 还没下单"}
         ids = [r["_id"] for r in rows]
@@ -106,7 +106,11 @@ class Command(BaseCommand):
         goods = goods_by_box(boxes or [], name_by_sku)
         sn = rows[0]["运单号"]
         out_dir = Path(settings.BASE_DIR) / "data" / "fw_labels" / site / plan
-        path, err = portal.download_labels(site, ids, out_dir)
+        try:
+            path, err = session.call(
+                site, lambda: portal.download_labels(site, ids, out_dir))
+        except portal.SessionExpired as e:
+            raise CommandError(f"{code} 下载标签时会话失效: {e}")
         if err:
             raise CommandError(f"{code} 下载标签失败: {err}")
         return {

@@ -7,8 +7,38 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
 
-from . import feishu, form_builder, portal, template_scan
+from . import feishu, form_builder, portal, session, template_scan
 from .sites import site_for_provider
+
+
+class SessionRetryTest(SimpleTestCase):
+    def setUp(self) -> None:
+        session._LOGGED.clear()
+
+    def test_relogin_then_retry(self) -> None:
+        calls = []
+
+        def fn():
+            calls.append(1)
+            if len(calls) == 1:
+                raise portal.SessionExpired("会话失效")
+            return "ok"
+
+        with patch.object(session, "login", return_value=(True, "")):
+            self.assertEqual(session.call("百易", fn), "ok")
+        self.assertEqual(len(calls), 2)
+
+    def test_relogin_failure_reraises(self) -> None:
+        with patch.object(session, "login", return_value=(False, "登录失败")):
+            with self.assertRaises(portal.SessionExpired):
+                session.call("欧克", lambda: (_ for _ in ()).throw(
+                    portal.SessionExpired("会话失效")))
+
+    def test_relogin_once_per_site(self) -> None:
+        with patch.object(session, "login", return_value=(True, "")) as login:
+            session.relogin_once("百易")
+            session.relogin_once("百易")
+        login.assert_called_once()
 
 
 class PortalParseTest(SimpleTestCase):
@@ -54,7 +84,7 @@ class PortalParseTest(SimpleTestCase):
 
     def test_login_passes_site_url(self) -> None:
         from django.core.management import call_command
-        with patch("jiansu_logistics.forwarders.management.commands.fw_login.subprocess.call",
+        with patch("jiansu_logistics.forwarders.session.subprocess.call",
                    return_value=0) as call:
             call_command("fw_login", site="欧克", stdout=io.StringIO())
         args = call.call_args[0][0]
