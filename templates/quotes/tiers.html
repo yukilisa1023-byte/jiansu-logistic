@@ -26,7 +26,7 @@
     <thead><tr>
       <th>路径</th><th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>税制</th>
       <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
-      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
+      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th><th class="num">单票操作费元/票</th>
     </tr></thead>
     <tbody>
     {% for x in c.rows %}
@@ -40,6 +40,7 @@
         <td class="num">{{ x.r20|default:"-" }}</td>
         <td class="num">{{ x.r50|default:"-" }}</td>
         <td class="num">{{ x.r100|default:"-" }}</td>
+        <td class="num">{{ x.op_fee|default_if_none:"-" }}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -52,7 +53,7 @@
     <thead><tr>
       <th>路径</th><th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>税制</th>
       <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
-      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
+      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th><th class="num">单票操作费元/票</th>
     </tr></thead>
     <tbody>
     {% for x in c.rows %}
@@ -66,6 +67,7 @@
         <td class="num">{{ x.r20|default:"-" }}</td>
         <td class="num">{{ x.r50|default:"-" }}</td>
         <td class="num">{{ x.r100|default:"-" }}</td>
+        <td class="num">{{ x.op_fee|default_if_none:"-" }}</td>
       </tr>
     {% endfor %}
     </tbody>

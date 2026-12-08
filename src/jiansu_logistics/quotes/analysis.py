@@ -128,6 +128,7 @@ def tier_rows(country: str, product: str) -> list[dict]:
             "time": "", "lo": None, "hi": None,
             "p20": None, "p50": None, "p100": None,
             "tax": tax_of(q.channel), "bands": [],
+            "op_fee": q.carrier.op_fee,
         })
         if q.transit_min is not None:
             row["lo"] = q.transit_min if row["lo"] is None else min(row["lo"], q.transit_min)

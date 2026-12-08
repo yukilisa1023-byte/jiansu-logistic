@@ -6,6 +6,9 @@ class Carrier(models.Model):
     aliases = models.CharField("别名", max_length=256, blank=True, default="",
                                help_text="逗号分隔(如 领星/报价表里的不同叫法)")
     contact = models.CharField("联系方式", max_length=128, blank=True, default="")
+    op_fee = models.DecimalField("单票操作费", max_digits=10, decimal_places=2,
+                                 null=True, blank=True,
+                                 help_text="元/票;比价表展示用,来源货代报价/时效工作簿")
     notes = models.TextField("备注", blank=True, default="")
     manual_score = models.PositiveSmallIntegerField(
         "人工评分", null=True, blank=True,

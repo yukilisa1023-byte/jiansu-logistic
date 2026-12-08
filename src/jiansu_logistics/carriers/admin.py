@@ -6,7 +6,9 @@ from .services import check_incident
 
 @admin.register(Carrier)
 class CarrierAdmin(admin.ModelAdmin):
-    list_display = ("name", "contact", "manual_score", "manual_updated_at", "created_at")
+    list_display = ("name", "op_fee", "contact", "manual_score",
+                    "manual_updated_at", "created_at")
+    list_editable = ("op_fee",)
     search_fields = ("name", "contact", "manual_note")
 
 

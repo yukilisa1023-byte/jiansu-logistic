@@ -10,7 +10,7 @@
 
 <table>
   <thead><tr>
-    <th>物流商</th><th class="num">发货票</th><th class="num">丢货</th><th class="num">破损</th>
+    <th>物流商</th><th class="num">发货票</th><th class="num">操作费</th><th class="num">丢货</th><th class="num">破损</th>
     <th class="num">延误</th><th class="num">丢货率</th><th class="num">拒赔</th>
     <th class="num">丢货未报</th><th class="num">人工分</th><th class="num">信用分</th>
     <th>等级</th><th class="num">理赔合计</th>
@@ -21,6 +21,7 @@
       <td><a href="?carrier={{ r.carrier.name|urlencode }}">{{ r.carrier.name }}</a>
         {% if r.carrier.aliases %}<div class="muted">{{ r.carrier.aliases }}</div>{% endif %}</td>
       <td class="num">{{ r.ships }}</td>
+      <td class="num">{{ r.carrier.op_fee|default_if_none:"-" }}</td>
       <td class="num">{{ r.lost }}</td>
       <td class="num">{{ r.damaged }}</td>
       <td class="num">{{ r.delayed }}</td>
@@ -32,7 +33,7 @@
       <td class="{% if r.grade == 'A' %}ok{% elif r.grade == 'D' %}bad{% elif r.grade == 'C' %}warn{% endif %}">{{ r.grade }}</td>
       <td class="num">{{ r.claim_text }}</td>
     </tr>
-  {% empty %}<tr><td colspan="12" class="muted">还没有物流商档案,先跑「同步骨架」</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="13" class="muted">还没有物流商档案,先跑「同步骨架」</td></tr>{% endfor %}
   </tbody>
 </table>
 
