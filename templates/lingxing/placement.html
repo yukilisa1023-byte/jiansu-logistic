@@ -25,7 +25,10 @@
   </span>
 </div>
 {% else %}<p class="muted">只读账号:可查看分仓方案,不能生成/确认/刷仓</p>{% endif %}
-<div id="status" class="muted"></div>
+<div class="row">
+  <span id="status" class="muted"></span>
+  <button type="button" onclick="location.reload()">刷新状态</button>
+</div>
 <div class="panel" id="rebuild-log-panel" hidden>
   <div class="panel-head"><h3>刷仓进度</h3><span class="muted" id="rebuild-meta"></span></div>
   <pre id="rebuild-log" style="margin:0;font-size:12px;line-height:1.6;white-space:pre-wrap;max-height:260px;overflow:auto;background:var(--surface);padding:.5rem;border-radius:6px"></pre>
@@ -131,7 +134,9 @@ async function confirmOption(optionId, shipmentIds) {
     status.textContent = (d.note || '已确认') + ' — 跳转配送…';
     setTimeout(() => { location.href = '{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN); }, 1200);
   } else {
-    status.textContent = '失败: ' + ((d && d.error) || '无返回');
+    status.textContent = '失败: ' + ((d && d.error) || '无返回')
+      + ' — 3 秒后刷新真实状态';
+    setTimeout(() => location.reload(), 3000);
   }
 }
 
