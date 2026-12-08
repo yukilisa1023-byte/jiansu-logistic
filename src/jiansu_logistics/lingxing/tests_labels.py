@@ -41,7 +41,28 @@ class LabelsPageTest(TestCase):
     @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="dry ok")
     @patch("jiansu_logistics.lingxing.labels_ops.save_labels")
     def test_feishu_action_does_not_regenerate_labels(self, save, run) -> None:
-        self.client.post(reverse("lingxing:labels"),
-                         {"plan": "RP1", "action": "feishu", "dry_run": "1"})
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, \
+                self.settings(BASE_DIR=Path(tmp)):
+            d = Path(tmp) / "data" / "fw_labels" / "百易" / "RP1"
+            d.mkdir(parents=True)
+            (d / "BY1.pdf").write_bytes(b"%PDF-1.4")
+            fba = Path(tmp) / "data" / "labels" / "RP1"
+            fba.mkdir(parents=True)
+            (fba / "FBA1.pdf").write_bytes(b"%PDF-1.4")
+            self.client.post(reverse("lingxing:labels"),
+                             {"plan": "RP1", "action": "feishu", "dry_run": "1"})
         save.assert_not_called()
         run.assert_called_once_with("feishu_send_labels", plan="RP1", dry_run=True)
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="dry ok")
+    def test_feishu_requires_fw_label(self, run) -> None:
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp, \
+                self.settings(BASE_DIR=Path(tmp)):
+            r = self.client.post(reverse("lingxing:labels"),
+                                 {"plan": "RP1", "action": "feishu", "dry_run": "1"})
+        run.assert_not_called()
+        self.assertContains(r, "货唛")

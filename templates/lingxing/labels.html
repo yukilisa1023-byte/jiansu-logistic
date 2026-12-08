@@ -25,13 +25,13 @@
     <option value="box">箱子标签(热敏100)</option>
     <option value="card">卡板标签</option>
   </select>
-  <button type="submit" class="primary">生成并保存</button>
+  <button type="submit" class="primary">生成并保存 FBA 标签</button>
 </form>
 <form method="post" class="row">
   {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
   <input type="hidden" name="action" value="fwlabels">
-  <button type="submit">从货代平台下货唛/系统标签</button>
-  <span class="muted">需货代已下单;下完才能发飞书群(只发 FBA 箱唛 + 货代货唛两类 PDF)</span>
+  <button type="submit">下载货唛(物流商标签)+FBA标签</button>
+  <span class="muted">需货代已下单。阿姨打包群要两种 PDF 一起发:货唛 + FBA 标签</span>
 </form>
 {% endif %}
 
@@ -41,12 +41,32 @@
   <input type="hidden" name="action" value="feishu">
   <input name="chat_id" placeholder="飞书群 chat_id(空=默认)" size="26">
   <label><input type="checkbox" name="dry_run" value="1"> 只打印不发</label>
-  <button>发箱唛到飞书群</button>
+  <button>发货唛+FBA标签到飞书群</button>
 </form>
 {% endif %}
 
+{% if plan and not fw_files %}
+<p class="muted">货唛(物流商标签)还没下载;飞书群发送前必须有货唛 + FBA 标签两类 PDF。</p>
+{% endif %}
+
+{% if fw_files %}
+<h2>货唛(物流商标签)</h2>
+<table>
+  <thead><tr><th>货代</th><th>文件</th><th class="num">大小</th><th></th></tr></thead>
+  <tbody>
+  {% for f in fw_files %}
+    <tr>
+      <td>{{ f.site }}</td><td>{{ f.name }}</td>
+      <td class="num">{{ f.size|filesizeformat }}</td>
+      <td><a href="{% url 'lingxing:labels-file' %}?plan={{ plan|urlencode }}&site={{ f.site|urlencode }}&name={{ f.name|urlencode }}" target="_blank">打开</a></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
 {% if files %}
-<h2>已下载</h2>
+<h2>FBA 标签</h2>
 <table>
   <thead><tr><th>文件</th><th class="num">大小</th><th></th></tr></thead>
   <tbody>

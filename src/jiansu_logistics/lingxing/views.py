@@ -853,6 +853,19 @@ def labels_page(request):
         if not _can_write(request.user):
             err = err or "只读账号无写权限"
         else:
+            safe_plan = _re.sub(r'[\\/:*?"<>|\s]+', "", plan)
+            data_root = _P(settings.BASE_DIR) / "data"
+            has_fw = any(any(site_dir.glob("*.pdf"))
+                         for site_dir in (data_root / "fw_labels").glob(
+                             f"*/{safe_plan}"))
+            has_fba = any((data_root / "labels" / safe_plan).glob("*.pdf"))
+            if not has_fw:
+                err = "货唛(物流商标签)还没下载,阿姨打包群要货唛+FBA标签一起发"
+            elif not has_fba:
+                err = "FBA 标签还没生成,阿姨打包群要货唛+FBA标签一起发"
+        if err:
+            pass
+        else:
             kw = {"plan": plan}
             if request.POST.get("dry_run") == "1":
                 kw["dry_run"] = True
@@ -862,16 +875,25 @@ def labels_page(request):
             out_fs = _run_cmd("feishu_send_labels", **kw)
             msg = msg or out_fs.strip()[:800]
 
-    shots = []
+    shots, fw_files = [], []
     if plan:
-        d = labels_ops.LABEL_DIR / _re.sub(r'[\\/:*?"<>|\s]+', "", plan)
+        safe_plan = _re.sub(r'[\\/:*?"<>|\s]+', "", plan)
+        d = labels_ops.LABEL_DIR / safe_plan
         if d.exists():
             shots = sorted([{"name": f.name, "size": f.stat().st_size}
                             for f in d.iterdir() if f.is_file()],
                            key=lambda x: x["name"], reverse=True)
+        # 货唛(物流商标签):data/fw_labels/<site>/<plan>/*.pdf
+        fw_root = _P(settings.BASE_DIR) / "data" / "fw_labels"
+        for site_dir in fw_root.glob(f"*/{safe_plan}"):
+            for f in site_dir.iterdir():
+                if f.is_file() and f.suffix.lower() == ".pdf":
+                    fw_files.append({"site": site_dir.parent.name,
+                                     "name": f.name, "size": f.stat().st_size})
+        fw_files.sort(key=lambda x: x["name"], reverse=True)
     return render(request, "lingxing/labels.html", {
         "plans": _plan_choices(), "plan": plan, "files": shots,
-        "msg": msg, "error": err})
+        "fw_files": fw_files, "msg": msg, "error": err})
 
 
 @staff_member_required
@@ -879,10 +901,18 @@ def labels_file(request):
     from pathlib import Path as _P
     from django.http import FileResponse, Http404
     import re as _re
+    from jiansu_logistics.forwarders.sites import FORWARDERS
     plan = (request.GET.get("plan") or "").strip()
     name = (request.GET.get("name") or "").strip()
-    base = (_P(settings.BASE_DIR).resolve() / "data" / "labels"
-            / _re.sub(r'[\\/:*?"<>|\s]+', "", plan))
+    site = (request.GET.get("site") or "").strip()
+    safe_plan = _re.sub(r'[\\/:*?"<>|\s]+', "", plan)
+    if site:
+        if site not in FORWARDERS:
+            raise Http404
+        base = (_P(settings.BASE_DIR).resolve() / "data" / "fw_labels"
+                / site / safe_plan)
+    else:
+        base = (_P(settings.BASE_DIR).resolve() / "data" / "labels" / safe_plan)
     target = (base / name).resolve()
     try:
         target.relative_to(base)
