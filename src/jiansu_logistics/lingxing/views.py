@@ -253,6 +253,12 @@ def packing_page(request):
                                                   "领星包装组清空,此页只读展示。改箱需刷仓库重建。")
                     except Exception:
                         pass
+                    if not ctx["boxes"] and not ctx.get("lock_reason"):
+                        # 领星没箱时按原厂包装预填,运营核对后再保存
+                        fboxes, _ferr = packing_ops.factory_boxes(plan)
+                        if fboxes:
+                            ctx["boxes"] = fboxes
+                            ctx["factory_prefill"] = len(fboxes)
         ctx["archive"] = packing_ops.load_archive(plan)
     return render(request, "lingxing/packing.html", ctx)
 
