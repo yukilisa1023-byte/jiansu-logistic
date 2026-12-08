@@ -13,6 +13,7 @@
   <a href="{% url 'lingxing:sp' %}">发货单</a> ·
   <a href="{% url 'lingxing:labels' %}">箱唛</a> ·
   <a href="{% url 'lingxing:track' %}">追踪回填</a> ·
+  <a href="{% url 'lingxing:track-watch' %}">待追踪查码</a> ·
   {% if online %}
   <a href="{% url 'lingxing:pipeline' %}?days={{ days }}">回到本地判定</a>
   {% else %}

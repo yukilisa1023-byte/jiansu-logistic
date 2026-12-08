@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}待追踪查码 · 见素物流{% endblock %}
+{% block content %}
+<h1>待追踪计划 · 货代码总览</h1>
+<p class="muted">只读查询:对近 14 天「待追踪/待发货」计划逐票查货代平台。会话失效会自动重登一次;全量刷新可能要几分钟。</p>
+
+<div class="row">
+  <a class="muted">缓存时间:{{ data.ts|default:"从未跑过" }}</a>
+  <form method="get" class="row" style="margin:0">
+    <input type="hidden" name="run" value="1">
+    <button class="primary">立即刷新(查全部)</button>
+  </form>
+  <a href="{% url 'lingxing:pipeline' %}">回统筹起始台</a>
+</div>
+
+{% if ran %}<div class="msg ok">本轮查询完成,缓存已更新。</div>{% endif %}
+
+<table>
+  <thead><tr>
+    <th>计划</th><th>FBA</th><th>货代</th><th>运单</th>
+    <th class="num">有码箱</th><th class="num">总箱</th><th>状态</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for r in data.rows %}
+    <tr>
+      <td>{{ r.plan }}</td><td>{{ r.fba }}</td><td>{{ r.site|default:"-" }}</td>
+      <td>{{ r.sn|default:"-" }}</td>
+      <td class="num">{{ r.ready }}</td><td class="num">{{ r.total }}</td>
+      <td class="{% if r.error %}bad{% elif r.ready and r.ready == r.total %}ok{% else %}warn{% endif %}">
+        {% if r.error %}{{ r.error|truncatechars:60 }}
+        {% elif r.ready == 0 %}还没出逐箱码
+        {% elif r.ready < r.total %}部分箱有码
+        {% else %}全部有码{% endif %}
+      </td>
+      <td><a href="{% url 'lingxing:track' %}?plan={{ r.plan }}">去追踪页</a></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="8" class="muted">没有待追踪计划,或还没跑过;点「立即刷新」查一次。</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

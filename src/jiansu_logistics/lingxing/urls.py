@@ -13,6 +13,7 @@ urlpatterns = [
     path("labels/", views.labels_page, name="labels"),
     path("labels/file/", views.labels_file, name="labels-file"),
     path("track/", views.track_page, name="track"),
+    path("track/watch/", views.track_watch_page, name="track-watch"),
     path("sp/", views.sp_page, name="sp"),
     path("estimate/api/", views.estimate_api, name="estimate-api"),
     path("fw/", views.fw_page, name="fw"),

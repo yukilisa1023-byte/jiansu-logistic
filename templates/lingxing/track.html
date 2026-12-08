@@ -2,6 +2,7 @@
 {% block title %}追踪回填 · 见素物流{% endblock %}
 {% block content %}
 <h1>追踪回填</h1>
+<p class="muted"><a href="{% url 'lingxing:track-watch' %}">待追踪计划批量查码总览 →</a></p>
 
 <form method="get" class="row">
   <select name="plan" onchange="this.form.submit()">

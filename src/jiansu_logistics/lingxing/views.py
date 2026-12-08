@@ -884,6 +884,17 @@ def labels_file(request):
 
 
 @staff_member_required
+def track_watch_page(request):
+    """待追踪计划批量查货代码(只读);结果缓存,可手动刷新。"""
+    from .tracking_watch import load, watch
+
+    ran = request.GET.get("run") == "1"
+    data = watch(days=14) if ran else load()
+    return render(request, "lingxing/track_watch.html",
+                  {"data": data, "ran": ran})
+
+
+@staff_member_required
 def track_page(request):
     """第⑤步 追踪回填:SPD 逐箱填单号 / LTL 填主运单号。"""
     from . import track_ops
