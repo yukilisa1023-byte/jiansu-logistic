@@ -274,6 +274,8 @@ class Command(BaseCommand):
     def _run(self, country: str, weight: float, days: int, mode: str,
              product: str, tax: str, top: int = 5, warehouse: str = "", **_) -> list[dict]:
         ctry = country.upper()
+        if ctry not in ("DE", "FR", "GB", "ES", "IT"):
+            raise CommandError("只支持德国/法国/英国/西班牙/意大利")
         if ctry not in EUROPE_CODES:
             raise CommandError(f"{ctry} 不在欧洲业务范围(只做欧洲)")
         if weight <= 0:

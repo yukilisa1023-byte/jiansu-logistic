@@ -157,7 +157,7 @@ def fetch_detail(sid: int, inbound_plan_id: str):
     return client.call(DETAIL_PATH, {"sid": sid, "inboundPlanId": inbound_plan_id})
 
 
-def find_active_sta(plan_seq: str, sid: int, days: int = 30):
+def find_active_sta(plan_seq: str, sid: int, days: int = 180):
     """按自动建单的 planName 前缀找该计划当前有效 STA。
 
     返回 (inboundPlanId or "", err);没有有效 STA 时返回 ("", None)。
@@ -165,7 +165,7 @@ def find_active_sta(plan_seq: str, sid: int, days: int = 30):
     from datetime import date, timedelta
     today = date.today()
     data, err = client.call(TASK_PAGE, {
-        "page": 1, "length": 50, "dateBegin": str(today - timedelta(days=days)),
+        "page": 1, "length": 100, "dateBegin": str(today - timedelta(days=days)),
         "dateEnd": str(today), "dateType": 1, "planName": plan_seq})
     if err:
         return "", err
@@ -194,6 +194,11 @@ def ensure_active_sta(plan_seq: str):
     it = PlanItem.objects.filter(plan__seq=plan_seq).first()
     if not it or not it.sta_inbound_plan_id:
         return "", "该计划还没有 STA,先建 STA"
+    pids = set(PlanItem.objects.filter(plan__seq=plan_seq)
+               .exclude(sta_inbound_plan_id="")
+               .values_list("sta_inbound_plan_id", flat=True))
+    if len(pids) > 1:
+        return "", f"该计划有多个 STA {sorted(pids)},先人工拆批"
     pid = it.sta_inbound_plan_id
     detail, err = fetch_detail(it.sid, pid)
     if err:
@@ -207,7 +212,8 @@ def ensure_active_sta(plan_seq: str):
     if not new_pid:
         return "", (f"本地 STA {pid[:12]}… 已被取消,未找到新的有效 STA;"
                     "请重新建 STA(刷仓库)")
-    PlanItem.objects.filter(plan__seq=plan_seq).update(
+    PlanItem.objects.filter(plan__seq=plan_seq,
+                            sta_inbound_plan_id=pid).update(
         sta_inbound_plan_id=new_pid)
     return new_pid, None
 

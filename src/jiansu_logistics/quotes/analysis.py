@@ -12,6 +12,9 @@ WEIGHTS = (20, 50, 100)
 
 def tax_of(channel: str) -> str:
     text = channel or ""
+    # 否定写法先判:不包税/不含税 = 自税,不能落到下面被当成包税
+    if any(k in text for k in ("不包税", "不含税", "非包税")):
+        return "自税/递延"
     if any(k in text for k in ("自税", "递延", "PVA", "VAT")):
         return "自税/递延"
     if "包税" in text:
@@ -217,7 +220,10 @@ def candidates(country: str, weight: float, mode: str = "",
     ).filter(Q(weight_max__isnull=True) | Q(weight_max__gte=w))
     if mode:
         qs = qs.filter(mode=mode)
-    if product:
+    if product == "通用":
+        qs = qs.filter(product="")
+    elif product:
+        # 具体产品 sheet + 通用货代行都可用(通用行不区分品类)
         qs = qs.filter(Q(product__icontains=product) | Q(product=""))
     best: dict[tuple, Quote] = {}
     for q in qs.select_related("carrier")[:8000]:

@@ -248,6 +248,9 @@ def preview(request):
     wh_map = warehouses_by_country()
     raw_country = (request.GET.get("country") or "").strip()
     country = COUNTRY_TOKENS.get(raw_country, raw_country.upper())
+    bad_country = ""
+    if country and country not in ("DE", "FR", "GB", "ES", "IT"):
+        bad_country, country = country, ""
     # 业务只做这五国
     country_choices = [{"code": "DE", "name": "德国"},
                        {"code": "FR", "name": "法国"},
@@ -261,8 +264,8 @@ def preview(request):
         country=country, product="").exists())
     product_sel = (request.GET.get("product") or "").strip()
     if product_sel != "通用" and product_sel not in products:
-        product_sel = "通用" if has_generic else (products[0] if products else "")
-    product_arg = "" if product_sel in ("", "通用") else product_sel
+        product_sel = products[0] if products else ("通用" if has_generic else "")
+    product_arg = "通用" if product_sel == "通用" else product_sel
     ctx = {"country": country,
            "weight": (request.GET.get("weight") or "").strip(),
            "days": (request.GET.get("days") or "").strip(),
@@ -273,7 +276,8 @@ def preview(request):
            "warehouse": (request.GET.get("warehouse") or "").strip(),
            "top": (request.GET.get("top") or "5").strip(),
            "wh_map": wh_map, "country_choices": country_choices,
-           "out": "", "error": ""}
+           "out": "", "error": (f"只支持德/法/英/西/意,不支持 {bad_country}"
+                                if bad_country else "")}
     if ctx["country"] and ctx["weight"]:
         buf = _io.StringIO()
         try:
@@ -303,7 +307,8 @@ def preview(request):
         try:
             max_days = int(ctx["days"]) if ctx["days"] else 0
         except ValueError:
-            max_days, ctx["error"] = 0, "最晚天数必须是整数"
+            ctx["error"] = "最晚天数必须是整数"
+            return render(request, "quotes/preview.html", ctx)
 
         def _tax_key(value: str) -> str:
             return (value or "").replace("/", "").replace(" ", "")
@@ -335,6 +340,7 @@ def preview(request):
                     fallback_note = (f"「{ctx['product_sel'] or '通用渠道'}」没有符合"
                                      f"条件的渠道,已切到「{p}」")
                     chosen, sections, filtered = p, secs, got
+                    ctx["product_sel"] = p
                     break
         if not filtered and sections:
             conds = []

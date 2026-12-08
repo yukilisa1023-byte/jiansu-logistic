@@ -7,7 +7,7 @@
 import io
 
 from django.core.management import call_command
-from django.core.management.base import BaseCommand, CommandError
+from django.core.management.base import BaseCommand
 
 from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.lingxing.status import plan_stages
@@ -42,11 +42,12 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS(f"{plan}: 完成"))
                 if out:
                     self.stdout.write(out)
-            except CommandError as e:
+            except Exception as e:  # noqa: BLE001 —— 单计划失败不影响其它计划
                 failed.append((plan, str(e)))
                 if not dry_run:
                     log_action("track.auto", target=plan,
-                               detail=str(e)[:400], after={"ok": False}, actor="cli")
+                               detail=f"{e.__class__.__name__}: {e}"[:400],
+                               after={"ok": False}, actor="cli")
                 self.stdout.write(self.style.WARNING(f"{plan}: 跳过 — {e}"))
         self.stdout.write(
             f"追踪自动回填{'试跑' if dry_run else '完成'}: {len(ok)} 成功,"

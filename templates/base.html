@@ -108,7 +108,8 @@
   document.addEventListener('submit', () => begin('正在提交…'), true);
   document.addEventListener('click', (e) => {
     const a = e.target.closest && e.target.closest('a[href]');
-    if (!a || a.target === '_blank' || e.ctrlKey || e.metaKey) return;
+    if (!a || a.target === '_blank' || a.hasAttribute('download')
+        || e.ctrlKey || e.metaKey) return;
     const href = a.getAttribute('href') || '';
     if (!href || href.startsWith('#')) return;
     try {
@@ -119,6 +120,10 @@
 
   const origFetch = window.fetch;
   window.fetch = function () {
+    const url = String(arguments[0] || '');
+    if (/rebuild-status|checkup\/api/.test(url)) {
+      return origFetch.apply(this, arguments);   // 轮询/体检小请求不闪遮罩
+    }
     let shown = false;
     const timer = setTimeout(() => { shown = true; begin('处理中…'); }, 600);
     return origFetch.apply(this, arguments).finally(() => {

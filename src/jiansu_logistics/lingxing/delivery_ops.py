@@ -117,25 +117,6 @@ def read_windows(sid: int, pid: str, shid: str):
     return (data or {}).get("shipmentList") or [], None
 
 
-def spd_check(sid: int, pid: str, shipment_ids: list[str]):
-    """刷仓验收用:生成承运方式后逐票确认有 SPD。
-
-    返回 (missing_shipment_ids, error)。error 表示无法确认,按不满足处理。
-    """
-    tomorrow = (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
-    err = ensure_transport(sid, pid, shipment_ids, tomorrow)
-    if err:
-        return [], f"生成承运方式失败: {err}"
-    missing = []
-    for shid in shipment_ids:
-        spd, serr = transport_spd(sid, pid, shid)
-        if serr:
-            return [], serr
-        if not spd:
-            missing.append(shid)
-    return missing, None
-
-
 def ensure_windows(sid: int, pid: str, shid: str):
     """读时段;没有就触发生成(异步,30-60s)再读。"""
     wins, err = read_windows(sid, pid, shid)

@@ -298,13 +298,16 @@ def save_packing(plan_seq: str, boxes: list[dict]):
     })
     if err:
         return None, err
+    # 先落归档,货件层提交失败时至少箱子数据不丢
+    path = save_archive(plan_seq, link["sid"], link["inbound_plan_id"], payload,
+                        note="packing_local_saved")
     sub_data, serr = client.call(PACK_SUBMIT, {
         "sid": link["sid"], "inboundPlanId": link["inbound_plan_id"],
         "packageGroupings": [{"packingGroupId": groups[0]["packingGroupId"],
                               "boxes": payload}],
     })
     if serr:
-        return None, f"本地装箱已保存,但提交货件装箱失败: {serr}"
+        return None, (f"本地装箱已保存并归档({path.name}),但提交货件装箱失败: {serr}")
     path = save_archive(plan_seq, link["sid"], link["inbound_plan_id"], payload,
                         note="packing_save+submit")
     return {"data": sub_data or data, "archive": str(path)}, None

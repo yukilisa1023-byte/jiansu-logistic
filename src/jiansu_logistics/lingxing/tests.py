@@ -28,7 +28,7 @@ class PlacementTest(TestCase):
             {"id": "c", "shipments": [{"wh": "BER8"}, {"wh": "HAJ1"}]},
         ]
         self.assertEqual([o["id"] for o in placement_ops.options_with_warehouse(options, "ber8")],
-                         ["a", "c"])
+                         ["a"], "混仓方案不算命中目标仓")
         self.assertEqual(placement_ops.options_with_warehouse(options, ""), [])
 
     def test_map_options(self) -> None:

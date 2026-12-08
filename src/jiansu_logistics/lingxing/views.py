@@ -141,6 +141,10 @@ def pipeline_advance(request):
     if not _can_write(request.user):
         return render(request, "lingxing/sync_result.html", {
             "out": "只读账号无写权限", "next": "/lingxing/pipeline/"})
+    if placement_ops.is_busy(plan):
+        return render(request, "lingxing/sync_result.html", {
+            "out": "该计划正在刷仓库/重建中,等它结束再自动推进",
+            "next": "/lingxing/pipeline/"})
     out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])
     return render(request, "lingxing/sync_result.html",
@@ -433,19 +437,10 @@ def placement_confirm_view(request):
         if not option:
             return JsonResponse({"ok": False, "error": "方案不存在,刷新后重试"})
         whs = {str(s.get("wh") or "").upper() for s in option.get("shipments") or []}
-        if target not in whs:
+        if whs != {target}:
             return JsonResponse({"ok": False,
-                                 "error": f"目标仓 {target} 不在该方案({','.join(sorted(whs))}),"
-                                          "先刷仓库"})
-        ids = body.get("shipment_ids") or [s["shipment_id"] for s in option["shipments"]]
-        missing, serr = delivery_ops.spd_check(view["sid"], view["inbound_plan_id"], ids)
-        if serr:
-            return JsonResponse({"ok": False,
-                                 "error": f"无法确认 SPD 承运选项: {serr};先刷新/刷仓库"})
-        if missing:
-            return JsonResponse({"ok": False,
-                                 "error": f"{len(missing)} 票没有 SPD 承运选项;"
-                                          "先刷仓库或改装箱/发货日期"})
+                                 "error": f"目标仓 {target} 未覆盖方案全部货件"
+                                          f"(实际 {','.join(sorted(whs))}),先刷仓库"})
     print(f"[confirm] plan={plan} option={body.get('option_id')} ships={body.get('shipment_ids')}", flush=True)
     result, err = placement_ops.confirm_placement(
         plan, str(body.get("option_id") or ""), body.get("shipment_ids") or [])
@@ -523,7 +518,8 @@ def _accepted_shipments(plan: str):
 HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
-              "plan_batches", "feishu_send_labels", "pipeline_labels"}
+              "plan_batches", "feishu_send_labels", "pipeline_labels",
+              "pipeline_run"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
