@@ -8,6 +8,8 @@
 import datetime
 import json
 import os
+import socket
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -31,6 +33,52 @@ def _env_int(name: str, default: int) -> int:
 
 BACKUP_EVERY = max(60, _env_int("BACKUP_EVERY_SECONDS", 86400))  # 默认每天
 BACKUP_KEEP = max(1, _env_int("BACKUP_KEEP", 14))                # 保留份数
+TUNNEL_EVERY = 300                                               # 隧道检查 5 分钟
+
+
+def _port_open(port: int = 1080) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            return True
+    except OSError:
+        return False
+
+
+def _ssh_path() -> str:
+    for p in (r"C:\Program Files\Git\usr\bin\ssh.exe",
+              os.path.join(os.environ.get("WINDIR", r"C:\Windows"),
+                           "System32", "OpenSSH", "ssh.exe")):
+        if os.path.exists(p):
+            return p
+    return ""
+
+
+def ensure_tunnel() -> bool:
+    """1080 不通就后台拉起 ssh -D(与开机脚本同一套参数)。
+
+    返回 True=已通或已尝试拉起;False=找不到 ssh/密钥或拉起失败。
+    """
+    if _port_open():
+        return True
+    ssh = _ssh_path()
+    key = os.path.expanduser("~/.ssh/aliyun_key")
+    if not ssh or not os.path.exists(key):
+        _log("[tunnel] 1080 不通且找不到 ssh 或密钥,跳过")
+        return False
+    try:
+        subprocess.Popen(
+            [ssh, "-i", key, "-o", "BatchMode=yes",
+             "-o", "StrictHostKeyChecking=no", "-o", "ServerAliveInterval=30",
+             "-o", "ExitOnForwardFailure=yes", "-N", "-D", "127.0.0.1:1080",
+             "root@120.24.36.83"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError as e:
+        _log(f"[tunnel] 拉起失败: {e}")
+        return False
+    _log("[tunnel] 1080 不通,已拉起 SSH 隧道")
+    return True
 
 _started = False
 _lock = threading.Lock()
@@ -88,8 +136,12 @@ def _loop() -> None:
 
     last_ships = time.time()   # 启动先只拉计划,发货单等满 10 分钟再拉,避免每次重启全量风暴
     last_backup_check = 0.0    # 每小时检查一次;按最近备份文件的年龄判断,重启不重复备
+    last_tunnel_check = 0.0    # 启动先查;之后每 5 分钟
     while True:
         t0 = time.time()
+        if time.time() - last_tunnel_check >= TUNNEL_EVERY:
+            last_tunnel_check = time.time()
+            ensure_tunnel()
         _run("sync_master", only="plans")
         if time.time() - last_ships >= SHIPS_EVERY:
             _run("sync_shipments")
