@@ -59,7 +59,7 @@
   <span class="muted">该计划还没建 STA 货件;建 STA 用计划号自动确认</span>
 </div>{% endif %}
 {% if lock_reason %}<div class="msg warn">{{ lock_reason }}</div>{% endif %}
-{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(管线自动 / 找管理员)。</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(统筹流程自动 / 找管理员)。</div>{% endif %}
 
 {% if plan and not error %}
 <div class="row">

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}管线异常 · 见素物流{% endblock %}
+{% block title %}统筹异常 · 见素物流{% endblock %}
 {% block content %}
-<h1>{{ title|default:"管线异常检查" }}</h1>
+<h1>{{ title|default:"统筹异常检查" }}</h1>
 <p class="muted">本地判定;勾「在线校准」会逐个打领星接口(慢)。</p>
 <form method="post" class="row">{% csrf_token %}
   <label><input type="checkbox" name="online" value="1" {% if online %}checked{% endif %}> 在线校准</label>
-  <button class="primary" name="which" value="pipeline">跑管线异常</button>
+  <button class="primary" name="which" value="pipeline">跑统筹异常</button>
   <button name="which" value="data">跑数据审计(data_audit)</button>
 </form>
 {% if out %}<pre class="msg ok" style="white-space:pre-wrap;max-height:560px;overflow:auto">{{ out }}</pre>{% endif %}

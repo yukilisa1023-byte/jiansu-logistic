@@ -12,7 +12,7 @@
   <span class="brand">见素物流</span>
   <nav>
     <a href="{% url 'lingxing:progress' %}" class="{% if request.path == '/lingxing/progress/' %}active{% endif %}">进度</a>
-    <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">管线</a>
+    <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">统筹起始台</a>
     <a href="{% url 'lingxing:packing' %}" class="{% if request.path == '/lingxing/packing/' %}active{% endif %}">装箱</a>
     <a href="{% url 'lingxing:placement' %}" class="{% if request.path == '/lingxing/placement/' %}active{% endif %}">分仓</a>
     <a href="{% url 'lingxing:delivery' %}" class="{% if request.path == '/lingxing/delivery/' %}active{% endif %}">配送</a>

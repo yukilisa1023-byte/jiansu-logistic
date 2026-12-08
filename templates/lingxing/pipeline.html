@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}管线阶段 · 见素物流{% endblock %}
+{% block title %}统筹起始台 · 见素物流{% endblock %}
 {% block content %}
-<h1>管线阶段</h1>
+<h1>统筹起始台</h1>
 <div class="row">
   <form method="post" action="{% url 'lingxing:sync' %}" style="display:inline">{% csrf_token %}
     <input type="hidden" name="what" value="plans"><input type="hidden" name="next" value="/lingxing/pipeline/">

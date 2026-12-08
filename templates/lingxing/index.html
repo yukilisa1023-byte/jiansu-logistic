@@ -31,7 +31,7 @@
     <input type="hidden" name="what" value="plans"><button>只同步计划</button></form>
   <form method="post" action="{% url 'lingxing:sync' %}" style="display:inline">{% csrf_token %}
     <input type="hidden" name="what" value="shipments"><button>同步发货单</button></form>
-  <a href="{% url 'lingxing:anomalies' %}">管线异常检查 →</a>
+  <a href="{% url 'lingxing:anomalies' %}">统筹异常检查 →</a>
 </div>
 
 <h2>本地已同步数据</h2>

@@ -6,10 +6,10 @@
 
 | 后端 | 前端入口 | 状态 |
 |---|---|---|
-| plan_batches | 管线页「分批提案」预览 | ✅ |
-| sta_create / pipeline_run(建STA) | 管线页待建STA行「建 STA」按钮 | ✅ |
-| pipeline_run(推进) | 管线页 | ✅ |
-| pipeline_status | 管线页(plan_stages) | ✅ |
+| plan_batches | 统筹起始台「分批提案」预览 | ✅ |
+| sta_create / pipeline_run(建STA) | 统筹起始台待建STA行「建 STA」按钮 | ✅ |
+| pipeline_run(推进) | 统筹起始台 | ✅ |
+| pipeline_status | 统筹起始台(plan_stages) | ✅ |
 | pipeline_anomalies | /anomalies 页面 | ✅ |
 | packing_show / packing_save | 装箱页 | ✅ |
 | placement_show / generate / confirm / rebuild | 分仓页(+多轮/进度) | ✅ |

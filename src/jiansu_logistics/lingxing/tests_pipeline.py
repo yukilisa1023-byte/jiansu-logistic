@@ -40,7 +40,7 @@ class PipelineTests(TestCase):
         self.client.force_login(user)
         resp = self.client.get(reverse("lingxing:pipeline"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "管线阶段")
+        self.assertContains(resp, "统筹起始台")
 
     def test_customs_missing_page_renders(self) -> None:
         user = get_user_model().objects.create_user("_staff_cm", password="x",
