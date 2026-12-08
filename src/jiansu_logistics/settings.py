@@ -9,6 +9,9 @@ load_dotenv(BASE_DIR / ".env")
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or "dev-only-insecure-key"
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+
+# 箱唛/发票页用同源 iframe 内嵌 PDF;DENY 会让浏览器显示灰色占位图标
+X_FRAME_OPTIONS = "SAMEORIGIN"
 ALLOWED_HOSTS = [h for h in
                  os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h] \
     or ["localhost", "127.0.0.1"]
