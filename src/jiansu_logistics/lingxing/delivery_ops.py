@@ -193,11 +193,14 @@ def delivery_view(plan_seq: str):
                             f"({aging_how}) + 缓冲 {BUFFER_DAYS} 天 ≈ 预估送达 {est},{why}"
                             if hit else why),
             "transport_mode": mode, "transport_mode_how": mode_how,
+            "spd_empty": not spd,
             "error": werr or terr or None,
         })
+    spd_empty = sum(1 for s in ships if s["spd_empty"])
     return {"ready": True, "seq": plan_seq, "ship_date": tomorrow,
             "aging_days": aging, "est_arrival": est, "channel": ch_name,
-            "transport_gen_error": gen_err, "shipments": ships}, None
+            "transport_gen_error": gen_err, "spd_empty": spd_empty,
+            "shipments": ships}, None
 
 
 def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:

@@ -20,6 +20,17 @@
 
 {% if view and view.ready %}
 <p class="muted">发货日 {{ view.ship_date }} · 渠道「{{ view.channel }}」时效 {{ view.aging_days }} 天 · 预估送达 {{ view.est_arrival }}</p>
+{% if view.spd_empty %}
+<div class="msg err"><strong>{{ view.spd_empty }} 个货件无可用承运人</strong><br>
+  先到领星配送页切换配送模式 / 承运人类型 / 发货日期或重新提交装箱信息;补完后点「刷新」重新生成承运方式。</div>
+{% endif %}
+{% if view.transport_gen_error %}<div class="msg err">生成承运方式失败: {{ view.transport_gen_error }}</div>{% endif %}
+<div class="row">
+  <form method="get" style="margin:0">
+    <input type="hidden" name="plan" value="{{ plan }}">
+    <button type="submit">刷新(重新生成承运方式)</button>
+  </form>
+</div>
 {% if can_write %}
 <form method="post" class="row">{% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}">

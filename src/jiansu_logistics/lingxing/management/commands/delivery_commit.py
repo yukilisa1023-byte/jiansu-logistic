@@ -34,7 +34,9 @@ class Command(BaseCommand):
                 w = next((x for x in s["windows"] if x["window_id"] == s["auto_window"]), None)
                 if not w or not s["spd"]:
                     raise CommandError(
-                        f"货件 {s['shipment_id'][:10]}… 缺时段或承运选项,人工处理后重试")
+                        f"货件 {s['shipment_id'][:10]}… 无可用承运人或时段 —— "
+                        "先到领星切换配送模式/承运人类型/发货日期或重新提交装箱信息,"
+                        "再刷新配送页重试")
                 sels.append({"shipment_id": s["shipment_id"], "window_id": w["window_id"],
                              "start": w["start"], "end": w["end"],
                              "option_id": s["spd"][0]["option_id"],
