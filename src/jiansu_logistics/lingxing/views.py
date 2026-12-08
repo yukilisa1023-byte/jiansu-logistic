@@ -131,6 +131,23 @@ NATION_CODE = {"德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT"
 
 
 @staff_member_required
+@require_POST
+def pipeline_advance(request):
+    """一键自动推进:跑到下一个人工闸/问题为止。"""
+    from django.http import HttpResponseRedirect
+    plan = (request.POST.get("plan") or "").strip()
+    if not plan:
+        return HttpResponseRedirect("/lingxing/pipeline/")
+    if not _can_write(request.user):
+        return render(request, "lingxing/sync_result.html", {
+            "out": "只读账号无写权限", "next": "/lingxing/pipeline/"})
+    out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
+    _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])
+    return render(request, "lingxing/sync_result.html",
+                  {"out": out, "next": "/lingxing/pipeline/"})
+
+
+@staff_member_required
 def pipeline_page(request):
     online = request.GET.get("online") == "1"
     try:

@@ -53,6 +53,15 @@ class PipelineTests(TestCase):
         stages.assert_called_once_with(50, online=True, days=14)
         self.assertContains(resp, "已在线校准")
 
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="停在人工分仓")
+    def test_pipeline_advance_runs_pipeline(self, run) -> None:
+        user = get_user_model().objects.create_superuser("_adv", "a@example.com", "x")
+        self.client.force_login(user)
+        r = self.client.post(reverse("lingxing:pipeline-advance"), {"plan": "RP1"})
+        run.assert_called_once_with("pipeline_run", plan="RP1", confirm="RP1")
+        self.assertContains(r, "停在人工分仓")
+
     def test_customs_missing_page_renders(self) -> None:
         user = get_user_model().objects.create_user("_staff_cm", password="x",
                                                     is_staff=True)

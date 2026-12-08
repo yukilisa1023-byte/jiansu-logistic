@@ -9,6 +9,7 @@ urlpatterns = [
     path("api-check/", views.api_check, name="api-check"),
     path("progress/", views.progress, name="progress"),
     path("pipeline/", views.pipeline_page, name="pipeline"),
+    path("pipeline/advance/", views.pipeline_advance, name="pipeline-advance"),
     path("customs-missing/", views.customs_missing, name="customs-missing"),
     path("labels/", views.labels_page, name="labels"),
     path("labels/file/", views.labels_file, name="labels-file"),

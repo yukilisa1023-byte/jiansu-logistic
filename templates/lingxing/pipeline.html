@@ -47,11 +47,18 @@
         {% if r.stage == "待追踪/待发货" %} · <a href="{% url 'lingxing:sp' %}?plan={{ r.plan }}">去发货</a>{% endif %}
       </td>
       <td>{{ r.fba|default:"-" }}</td>
-      {% if can_write and r.stage == "待建STA" %}
-      <td><form method="post" action="{% url 'lingxing:sta-create' %}" style="display:inline">
-        {% csrf_token %}<input type="hidden" name="plan" value="{{ r.plan }}">
-        <button>建 STA</button></form></td>
-      {% else %}<td></td>{% endif %}
+      <td>
+        {% if can_write %}
+        <form method="post" action="{% url 'lingxing:pipeline-advance' %}" style="display:inline">
+          {% csrf_token %}<input type="hidden" name="plan" value="{{ r.plan }}">
+          <button>自动推进</button></form>
+        {% if r.stage == "待建STA" %}
+        <form method="post" action="{% url 'lingxing:sta-create' %}" style="display:inline">
+          {% csrf_token %}<input type="hidden" name="plan" value="{{ r.plan }}">
+          <button>只建 STA</button></form>
+        {% endif %}
+        {% endif %}
+      </td>
     </tr>
   {% empty %}
     <tr><td colspan="8" class="muted">没有计划</td></tr>
