@@ -1,39 +1,45 @@
 {% extends "base.html" %}
-{% block title %}时效分层比价 · 见素物流{% endblock %}
+{% block title %}时效分层 · 见素物流{% endblock %}
 {% block content %}
-<h1>时效分层比价</h1>
-<p class="muted">同速簇 = 最快可达时效相差 ≤2 天;跨路径 = 不同运输方式但交付窗口相接/重叠。价格排名仅簇内参考,先看税制列。</p>
+<h1>物流时效性对比</h1>
+<p class="muted">主表 = 同速簇(最快可达时效相差 ≤2 天);末段「跨路径近时效」= 不同运输方式但交付窗口相接/重叠。排名按同产品同运输方式计算,价格单位 CNY/kg。</p>
 
-<form method="get" class="row">
-  <label class="row" style="margin:0">国家 <input name="country" value="{{ country }}" placeholder="DE" size="6" required></label>
-  <select name="product">
-    <option value="">选产品/通用渠道</option>
-    {% if has_generic %}
-      <option value="" {% if product == "" %}selected{% endif %}>通用渠道(原始货代表)</option>
-    {% endif %}
-    {% for p in products %}
-      <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>
-    {% endfor %}
-  </select>
-  <button type="submit">查</button>
-</form>
-
-{% if country and not products and not has_generic %}
-  <p class="muted">这个国家还没有导入产品报价。</p>
-{% endif %}
+<div class="row">
+  {% for c in countries %}
+    <a href="?country={{ c }}" class="{% if c == country %}cluster{% endif %}">{% if c == 'DE' %}德国{% elif c == 'FR' %}法国{% elif c == 'GB' %}英国{% elif c == 'ES' %}西班牙{% else %}{{ c }}{% endif %}</a>
+  {% endfor %}
+  {% if products %}
+  <form method="get" class="row" style="margin:0">
+    <input type="hidden" name="country" value="{{ country }}">
+    <select name="product" onchange="this.form.submit()">
+      {% for p in products %}
+        <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
 
 {% for c in clusters %}
-  <div class="cluster">时效簇:{{ c.label }}({{ c.rows|length }} 条渠道)</div>
+  <div class="cluster">时效簇:{{ c.label }}({{ c.rows|length }} 条渠道,误差 ≤2 天)</div>
   <table>
-    <thead><tr><th>路径</th><th>物流商</th><th>货代原渠道</th><th>领星命名</th><th>时效</th><th>税制</th>
-      <th>20KG</th><th>排名</th><th>50KG</th><th>排名</th><th>100KG</th><th>排名</th></tr></thead>
+    <thead><tr>
+      <th>路径</th><th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>税制</th>
+      <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
+      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
+    </tr></thead>
     <tbody>
     {% for x in c.rows %}
       <tr>
-        <td>{{ x.mode }}</td><td>{{ x.prov }}</td><td class="path">{{ x.path }}</td><td class="path">{{ x.channel_lx|default:"-" }}</td><td>{{ x.time }}</td><td>{{ x.tax }}</td>
-        <td>{{ x.p20|default:"-" }}</td><td>{{ x.r20|default:"-" }}</td>
-        <td>{{ x.p50|default:"-" }}</td><td>{{ x.r50|default:"-" }}</td>
-        <td>{{ x.p100|default:"-" }}</td><td>{{ x.r100|default:"-" }}</td>
+        <td>{{ x.mode_label }}</td><td>{{ x.prov }}</td>
+        <td class="path">{{ x.channel_lx|default:x.path }}</td>
+        <td>{{ x.time }}</td><td>{{ x.tax }}</td>
+        <td class="num"><b>{{ x.p20|default:"-" }}</b></td>
+        <td class="num">{{ x.p50|default:"-" }}</td>
+        <td class="num">{{ x.p100|default:"-" }}</td>
+        <td class="num">{{ x.r20|default:"-" }}</td>
+        <td class="num">{{ x.r50|default:"-" }}</td>
+        <td class="num">{{ x.r100|default:"-" }}</td>
       </tr>
     {% endfor %}
     </tbody>
@@ -43,15 +49,23 @@
 {% for c in cross %}
   <div class="cluster">跨路径近时效:{{ c.label }}({{ c.rows|length }} 条)</div>
   <table>
-    <thead><tr><th>路径</th><th>物流商</th><th>货代原渠道</th><th>领星命名</th><th>时效</th><th>税制</th>
-      <th>20KG</th><th>排名</th><th>50KG</th><th>排名</th><th>100KG</th><th>排名</th></tr></thead>
+    <thead><tr>
+      <th>路径</th><th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th><th>税制</th>
+      <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
+      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
+    </tr></thead>
     <tbody>
     {% for x in c.rows %}
       <tr>
-        <td>{{ x.mode }}</td><td>{{ x.prov }}</td><td class="path">{{ x.path }}</td><td class="path">{{ x.channel_lx|default:"-" }}</td><td>{{ x.time }}</td><td>{{ x.tax }}</td>
-        <td>{{ x.p20|default:"-" }}</td><td>{{ x.r20|default:"-" }}</td>
-        <td>{{ x.p50|default:"-" }}</td><td>{{ x.r50|default:"-" }}</td>
-        <td>{{ x.p100|default:"-" }}</td><td>{{ x.r100|default:"-" }}</td>
+        <td>{{ x.mode_label }}</td><td>{{ x.prov }}</td>
+        <td class="path">{{ x.channel_lx|default:x.path }}</td>
+        <td>{{ x.time }}</td><td>{{ x.tax }}</td>
+        <td class="num"><b>{{ x.p20|default:"-" }}</b></td>
+        <td class="num">{{ x.p50|default:"-" }}</td>
+        <td class="num">{{ x.p100|default:"-" }}</td>
+        <td class="num">{{ x.r20|default:"-" }}</td>
+        <td class="num">{{ x.r50|default:"-" }}</td>
+        <td class="num">{{ x.r100|default:"-" }}</td>
       </tr>
     {% endfor %}
     </tbody>

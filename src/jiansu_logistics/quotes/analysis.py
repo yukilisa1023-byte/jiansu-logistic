@@ -143,9 +143,55 @@ def tier_rows(country: str, product: str) -> list[dict]:
         row["time"] = ((f"{row['lo']}天" if row["lo"] == row["hi"]
                         else f"{row['lo']}-{row['hi']}天") if row["lo"] is not None
                        else "未知时效")
+        row["mode_label"] = MODE_LABEL.get(row["mode"], row["mode"])
         row.pop("bands", None)
         out.append(row)
     return out
+
+
+MODE_ORDER = ["air", "truck", "rail", "sea", "express", "other"]
+MODE_LABEL = {"air": "空运", "truck": "卡航", "rail": "铁路",
+              "sea": "海运", "express": "快递", "other": "其他"}
+
+
+def competition_ranks(vals: list) -> dict:
+    """并列名次:1 + 比它小的不同值个数(与 Excel 排名口径一致)。"""
+    uniq = {v for v in vals if v is not None}
+    return {v: 1 + sum(1 for x in uniq if x < v) for v in uniq}
+
+
+def _rank_rows(rows: list[dict]) -> None:
+    for w in WEIGHTS:
+        ranks = competition_ranks([r.get(f"p{w}") for r in rows])
+        for r in rows:
+            r[f"r{w}"] = ranks.get(r.get(f"p{w}"), "")
+
+
+def econ_sections(country: str, product: str) -> list[dict]:
+    """经济性排名:按运输方式分组,组内按 20KG 价排序,20/50/100 各自并列名次。"""
+    rows = tier_rows(country, product)
+    out = []
+    for mode in MODE_ORDER:
+        rs = [r for r in rows if r["mode"] == mode]
+        if not rs:
+            continue
+        _rank_rows(rs)
+        rs.sort(key=lambda r: (r["p20"] is None, r["p20"] or 0, r["p50"] or 0))
+        out.append({"mode": mode, "label": MODE_LABEL.get(mode, mode),
+                    "rows": rs, "n": len(rs)})
+    return out
+
+
+def tier_clusters(country: str, product: str) -> tuple[list, list, list]:
+    """时效分层:名次按全产品同运输方式算,再按最快可达 ≤2 天聚簇。"""
+    rows = tier_rows(country, product)
+    for mode in MODE_ORDER:
+        rs = [r for r in rows if r["mode"] == mode]
+        if rs:
+            _rank_rows(rs)
+    known = [r for r in rows if r["lo"] is not None]
+    unknown = [r for r in rows if r["lo"] is None]
+    return cluster(known), cross_clusters(known), unknown
 
 
 def candidates(country: str, weight: float, mode: str = "",

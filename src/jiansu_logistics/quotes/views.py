@@ -12,7 +12,7 @@ from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from .analysis import _ranks, candidates, cluster, cross_clusters, tier_rows
+from .analysis import econ_sections, tier_clusters
 from .importers import import_workbook
 from .models import Quote, QuoteSource
 from .source_sync import sync_to_source
@@ -78,59 +78,57 @@ def index(request):
     })
 
 
+def _workbook_countries() -> list[str]:
+    """有产品分表的国家,按四国工作簿顺序排。"""
+    have = set(Quote.objects.exclude(product="")
+               .values_list("country", flat=True).distinct())
+    ordered = [c for c in ("DE", "FR", "GB", "ES") if c in have]
+    return ordered or sorted(have)[:4]
+
+
+def _country_products(country: str) -> list[str]:
+    if not country:
+        return []
+    return list(Quote.objects.filter(country=country).exclude(product="")
+                .values_list("product", flat=True).distinct().order_by("product"))
+
+
+def _pick(country: str, product: str) -> tuple[str, str, list, list]:
+    countries = _workbook_countries()
+    country = (country or (countries[0] if countries else "")).upper()
+    if country not in countries:
+        country = countries[0] if countries else ""
+    products = _country_products(country)
+    product = (product or (products[0] if products else "")).strip()
+    if product not in products:
+        product = products[0] if products else ""
+    return country, product, countries, products
+
+
 @staff_member_required
 def compare(request):
-    country = (request.GET.get("country") or "").upper()
-    weight_s = (request.GET.get("weight") or "").strip()
-    mode = (request.GET.get("mode") or "").strip()
-    product = (request.GET.get("product") or "").strip()
-    rows, error = [], ""
-    if country and weight_s:
-        try:
-            weight = float(weight_s)
-            rows = list(candidates(country, weight, mode, product, 80))
-        except ValueError:
-            error = "计费重必须是数字"
-    elif request.GET:
-        error = "国家、计费重必填"
+    """经济性排名(对齐「物流渠道产品经济性排名」工作簿)。"""
+    country, product, countries, products = _pick(
+        request.GET.get("country") or "", request.GET.get("product") or "")
+    sections = econ_sections(country, product) if country and product else []
     return render(request, "quotes/compare.html", {
-        "country": country, "weight": weight_s, "mode": mode,
-        "product": product, "rows": rows, "error": error,
-        "modes": Quote.MODE_CHOICES,
-    })
-
-
-def _decorate(groups):
-    for c in groups:
-        r = {w: _ranks([x.get(f"p{w}") for x in c["rows"]]) for w in (20, 50, 100)}
-        for x in c["rows"]:
-            for w in (20, 50, 100):
-                x[f"r{w}"] = r[w].get(x.get(f"p{w}"))
-    return groups
+        "country": country, "product": product, "countries": countries,
+        "products": products, "sections": sections})
 
 
 @staff_member_required
 def tiers(request):
-    country = (request.GET.get("country") or "").upper()
-    product = (request.GET.get("product") or "").strip()
-    products = list(Quote.objects.filter(country=country).exclude(product="")
-                    .values_list("product", flat=True).distinct().order_by("product")
-                    ) if country else []
-    has_generic = bool(country and Quote.objects.filter(country=country, product="").exists())
-    clusters, cross = [], []
-    if country:
-        rows = tier_rows(country, product)
-        known = [r for r in rows if r["lo"] is not None]
-        unknown = [r for r in rows if r["lo"] is None]
-        clusters = _decorate(cluster(known))
-        cross = _decorate(cross_clusters(known))
+    """时效分层(对齐「物流时效性对比」工作簿)。"""
+    country, product, countries, products = _pick(
+        request.GET.get("country") or "", request.GET.get("product") or "")
+    clusters, cross, unknown = ([], [], [])
+    if country and product:
+        clusters, cross, unknown = tier_clusters(country, product)
         if unknown:
-            clusters = clusters + _decorate([
-                {"label": "未知时效(源表没写)", "rows": unknown}])
+            clusters = clusters + [{"label": "未知时效(源表没写)", "rows": unknown}]
     return render(request, "quotes/tiers.html", {
-        "country": country, "product": product, "products": products,
-        "clusters": clusters, "cross": cross, "has_generic": has_generic,
-    })
+        "country": country, "product": product, "countries": countries,
+        "products": products, "clusters": clusters, "cross": cross})
 
 
 MAX_UPLOAD = 20 * 1024 * 1024

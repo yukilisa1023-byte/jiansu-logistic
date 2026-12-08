@@ -1,42 +1,52 @@
 {% extends "base.html" %}
-{% block title %}报价比价 · 见素物流{% endblock %}
+{% block title %}经济性排名 · 见素物流{% endblock %}
 {% block content %}
-<h1>报价比价</h1>
+<h1>物流渠道产品经济性排名</h1>
+<p class="muted">按运输方式分组,组内按 20KG 价排序;20/50/100KG 单价与并列排名。价格单位 CNY/kg。数据来自报价表导入。</p>
 
-<form method="get" class="row">
-  <label class="row" style="margin:0">国家 <input name="country" value="{{ country }}" placeholder="DE" size="6" required></label>
-  <label class="row" style="margin:0">计费重 <input name="weight" value="{{ weight }}" placeholder="kg" size="8" required></label>
-  <select name="mode">
-    <option value="">全部方式</option>
-    {% for code, label in modes %}
-      <option value="{{ code }}" {% if code == mode %}selected{% endif %}>{{ label }}</option>
-    {% endfor %}
-  </select>
-  <input name="product" value="{{ product }}" placeholder="产品关键词(可空)" size="18">
-  <button type="submit">查</button>
-</form>
-
-{% if error %}<div class="msg err">{{ error }}</div>{% endif %}
-
-{% if rows %}
-<table>
-  <thead><tr><th class="num">单价</th><th>币种</th><th>物流商</th><th>产品</th><th>方式</th><th>货代原渠道</th><th>领星命名</th><th>时效</th></tr></thead>
-  <tbody>
-  {% for q in rows %}
-    <tr>
-      <td class="num"><b>{{ q.price }}</b></td>
-      <td>{{ q.currency }}/kg</td>
-      <td>{{ q.carrier.name }}</td>
-      <td>{{ q.product|default:"-" }}</td>
-      <td>{{ q.get_mode_display }}</td>
-      <td>{{ q.channel_original|default:q.channel }}</td>
-      <td>{{ q.channel|default:"-" }}</td>
-      <td>{% if q.transit_min %}{{ q.transit_min }}-{{ q.transit_max }}天{% else %}-{% endif %}</td>
-    </tr>
+<div class="row">
+  {% for c in countries %}
+    <a href="?country={{ c }}" class="{% if c == country %}cluster{% endif %}">{% if c == 'DE' %}德国{% elif c == 'FR' %}法国{% elif c == 'GB' %}英国{% elif c == 'ES' %}西班牙{% else %}{{ c }}{% endif %}</a>
   {% endfor %}
-  </tbody>
-</table>
-{% elif country and weight and not error %}
-<p class="muted">没有命中报价</p>
+  {% if products %}
+  <form method="get" class="row" style="margin:0">
+    <input type="hidden" name="country" value="{{ country }}">
+    <select name="product" onchange="this.form.submit()">
+      {% for p in products %}
+        <option value="{{ p }}" {% if p == product %}selected{% endif %}>{{ p }}</option>
+      {% endfor %}
+    </select>
+  </form>
+  {% endif %}
+</div>
+
+{% if not sections %}
+  <p class="muted">这个国家/产品还没有导入报价。</p>
 {% endif %}
+
+{% for s in sections %}
+  <div class="cluster">{{ s.label }}({{ s.n }} 条渠道)</div>
+  <table>
+    <thead><tr>
+      <th>物流商</th><th>渠道路径(领星命名)</th><th>时效</th>
+      <th class="num">20KG元/KG</th><th class="num">50KG元/KG</th><th class="num">100KG元/KG</th>
+      <th class="num">20KG排名</th><th class="num">50KG排名</th><th class="num">100KG排名</th>
+    </tr></thead>
+    <tbody>
+    {% for x in s.rows %}
+      <tr>
+        <td>{{ x.prov }}</td>
+        <td class="path">{{ x.channel_lx|default:x.path }}</td>
+        <td>{{ x.time }}</td>
+        <td class="num"><b>{{ x.p20|default:"-" }}</b></td>
+        <td class="num">{{ x.p50|default:"-" }}</td>
+        <td class="num">{{ x.p100|default:"-" }}</td>
+        <td class="num">{{ x.r20|default:"-" }}</td>
+        <td class="num">{{ x.r50|default:"-" }}</td>
+        <td class="num">{{ x.r100|default:"-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+{% endfor %}
 {% endblock %}

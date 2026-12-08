@@ -169,11 +169,10 @@ class QuoteImportTest(TestCase):
         user = get_user_model().objects.create_user("_staff_c", password="x",
                                                     is_staff=True)
         self.client.force_login(user)
-        resp = self.client.get(reverse("quotes:compare"),
-                               {"country": "DE", "weight": "50", "mode": "air"})
+        resp = self.client.get(reverse("quotes:compare"), {"country": "DE"})
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "第一卡航")
-        self.assertContains(resp, "33.0000")
+        self.assertContains(resp, "33.0")
 
 
 class QuoteRoundTripTest(TestCase):

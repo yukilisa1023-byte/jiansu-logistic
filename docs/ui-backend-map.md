@@ -61,7 +61,8 @@
 | 后端 | 前端入口 | 状态 |
 |---|---|---|
 | quotes_import 等 | 报价页(上传) | ✅ |
-| quotes_compare / tiers | 比价/时效页 | ✅ |
+| quotes_compare | /quotes/compare/ 经济性排名(国家+产品,按运输方式分组,20/50/100KG 价+排名) | ✅ |
+| tiers | /quotes/tiers/ 时效分层(国家+产品,同速簇+跨路径近时效) | ✅ |
 | logistics_preview | /quotes/preview/ 第⓪步「发货计划建立预览」(国家+总重+仓/方式/时效/税制 → 候选渠道) | ✅ |
 | invoice_analyze / channel_match / prune | 保留 CLI:分析/清洗工具 | 🔧 |
 
