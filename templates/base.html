@@ -29,8 +29,8 @@
     <a href="{% url 'lingxing:anomalies' %}" class="{% if request.path == '/lingxing/anomalies/' %}active{% endif %}">异常</a>
     <span class="sep"></span>
     <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价表导入</a>
-    <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">比价</a>
-    <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">时效</a>
+    <a href="{% url 'quotes:compare' %}" class="{% if request.path == '/quotes/compare/' %}active{% endif %}">渠道经济性对比</a>
+    <a href="{% url 'quotes:tiers' %}" class="{% if request.path == '/quotes/tiers/' %}active{% endif %}">渠道时效性对比</a>
     <span class="sep"></span>
     <a href="{% url 'lingxing:index' %}" class="{% if request.path == '/lingxing/' %}active{% endif %}">自检</a>
   </nav>
