@@ -20,12 +20,22 @@ def sqlite_source() -> Path:
     return Path(name)
 
 
+def backup_dir(out_dir=None) -> Path:
+    return Path(out_dir) if out_dir else Path(settings.BASE_DIR) / "data" / "backups"
+
+
+def last_backup_mtime(out_dir=None) -> float | None:
+    """最近一份备份的 mtime(秒);没有返回 None。"""
+    files = sorted(backup_dir(out_dir).glob("db-*.sqlite3"))
+    return files[-1].stat().st_mtime if files else None
+
+
 def backup_db(keep: int = 14, out_dir=None, source=None) -> tuple[Path, int]:
     """复制一份一致快照到 out_dir,删掉超出 keep 的旧份;返回 (路径, 删除数)。"""
     src = Path(source) if source else sqlite_source()
     if not src.exists():
         raise CommandError(f"数据库文件不存在: {src}")
-    out = Path(out_dir) if out_dir else Path(settings.BASE_DIR) / "data" / "backups"
+    out = backup_dir(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")[:-3]
     dst = out / f"db-{stamp}.sqlite3"

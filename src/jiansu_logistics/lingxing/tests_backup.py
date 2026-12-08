@@ -3,7 +3,7 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
-from .management.commands.db_backup import backup_db
+from .management.commands.db_backup import backup_db, last_backup_mtime
 
 
 class DbBackupTest(SimpleTestCase):
@@ -34,6 +34,11 @@ class DbBackupTest(SimpleTestCase):
         for _ in range(4):
             backup_db(keep=2, out_dir=self.out, source=self.src)
         self.assertEqual(len(list(self.out.glob("db-*.sqlite3"))), 2)
+
+    def test_last_backup_mtime_follows_new_backup(self) -> None:
+        self.assertIsNone(last_backup_mtime(self.out))
+        backup_db(keep=2, out_dir=self.out, source=self.src)
+        self.assertIsNotNone(last_backup_mtime(self.out))
 
     def test_missing_source_errors(self) -> None:
         with self.assertRaisesMessage(Exception, "不存在"):

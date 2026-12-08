@@ -20,6 +20,8 @@ STATE = DATA / "sync_state.json"
 
 PLANS_EVERY = 30       # 秒(用户定:计划 30s 一轮)
 SHIPS_EVERY = 600
+BACKUP_EVERY = int(os.environ.get("BACKUP_EVERY_SECONDS", "86400"))  # 默认每天
+BACKUP_KEEP = int(os.environ.get("BACKUP_KEEP", "14"))               # 保留份数
 
 _started = False
 _lock = threading.Lock()
@@ -73,18 +75,21 @@ def _run(name: str, **kwargs) -> None:
 
 
 def _loop() -> None:
+    from .management.commands.db_backup import last_backup_mtime
+
     last_ships = time.time()   # 启动先只拉计划,发货单等满 10 分钟再拉,避免每次重启全量风暴
-    last_backup = None         # 启动先备一次,之后每天一次
+    last_backup_check = 0.0    # 每小时检查一次;按最近备份文件的年龄判断,重启不重复备
     while True:
         t0 = time.time()
         _run("sync_master", only="plans")
         if time.time() - last_ships >= SHIPS_EVERY:
             _run("sync_shipments")
             last_ships = time.time()
-        today = datetime.date.today()
-        if last_backup != today:
-            _run("db_backup")
-            last_backup = today
+        if time.time() - last_backup_check >= 3600:
+            last_backup_check = time.time()
+            mt = last_backup_mtime()
+            if mt is None or time.time() - mt >= BACKUP_EVERY:
+                _run("db_backup", keep=BACKUP_KEEP)
         sleep_left = max(5.0, PLANS_EVERY - (time.time() - t0))
         time.sleep(sleep_left)
 
