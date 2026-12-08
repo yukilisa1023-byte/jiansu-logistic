@@ -11,6 +11,7 @@
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
+{% if msg %}<div class="msg ok">{{ msg }}</div>{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>配送预约只能对已确认分仓的计划提交。</div>{% endif %}
 
 {% if view and not view.ready %}
@@ -19,6 +20,14 @@
 
 {% if view and view.ready %}
 <p class="muted">发货日 {{ view.ship_date }} · 渠道「{{ view.channel }}」时效 {{ view.aging_days }} 天 · 预估送达 {{ view.est_arrival }}</p>
+{% if can_write %}
+<form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="auto">
+  <button class="primary">自动预约(默认送达档位 + SPD 承运)</button>
+  <span class="muted">无需手动选;缺自动档位/承运时才报人工</span>
+</form>
+{% endif %}
 <div id="cards"></div>
 <div class="row">
   {% if can_write %}<button type="button" class="danger" onclick="submitAll()">提交配送预约</button>

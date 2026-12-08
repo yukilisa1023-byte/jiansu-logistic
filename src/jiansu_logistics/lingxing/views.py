@@ -1404,12 +1404,25 @@ def estimate_api(request):
 @staff_member_required
 def delivery_page(request):
     plans = _plan_choices()
-    plan = (request.GET.get("plan") or "").strip()
-    ctx = {"plans": plans, "plan": plan, "error": "", "view": None}
+    plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    ctx = {"plans": plans, "plan": plan, "error": "", "msg": "", "view": None}
+    if request.method == "POST" and plan and request.POST.get("action") == "auto":
+        if not _can_write(request.user):
+            ctx["error"] = "只读账号无写权限"
+        else:
+            results, derr = delivery_ops.auto_schedule(plan)
+            if derr:
+                ctx["error"] = derr
+            else:
+                ok = sum(1 for r in results or [] if r.get("ok"))
+                ctx["msg"] = f"配送预约已自动提交: {ok}/{len(results or [])} 票成功"
+                _audit(request, "delivery.auto", plan,
+                       detail=ctx["msg"],
+                       after={"results": results})
     if plan:
         view, err = delivery_ops.delivery_view(plan)
         if err:
-            ctx["error"] = err
+            ctx["error"] = ctx["error"] or err
         else:
             ctx["view"] = view
     return render(request, "lingxing/delivery.html", ctx)

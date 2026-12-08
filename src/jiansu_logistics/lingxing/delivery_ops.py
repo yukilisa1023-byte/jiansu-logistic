@@ -200,6 +200,47 @@ def delivery_view(plan_seq: str):
             "transport_gen_error": gen_err, "shipments": ships}, None
 
 
+def auto_schedule(plan_seq: str):
+    """自动配送预约:自动送达档位 + 首个 SPD 承运 + 自动运输方式。
+
+    任一项缺就用人工数据缺失原因整批停下,不猜档位/承运。
+    """
+    view, err = delivery_view(plan_seq)
+    if err:
+        return None, err
+    if not view or not view.get("ready"):
+        return None, (view or {}).get("reason") or "分仓还没确认"
+    selections, missing = [], []
+    for s in view["shipments"]:
+        sid = s["shipment_id"]
+        if s.get("error"):
+            missing.append(f"{sid}: {s['error']}")
+            continue
+        wid = s.get("auto_window")
+        win = next((w for w in s.get("windows") or []
+                    if w["window_id"] == wid), None)
+        if not win:
+            missing.append(f"{sid}: 没有自动送达档位({s.get('auto_reason')})")
+            continue
+        spd = s.get("spd") or []
+        if not spd:
+            missing.append(f"{sid}: 没有 SPD 承运选项")
+            continue
+        mode = s.get("transport_mode") or ""
+        if mode not in TRANSPORT_MODES:
+            missing.append(f"{sid}: 运输方式未知")
+            continue
+        selections.append({
+            "shipment_id": sid, "window_id": wid,
+            "start": win.get("start") or "", "end": win.get("end") or "",
+            "option_id": spd[0]["option_id"], "transport_mode": mode,
+            "ship_date": view.get("ship_date") or "",
+        })
+    if missing:
+        return None, "自动预约缺数据: " + "; ".join(missing[:6])
+    return delivery_commit(plan_seq, selections), None
+
+
 def delivery_commit(plan_seq: str, selections: list[dict]) -> list[dict]:
     """提交配送预约(写操作,调用方带人工闸)。selections:
     [{shipment_id, window_id, start, end, option_id, transport_mode, ship_date}]

@@ -17,7 +17,7 @@ from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.forwarders import form_builder
 from jiansu_logistics.lingxing import (
-    labels_ops, packing_ops, placement_ops, sp_ops, sta_ops,
+    delivery_ops, labels_ops, packing_ops, placement_ops, sp_ops, sta_ops,
 )
 from jiansu_logistics.lingxing.models import PlanItem, Shipment
 from jiansu_logistics.products.invoice_ops import (
@@ -94,6 +94,20 @@ class Command(BaseCommand):
             if err:
                 raise CommandError(f"FBA标签失败: {err}")
             self.stdout.write(self.style.SUCCESS(f"FBA标签: {path}"))
+
+        # 配送预约自动化:自动档位 + 首个 SPD 承运 + 自动运输方式
+        dres, derr = delivery_ops.auto_schedule(plan)
+        if derr:
+            self.stdout.write(self.style.WARNING(f"配送预约未自动完成: {derr}"))
+        else:
+            for r in dres or []:
+                if r.get("ok"):
+                    self.stdout.write(self.style.SUCCESS(
+                        f"配送预约 OK {str(r.get('shipment_id') or '')[:12]}…"))
+                else:
+                    self.stdout.write(self.style.WARNING(
+                        f"配送预约失败 {str(r.get('shipment_id') or '')[:12]}…: "
+                        f"{r.get('error')}"))
 
         detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
         if err:
