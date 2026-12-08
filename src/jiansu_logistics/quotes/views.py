@@ -248,9 +248,12 @@ def preview(request):
     wh_map = warehouses_by_country()
     raw_country = (request.GET.get("country") or "").strip()
     country = COUNTRY_TOKENS.get(raw_country, raw_country.upper())
-    country_choices = sorted(
-        ({"code": code, "name": name} for name, code in COUNTRY_TOKENS.items()),
-        key=lambda x: x["code"])
+    # 业务只做这五国
+    country_choices = [{"code": "DE", "name": "德国"},
+                       {"code": "FR", "name": "法国"},
+                       {"code": "GB", "name": "英国"},
+                       {"code": "ES", "name": "西班牙"},
+                       {"code": "IT", "name": "意大利"}]
     ctx = {"country": country,
            "weight": (request.GET.get("weight") or "").strip(),
            "days": (request.GET.get("days") or "").strip(),
