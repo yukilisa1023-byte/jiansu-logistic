@@ -16,7 +16,8 @@
 | placement_decide | 保留 CLI:交互式二选一(1刷仓/2接受),页面用 刷仓库+确认 等价覆盖 | 🔧 |
 | delivery_show / commit | 配送页(含 generateTransportList) | ✅ |
 | labels_fetch | 箱唛页 | ✅ |
-| track_boxes / track_upload | 追踪页 | ✅ |
+| track_boxes / track_upload | 追踪页(手工逐箱回填) | ✅ |
+| pipeline_track(货代查码) | 追踪页「从货代平台带出追踪码」→ 核对后回填 | ✅ |
 | sp_prepare / sp_precheck / sp_create / sp_send | 发货单页 | ✅ |
 | sp_find | 发货单页「查创建结果」 | ✅ |
 | sync_master / sync_shipments | 自检页同步按钮 | ✅ |

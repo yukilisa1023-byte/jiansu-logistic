@@ -863,8 +863,11 @@ def track_page(request):
     from . import track_ops
 
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
+    action = (request.POST.get("action") or "").strip()
     msg, err = "", ""
-    post_blocked = request.method == "POST" and not _can_write(request.user)
+    # 从货代带码是只读查询,只读账号也能用;回填才要写权限
+    post_blocked = (request.method == "POST" and action != "pull_fw"
+                    and not _can_write(request.user))
     if post_blocked:
         err = "只读账号无写权限"
     rows = []
@@ -882,7 +885,32 @@ def track_page(request):
                         err = err or f"{sh['fba']} 读箱失败: {berr}"
                 rows.append({**sh, "boxes": boxes})
 
-            if request.method == "POST" and not post_blocked:
+            if request.method == "POST" and action == "pull_fw":
+                from .tracking_pull import pull_plan
+                pulled = pull_plan(plan, [r["fba"] for r in rows if r["fba"]])
+                filled, notes = 0, []
+                for row in rows:
+                    info = pulled.get(row["fba"]) or {}
+                    row["pull"] = info
+                    pairs = info.get("pairs") or {}
+                    for b in row["boxes"]:
+                        code = pairs.get(b["box_id"])
+                        if code:
+                            b["tracking"] = code
+                            filled += 1
+                    if info.get("error"):
+                        notes.append(f"{row['fba']}: {info['error']}")
+                    elif pairs:
+                        notes.append(f"{row['fba']} {info.get('sn', '')}: "
+                                     f"{len(pairs)}/{info.get('n_boxes')} 箱有码")
+                if filled:
+                    msg = f"已从货代平台带出 {filled} 箱追踪码,核对后点回填"
+                    if notes:
+                        msg += ";" + "; ".join(notes)
+                else:
+                    err = err or ("; ".join(notes) or "货代平台还没出逐箱码")
+
+            if request.method == "POST" and action in ("", "upload") and not post_blocked:
                 freight = (request.POST.get("freight_bill") or "").strip()
                 want_sid = (request.POST.get("shipment_id") or "").strip()
                 ship = next((r for r in rows if r["shipment_id"] == want_sid),

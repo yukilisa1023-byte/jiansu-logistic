@@ -17,13 +17,28 @@
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
 {% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>分仓确认后,按货件逐箱回填追踪码。</div>{% endif %}
 
+{% if plan and rows %}
+<form method="post" class="row">
+  {% csrf_token %}<input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="pull_fw">
+  <button type="submit">从货代平台带出追踪码</button>
+  <span class="muted">只读查询;会话失效会自动重登一次。带出后核对,再点下面的回填。</span>
+</form>
+{% endif %}
+
 {% for r in rows %}
 <h2>{{ r.fba|default:"(无FBA)" }} · 仓 {{ r.wh }}</h2>
+{% if r.pull %}
+<p class="muted">货代 {{ r.pull.site|default:"-" }} · 运单 {{ r.pull.sn|default:"-" }}
+  · {{ r.pull.pairs|length }}/{{ r.pull.n_boxes|default:0 }} 箱有码
+  {% if r.pull.error %}<span class="bad">{{ r.pull.error }}</span>{% endif %}</p>
+{% endif %}
 {% if r.boxes %}
 {% if can_write %}
 <form method="post">
   {% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}">
+  <input type="hidden" name="action" value="upload">
   <input type="hidden" name="shipment_id" value="{{ r.shipment_id }}">
   <table>
     <thead><tr><th>箱号</th><th>追踪号</th></tr></thead>
