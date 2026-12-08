@@ -277,6 +277,27 @@ def packing_save_view(request):
     return JsonResponse({"ok": True, "archive": result["archive"]})
 
 
+@staff_write_required
+@require_POST
+def packing_factory_view(request):
+    """按原厂包装(计划每箱数量 + 商品库箱规)一键装箱并写领星。"""
+    body, bad = _json_body(request)
+    if bad:
+        return bad
+    plan = str(body.get("plan") or "")
+    err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
+    if err:
+        return JsonResponse({"ok": False, "error": err})
+    boxes, ferr = packing_ops.factory_boxes(plan)
+    if ferr:
+        return JsonResponse({"ok": False, "error": ferr})
+    result, serr = packing_ops.save_packing(plan, boxes)
+    if serr:
+        return JsonResponse({"ok": False, "error": serr})
+    return JsonResponse({"ok": True, "archive": result["archive"],
+                         "boxes": len(boxes)})
+
+
 @staff_member_required
 def placement_page(request):
     plans = _plan_choices()

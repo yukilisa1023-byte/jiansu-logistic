@@ -75,6 +75,7 @@
       {% elif can_write %}
       <button type="button" onclick="addBox()">加一箱</button>
       <button type="button" onclick="fillRemaining()">自动填剩余到最后一箱</button>
+      <button type="button" onclick="factoryPacking()">按原厂包装自动装箱</button>
       <button type="button" class="danger" onclick="savePacking()">保存到领星</button>
       {% else %}
       <span class="muted">只读账号:可查看装箱,不能修改或保存(写权限需「管理员/运营/采购」角色)</span>
@@ -339,6 +340,24 @@ function payloadBoxes() {
     }
   });
   return out;
+}
+
+async function factoryPacking() {
+  if (!confirm('按原厂包装生成箱数据并直接写入领星(会覆盖当前装箱)。继续?')) return;
+  const status = document.getElementById('status');
+  status.textContent = '按原厂包装装箱中…';
+  try {
+    const resp = await fetch('{% url "lingxing:packing-factory" %}', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'},
+      body: JSON.stringify({plan: PLAN, confirm: PLAN})
+    });
+    const d = await resp.json();
+    if (d.ok) {
+      status.textContent = `已按原厂包装写入 ${d.boxes} 箱 — 刷新中…`;
+      setTimeout(() => location.reload(), 800);
+    } else { status.textContent = '失败: ' + d.error; }
+  } catch (e) { status.textContent = '请求失败: ' + e; }
 }
 
 async function savePacking() {

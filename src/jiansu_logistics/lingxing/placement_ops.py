@@ -249,6 +249,12 @@ def _rebuild_once(plan_seq: str, target_wh: str = ""):
     if not old_boxes:
         arch = packing_ops.load_archive(plan_seq) or {}
         old_boxes = arch.get("boxes") or []
+    if not old_boxes:
+        # 原厂包装:计划每箱数量 + 商品库箱规,旧任务没箱时兜底
+        fboxes, ferr = packing_ops.factory_boxes(plan_seq)
+        if fboxes:
+            old_boxes = fboxes
+            _log(plan_seq, f"旧任务无箱,按原厂包装生成 {len(fboxes)} 箱")
 
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
     if not items:

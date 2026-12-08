@@ -29,6 +29,7 @@ urlpatterns = [
     path("invoice/file/", views.invoice_file, name="invoice-file"),
     path("packing/", views.packing_page, name="packing"),
     path("packing/save/", views.packing_save_view, name="packing-save"),
+    path("packing/factory/", views.packing_factory_view, name="packing-factory"),
     path("placement/", views.placement_page, name="placement"),
     path("placement/generate/", views.placement_generate_view, name="placement-generate"),
     path("placement/confirm/", views.placement_confirm_view, name="placement-confirm"),

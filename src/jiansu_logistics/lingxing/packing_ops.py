@@ -9,6 +9,7 @@
 归档:data/packing/<批次号>.json,原子写,坏档挪 .bad。
 """
 import json
+import math
 import re
 from datetime import date
 from pathlib import Path
@@ -217,6 +218,47 @@ def load_archive(plan_seq: str) -> dict | None:
         p.replace(bad)
         print(f"!! 装箱档案坏了,已挪到 {bad.name} —— 重新读一次再保存")
         return None
+
+
+def factory_boxes(plan_seq: str) -> tuple[list[dict] | None, str | None]:
+    """按原厂包装生成箱数据:每箱数量取计划行,箱规取商品库。
+
+    计划行 quantity_in_case/box_num 是原厂包装口径;箱规缺失直接报错,不猜。
+    """
+    from .models import Product
+
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    if not items:
+        return None, "本地没有该计划的行,先同步计划"
+    boxes, missing = [], []
+    for it in items:
+        p = Product.objects.filter(sku=it.sku).first()
+        if not p or not (p.box_l and p.box_w and p.box_h and p.box_weight):
+            missing.append(f"{it.msku}(缺箱规)")
+            continue
+        qty = int(it.quantity or 0)
+        per = int(it.quantity_in_case or 0) or int(p.box_pcs or 0)
+        if qty <= 0 or per <= 0:
+            missing.append(f"{it.msku}(缺每箱数量)")
+            continue
+        nb = max(int(it.box_num or 0), math.ceil(qty / per))
+        remaining = qty
+        for _ in range(nb):
+            take = min(per, remaining)
+            if take <= 0:
+                break
+            boxes.append({
+                "dimensions": {"length": p.box_l, "width": p.box_w,
+                               "height": p.box_h},
+                "weight": {"value": p.box_weight},
+                "items": [{"msku": it.msku, "quantity": take}],
+            })
+            remaining -= take
+        if remaining > 0:
+            missing.append(f"{it.msku}(计划量与箱数不一致)")
+    if missing:
+        return None, "原厂包装数据不全: " + "、".join(missing)
+    return boxes, None
 
 
 def save_packing(plan_seq: str, boxes: list[dict]):
