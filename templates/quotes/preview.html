@@ -53,6 +53,7 @@
 
 {% if sections %}
 <h2>报价价格段 · {{ preview_product }}</h2>
+{% if filter_note %}<div class="msg warn">{{ filter_note }}</div>{% endif %}
 <p class="muted">不填总重时列出 20/50/100KG 档位价;填总重给候选渠道建议。单价按行内币种。</p>
 {% for s in sections %}
   <div class="cluster">{{ s.label }}({{ s.n }} 条渠道)</div>
@@ -78,7 +79,7 @@
   </table>
 {% endfor %}
 {% elif country and not weight and not error %}
-<p class="muted">该国家/产品没有导入报价。</p>
+<p class="muted">当前国家/产品没有可用报价;换产品、放宽方式/税制/天数再试。</p>
 {% endif %}
 
 {% if not out and not sections and not error and not country %}<div class="empty-state"><strong>选国家(总重可空),点「出建议」</strong>不填总重看 20/50/100KG 价格段;填总重给候选渠道建议。</div>{% endif %}

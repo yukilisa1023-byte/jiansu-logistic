@@ -301,6 +301,16 @@ def preview(request):
         else:
             chosen = "" if has_generic else (products[0] if products else "")
         sections = econ_sections(ctx["country"], chosen)
+        fallback_note = ""
+        if not sections and products:
+            for p in products:
+                secs = econ_sections(ctx["country"], p)
+                if secs:
+                    fallback_note = (f"「{ctx['product_sel'] or '通用渠道'}」没有可用价格段,"
+                                     f"已自动切到「{p}」")
+                    chosen, sections = p, secs
+                    break
+        ctx["filter_note"] = fallback_note
         try:
             max_days = int(ctx["days"]) if ctx["days"] else 0
         except ValueError:
@@ -313,6 +323,10 @@ def preview(request):
                     and (not max_days or (r["hi"] is not None and r["hi"] <= max_days))]
             if rows:
                 filtered.append({**sec, "rows": rows, "n": len(rows)})
+        if not filtered and sections and (ctx["mode"] or ctx["tax"] or max_days):
+            ctx["filter_note"] = "；".join(x for x in (
+                fallback_note, "当前方式/税制/天数筛选无匹配,下面显示该产品全部渠道") if x)
+            filtered = sections
         ctx["sections"] = filtered
         ctx["preview_product"] = chosen or "通用渠道"
     return render(request, "quotes/preview.html", ctx)
