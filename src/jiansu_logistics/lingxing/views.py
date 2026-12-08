@@ -1211,10 +1211,18 @@ def invoice_page(request):
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     verify_msg = ""
     if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
         fname = (request.POST.get("file") or "").strip()
         who = (request.POST.get("by") or request.user.username).strip()
         if not _can_write(request.user):
             verify_msg = "只读账号无写权限"
+        elif action == "build":
+            if not plan:
+                verify_msg = "先选发货计划"
+            else:
+                verify_msg = _run_cmd("pipeline_run", plan=plan).strip()
+                _audit(request, "invoice.build", plan,
+                       detail=verify_msg[-300:])
         elif fname:
             verify_msg = _run_cmd("invoice_verify", file=str(
                 _P(settings.BASE_DIR) / "data" / "forms" / fname), by=who).strip()
