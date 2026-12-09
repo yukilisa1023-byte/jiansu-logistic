@@ -575,6 +575,15 @@ def sp_page(request):
         except ValueError:
             spec = None
 
+    # 打开页面自动带出本计划 status=0 发货单号,不再手打
+    if plan and not sn_input and request.method == "GET":
+        import re as _re
+        from .management.commands.ship_auto import sns_for_fbas
+        fbas = set()
+        for it in PlanItem.objects.filter(plan__seq=plan):
+            fbas.update(_re.findall(r"FBA[0-9A-Z]{9}", str(it.raw_json or "")))
+        sn_input = ",".join(sns_for_fbas(sorted(fbas)))
+
     # send 只要发货单号,不依赖计划;其余动作必须有计划
     if request.method == "POST" and action and action not in ("find", "send") and not plan:
         err = "缺计划号"
@@ -633,31 +642,51 @@ def sp_page(request):
             else:
                 out = _run_cmd("sp_find", flag=flag)
         elif action == "collect_sns":
-            from .status import plan_stages
             from .management.commands.ship_auto import sns_for_fbas
-            row = next((r for r in plan_stages(50, days=None)
-                        if r["plan"] == plan), None)
-            fbas = [x for x in ((row or {}).get("fba") or "").split(",") if x]
-            sns = sns_for_fbas(fbas) if fbas else []
+            import re as _re
+            fbas = set()
+            for it in PlanItem.objects.filter(plan__seq=plan):
+                fbas.update(_re.findall(r"FBA[0-9A-Z]{9}", str(it.raw_json or "")))
+            sns = sns_for_fbas(sorted(fbas))
             if not sns:
                 err = "本地没有 status=0 的待发货单"
             else:
+                ready, skipped, rerr = sp_ops.ready_shipment_nos(sns)
                 sn_input = ",".join(sns)
-                out = _run_cmd("pipeline_send", sn=sn_input)
+                if rerr:
+                    err = rerr
+                elif not ready:
+                    err = ("没有可发货的单:" + ";".join(skipped)) if skipped else "没有可发货的单"
+                else:
+                    out = (f"可发 {len(ready)} 张:{','.join(ready)}"
+                           + ("\n" + "\n".join(skipped) if skipped else ""))
         elif action == "send":
             sns = [x.strip() for x in (request.POST.get("shipment_nos") or "").split(",") if x.strip()]
-            confirm = (request.POST.get("confirm") or "").strip()
+            try:
+                hold = int(request.POST.get("hold_ms") or 0)
+            except (TypeError, ValueError):
+                hold = 0
             if not sns:
-                err = "填发货单号(逗号分隔)"
-            elif not confirm:
-                err = "发货要原样再输一次发货单号确认"
+                err = "没有发货单号(先带出单号)"
+            elif hold < 4000:
+                err = "确认未完成:按住发货键满 4 秒再松手"
             else:
-                out = _run_cmd("sp_send", sn=",".join(sns), confirm=confirm)
-                if "[CommandError]" in out or "[Exception]" in out:
-                    err, out = out, ""
+                ready, skipped, rerr = sp_ops.ready_shipment_nos(sns)
+                if rerr:
+                    err = rerr
+                elif not ready:
+                    out = "没有可发货的单(status=0):" + "\n".join(skipped)
                 else:
-                    _audit(request, "sp.send", ",".join(sns),
-                           after={"output": out[-300:]})
+                    data, serr = sp_ops.send_goods(ready)
+                    if serr:
+                        err = f"发货失败: {serr}"
+                    else:
+                        out = (f"已发货 {','.join(ready)};返回 {data}"
+                               + ("\n" + "\n".join(skipped) if skipped else ""))
+                        _audit(request, "sp.send", ",".join(ready),
+                               detail=f"长按确认 {hold}ms",
+                               after={"output": out[-300:], "sns": ready,
+                                      "skipped": skipped})
 
     return render(request, "lingxing/sp.html", {
         "plans": _plan_choices(), "plan": plan, "spec": spec,

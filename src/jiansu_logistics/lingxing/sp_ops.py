@@ -17,6 +17,21 @@ CREATE_READY = "/erp/sc/routing/storage/shipment/createReadySendOrder"
 CREATE_SENDED = "/erp/sc/routing/storage/shipment/createSendedOrder"
 SEARCH_RESULT = "/erp/sc/routing/storage/shipment/searchProcessResult"
 SEND_GOODS = "/erp/sc/storage/shipment/sendGoods"
+DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
+
+
+def ready_shipment_nos(sns: list[str]) -> tuple[list[str], list[str], str | None]:
+    """实时核对:返回 (status=0 可发单号, 跳过说明, 错误串)。"""
+    ready, skipped = [], []
+    for sn in sns:
+        detail, err = client.call(DETAIL, {"shipment_sn": sn})
+        if err:
+            return [], skipped, f"{sn} 读发货单失败: {err}"
+        if detail.get("status") == 0:
+            ready.append(sn)
+        else:
+            skipped.append(f"{sn} 状态={detail.get('status_name') or detail.get('status')},跳过")
+    return ready, skipped, None
 
 
 def create_ready_send_order(payload: dict) -> tuple[str | None, str | None]:

@@ -218,7 +218,7 @@ class SimFlowTenRoundsTest(TestCase):
         assert "发货单已生成" in r.content.decode(), r.content[-400:]
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "send",
                                           "shipment_nos": "SP-SIM-1",
-                                          "confirm": "SP-SIM-1"})
+                                          "hold_ms": "4000"})
         assert r.status_code == 200
 
     def test_ten_simulated_orders(self):

@@ -74,21 +74,42 @@ class PipelineTests(TestCase):
                                     write=True, confirm="RP1")
         self.assertContains(resp, "追踪已回填")
 
-    @patch("jiansu_logistics.lingxing.views._run_cmd",
-           return_value="SP1 待发货 ✔")
+    @patch("jiansu_logistics.lingxing.sp_ops.ready_shipment_nos",
+           return_value=(["SP1", "SP2"], [], None))
     @patch("jiansu_logistics.lingxing.management.commands.ship_auto.sns_for_fbas",
            return_value=["SP1", "SP2"])
-    @patch("jiansu_logistics.lingxing.status.plan_stages",
-           return_value=[{"plan": "RP1", "stage": "待追踪/待发货",
-                          "fba": "FBA1,FBA2"}])
-    def test_sp_collect_sns_prefills(self, stages, sns, run) -> None:
+    def test_sp_collect_sns_prefills(self, sns, ready) -> None:
         user = get_user_model().objects.create_superuser(
             "_sp_collect", "a@example.com", "x")
         self.client.force_login(user)
         resp = self.client.post(reverse("lingxing:sp"),
                                 {"plan": "RP1", "action": "collect_sns"})
-        run.assert_called_once_with("pipeline_send", sn="SP1,SP2")
         self.assertContains(resp, "SP1,SP2")
+
+    @patch("jiansu_logistics.lingxing.sp_ops.send_goods")
+    def test_sp_send_requires_hold(self, send) -> None:
+        user = get_user_model().objects.create_superuser(
+            "_sp_hold", "a@example.com", "x")
+        self.client.force_login(user)
+        resp = self.client.post(reverse("lingxing:sp"),
+                                {"plan": "RP1", "action": "send",
+                                 "shipment_nos": "SP1", "hold_ms": "1200"})
+        send.assert_not_called()
+        self.assertContains(resp, "确认未完成")
+
+    @patch("jiansu_logistics.lingxing.sp_ops.send_goods",
+           return_value=("ok", None))
+    @patch("jiansu_logistics.lingxing.sp_ops.ready_shipment_nos",
+           return_value=(["SP1"], [], None))
+    def test_sp_send_after_hold(self, ready, send) -> None:
+        user = get_user_model().objects.create_superuser(
+            "_sp_hold2", "a@example.com", "x")
+        self.client.force_login(user)
+        resp = self.client.post(reverse("lingxing:sp"),
+                                {"plan": "RP1", "action": "send",
+                                 "shipment_nos": "SP1", "hold_ms": "4000"})
+        send.assert_called_once_with(["SP1"])
+        self.assertContains(resp, "已发货")
 
     def test_customs_missing_page_renders(self) -> None:
         user = get_user_model().objects.create_user("_staff_cm", password="x",
