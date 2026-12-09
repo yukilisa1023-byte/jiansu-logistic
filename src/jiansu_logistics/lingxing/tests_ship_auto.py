@@ -1,7 +1,11 @@
 import io
+import json
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import SimpleTestCase, TestCase
 
 from jiansu_logistics.audit.models import AuditLog
@@ -36,6 +40,31 @@ class SnsForFbasTest(TestCase):
         Shipment.objects.create(lingxing_id=3, shipment_sn="SP3", status=0,
                                 raw_json={"fba": "FBA9"})
         self.assertEqual(sns_for_fbas(["FBA1"]), ["SP1"])
+
+
+class VerifyShippedTest(SimpleTestCase):
+    def test_pending_then_shipped(self) -> None:
+        from .sp_ops import verify_shipped
+        seen: dict[str, int] = {}
+
+        def fake(path, body):
+            sn = body["shipment_sn"]
+            seen[sn] = seen.get(sn, 0) + 1
+            status = 0 if seen[sn] == 1 else 1
+            return ({"status": status,
+                     "status_name": "待发货" if status == 0 else "已发货"}, None)
+
+        with patch("jiansu_logistics.lingxing.sp_ops.client.call", side_effect=fake):
+            state, pending = verify_shipped(["SP1", "SP2"], tries=2, gap=0)
+        self.assertEqual(pending, [])
+        self.assertEqual(state["SP1"], "已发货")
+
+    def test_still_pending(self) -> None:
+        from .sp_ops import verify_shipped
+        with patch("jiansu_logistics.lingxing.sp_ops.client.call",
+                   return_value=({"status": 0, "status_name": "待发货"}, None)):
+            state, pending = verify_shipped(["SP1"], tries=2, gap=0)
+        self.assertEqual(pending, ["SP1"])
 
 
 class ShipAutoCommandTest(SimpleTestCase):

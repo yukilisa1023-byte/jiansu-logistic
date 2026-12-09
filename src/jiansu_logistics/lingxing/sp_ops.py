@@ -20,11 +20,18 @@ SEND_GOODS = "/erp/sc/storage/shipment/sendGoods"
 DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
 
 
+def _read_sn(sn: str):
+    detail, err = client.call(DETAIL, {"shipment_sn": sn})
+    return sn, detail, err
+
+
 def ready_shipment_nos(sns: list[str]) -> tuple[list[str], list[str], str | None]:
     """实时核对:返回 (status=0 可发单号, 跳过说明, 错误串)。"""
+    from concurrent.futures import ThreadPoolExecutor
     ready, skipped = [], []
-    for sn in sns:
-        detail, err = client.call(DETAIL, {"shipment_sn": sn})
+    with ThreadPoolExecutor(max_workers=min(4, len(sns) or 1)) as pool:
+        results = list(pool.map(_read_sn, sns))
+    for sn, detail, err in results:
         if err:
             return [], skipped, f"{sn} 读发货单失败: {err}"
         if detail.get("status") == 0:
@@ -76,24 +83,27 @@ def send_goods(shipment_nos: list[str]):
 
 def verify_shipped(sns: list[str], tries: int = 3, gap: float = 2.0) -> tuple[dict, list[str]]:
     """发货后回读状态:返回 ({sn: 状态名}, 仍未变成已发货的单号)。"""
-    state: dict[str, str] = {}
-    pending: list[str] = []
-    for sn in sns:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def check(sn: str):
         status = 0
+        name = ""
         for attempt in range(tries):
             detail, err = client.call(DETAIL, {"shipment_sn": sn})
             if err:
-                state[sn] = f"回读失败:{err}"
-                status = -99
-                break
+                return sn, f"回读失败:{err}", None
             status = detail.get("status")
-            state[sn] = detail.get("status_name") or str(status)
+            name = detail.get("status_name") or str(status)
             if status != 0:
-                break
+                return sn, name, status
             if attempt < tries - 1:
                 time.sleep(gap)
-        if status == 0:
-            pending.append(sn)
+        return sn, name, status
+
+    with ThreadPoolExecutor(max_workers=min(4, len(sns) or 1)) as pool:
+        results = list(pool.map(check, sns))
+    state = {sn: name for sn, name, _ in results}
+    pending = [sn for sn, _, status in results if status == 0]
     return state, pending
 
 

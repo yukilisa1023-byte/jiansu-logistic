@@ -72,7 +72,11 @@ class Command(BaseCommand):
         key = Path(spec).stem
         pending = PENDING / f"{key}.json"
         if pending.exists():
-            info = json.loads(pending.read_text(encoding="utf-8"))
+            try:
+                info = json.loads(pending.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                raise CommandError(
+                    f"待复查标记损坏 {pending};先确认上次建单结果,再手动删该文件重试")
             raise CommandError(
                 f"上次建单结果未知(request_flag={info.get('flag', '')});"
                 f"先 sp_find --flag {info.get('flag', '')} 核实,确认没建出来再删 {pending} 重试")
@@ -101,3 +105,6 @@ class Command(BaseCommand):
         pending.unlink(missing_ok=True)
         order_sn = row.get("order_sn") or (row.get("process_result") or {}).get("data", {}).get("order_sn")
         self.stdout.write(self.style.SUCCESS(f"发货单已生成: {order_sn or row}"))
+        msg = (row or {}).get("process_msg") or ""
+        if msg and "失败" in msg:
+            self.stdout.write(self.style.WARNING(f"领星提示: {msg}(单号已建,后续步骤去领星核对)"))

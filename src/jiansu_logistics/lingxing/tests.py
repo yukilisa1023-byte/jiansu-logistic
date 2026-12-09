@@ -107,6 +107,50 @@ class PrepareSpecTest(TestCase):
         self.assertEqual(payload["box_list"][0]["box_skus"][0]["quantity_in_case"], 5)
         self.assertEqual(payload["head_logistics_list"], {})
 
+    def test_rejects_multiple_accepted_options(self) -> None:
+        from .models import Seller
+        upsert_plan({"ispg_id": 6, "seq": "RP6", "list": [
+            {"isp_id": 2, "sku": "S1", "msku": "M1", "fnsku": "X1",
+             "shipment_plan_quantity": "5", "wid": 9120, "sid": 8,
+             "logistics_channel_id": "100", "shipment_time": "2026-12-01",
+             "sta_inbound_plan_id": "wf-6"}]})
+        Seller.objects.create(sid=8, seller_id="AZTOL2", marketplace_id="ATVPD")
+        opt = {"status": "ACCEPTED", "shipments": [
+            {"shipment_id": "sh-1", "items_raw": [{"msku": "M1", "quantity": "5"}]}]}
+        with patch.object(packing_ops, "sta_link",
+                          return_value=({"sid": 8, "inbound_plan_id": "wf-6"}, None)), \
+             patch.object(placement_ops, "placement_options",
+                          return_value=({"options": [opt, opt]}, None)):
+            payload, err = sp_ops.prepare_spec("RP6")
+        self.assertIsNone(payload)
+        self.assertIn("已确认分仓方案", err)
+
+    def test_rejects_box_quantity_mismatch(self) -> None:
+        from .models import Seller
+        upsert_plan({"ispg_id": 7, "seq": "RP7", "list": [
+            {"isp_id": 3, "sku": "S1", "msku": "M1", "fnsku": "X1",
+             "shipment_plan_quantity": "5", "wid": 9120, "sid": 9,
+             "logistics_channel_id": "100", "shipment_time": "2026-12-01",
+             "sta_inbound_plan_id": "wf-7"}]})
+        Seller.objects.create(sid=9, seller_id="AZTOL3", marketplace_id="ATVPD")
+        with patch.object(packing_ops, "sta_link",
+                          return_value=({"sid": 9, "inbound_plan_id": "wf-7"}, None)), \
+             patch.object(placement_ops, "placement_options", return_value=(
+                 {"options": [{"status": "ACCEPTED", "shipments": [
+                     {"shipment_id": "sh-1",
+                      "items_raw": [{"msku": "M1", "quantity": "5"}]}]}]}, None)), \
+             patch.object(sta_ops, "fetch_detail", return_value=(
+                 {"shipmentList": [{"shipmentId": "sh-1",
+                                    "shipmentConfirmationId": "FBA15Y"}]}, None)), \
+             patch.object(track_ops, "fetch_boxes", return_value=([
+                 {"box_id": "FBA15YU000001", "length": "50", "width": "40",
+                  "height": "30", "weight": "12.5",
+                  "products": [{"msku": "M1", "sku": "S1", "fnsku": "X1",
+                                "quantity": 3}]}], None)):
+            payload, err = sp_ops.prepare_spec("RP7")
+        self.assertIsNone(payload)
+        self.assertIn("箱子合计", err)
+
 
 class TrackBodyTest(TestCase):
     def test_spd_pairs_body(self) -> None:
