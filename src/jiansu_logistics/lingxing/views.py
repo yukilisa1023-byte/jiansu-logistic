@@ -265,21 +265,27 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
 
 
 
-def _plan_choices():
-    """计划下拉带 meta:seq + 国家 + 渠道 + SKU 数 + 当前阶段(本地判定)。"""
+def _plan_choices(stages: tuple[str, ...] | None = None):
+    """计划下拉带 meta:seq + 国家 + 渠道 + SKU 数 + 当前阶段(本地判定)。
+
+    stages: 只保留这些内部阶段的计划(None=全部);发送货页用来筛「能建发货单」的。"""
     from .status import plan_stages
-    stages = {r["plan"]: r.get("label") or r["stage"] for r in plan_stages(300)}
+    rows_stage = plan_stages(300)
+    labels = {r["plan"]: r.get("label") or r["stage"] for r in rows_stage}
+    stages_of = {r["plan"]: r["stage"] for r in rows_stage}
     rows = (PlanItem.objects.select_related("plan").order_by("-plan__seq"))
     seen, out = set(), []
     for it in rows:
         seq = it.plan.seq
         if seq in seen:
             continue
+        if stages is not None and stages_of.get(seq) not in stages:
+            continue
         seen.add(seq)
         out.append({"seq": seq, "nation": it.nation or "-",
                     "channel": it.logistics_name or it.method_name or "-",
                     "n_sku": PlanItem.objects.filter(plan__seq=seq).count(),
-                    "stage": stages.get(seq, "-")})
+                    "stage": labels.get(seq, "-")})
     return out
 
 
@@ -689,7 +695,8 @@ def sp_page(request):
                                       "skipped": skipped})
 
     return render(request, "lingxing/sp.html", {
-        "plans": _plan_choices(), "plan": plan, "spec": spec,
+        # 下拉只列「还没建发货单、可生成」的计划;已建单的从进度页「去发货」进来
+        "plans": _plan_choices(("待下单/待同步",)), "plan": plan, "spec": spec,
         "sn_input": sn_input, "out": out, "error": err})
 
 
