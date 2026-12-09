@@ -92,7 +92,8 @@
       timer = null;
       field.value = String(need);
       btn.textContent = "执行中…";
-      form.submit();
+      // requestSubmit 会触发 submit 事件,全局 loading 遮罩才能出现
+      if (form.requestSubmit) form.requestSubmit(); else form.submit();
     }
     btn.addEventListener("click", function () {
       if (timer) { idle(); return; }   // 再次点击 = 取消
