@@ -606,10 +606,10 @@ def sp_page(request):
                 spec_path.write_text(_json.dumps(payload, ensure_ascii=False, indent=1),
                                      encoding="utf-8")
                 spec = payload
-                out = f"spec 已生成:{len(payload.get('list') or [])} 行(已存 {spec_path.name})"
+                out = f"发货清单已生成:{len(payload.get('list') or [])} 行(已存 {spec_path.name})"
         elif action == "precheck":
             if not spec:
-                err = "先 prepare 生成 spec"
+                err = "先生成发货清单"
             else:
                 lacks = sp_ops.stock_precheck(spec.get("list") or [], wid=spec.get("wid"))
                 out = ("库存检查通过" if not lacks else
@@ -618,7 +618,7 @@ def sp_page(request):
                            for r in lacks))
         elif action == "create":
             if not spec:
-                err = "先 prepare 生成 spec"
+                err = "先生成发货清单"
             else:
                 rows = spec.get("list") or []
                 need = ("seller_id", "marketplace_id", "shipment_id",
@@ -626,7 +626,7 @@ def sp_page(request):
                 miss = next((i for i, r in enumerate(rows, 1)
                              if any(not r.get(k) for k in need)), None)
                 if miss:
-                    err = f"spec 第 {miss} 行缺字段"
+                    err = f"发货清单第 {miss} 行缺字段"
                 else:
                     flag, cerr = sp_ops.create_ready_send_order(spec)
                     if cerr:

@@ -10,7 +10,7 @@
       <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.stage }}</option>
     {% endfor %}
   </select>
-  <span class="muted">prepare(spec) → 库存检查 → 创建发货单 → 发货</span>
+  <span class="muted">生成发货清单 → 库存检查 → 创建发货单 → 发货</span>
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
@@ -21,7 +21,7 @@
 <div class="row">
   <form method="post" style="display:inline">{% csrf_token %}
     <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="prepare">
-    <button class="primary">1. 生成 spec</button></form>
+    <button class="primary">1. 生成发货清单</button></form>
   <form method="post" style="display:inline">{% csrf_token %}
     <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="precheck">
     <button>2. 库存检查</button></form>
@@ -53,7 +53,7 @@
 </form>{% endif %}
 
 {% if spec %}
-<h2>spec 明细 <span class="muted">{{ spec.list|length }} 行</span></h2>
+<h2>发货清单明细 <span class="muted">{{ spec.list|length }} 行</span></h2>
 <table>
   <thead><tr><th>FBA</th><th>FNSKU</th><th>SKU</th><th class="num">数量</th></tr></thead>
   <tbody>
