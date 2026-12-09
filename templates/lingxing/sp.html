@@ -41,7 +41,7 @@
   <input type="hidden" name="hold_ms" id="hold_ms" value="0">
   <label class="row" style="margin:0">发货单号(自动带出,可删减)
     <input name="shipment_nos" value="{{ sn_input }}" size="40" placeholder="SP…,SP…"></label>
-  <button type="button" class="danger" id="shipBtn" data-hold-ms="4000">按住 4 秒确认发货</button>
+  <button type="button" class="danger" id="shipBtn" data-hold-ms="4000">确认发货(4 秒后执行)</button>
 </form>
 {% elif plan %}<p class="muted">只读账号:不能生成/发货</p>{% endif %}
 
@@ -74,45 +74,30 @@
   var form = document.getElementById("shipForm");
   var field = document.getElementById("hold_ms");
   var need = parseInt(btn.dataset.holdMs || "4000", 10);
-  var started = 0, timer = null;
-  function label(left) {
-    return left > 0 ? "继续按住 " + Math.ceil(left / 1000) + " 秒" : "松开发货";
-  }
-  function tick() {
-    btn.textContent = label(need - (Date.now() - started));
-  }
-  function down(e) {
-    if (timer || e.button > 0) return;
-    e.preventDefault();
-    started = Date.now();
-    field.value = "0";
-    btn.textContent = label(need);
-    timer = setInterval(tick, 150);
-  }
-  function up() {
-    if (!timer) return;
+  var left = 0, timer = null;
+
+  function idle() {
     clearInterval(timer);
     timer = null;
-    var held = Date.now() - started;
-    if (held >= need) {
-      field.value = String(held);
-      btn.textContent = "发货中…";
-      form.submit();
-    } else {
-      btn.textContent = "按住 4 秒确认发货";
-    }
+    btn.textContent = "确认发货(4 秒后执行)";
   }
-  btn.addEventListener("mousedown", down);
-  btn.addEventListener("mouseup", up);
-  btn.addEventListener("mouseleave", up);
-  btn.addEventListener("touchstart", down, { passive: false });
-  btn.addEventListener("touchend", up);
-  btn.addEventListener("touchcancel", up);
-  btn.addEventListener("keydown", function (e) {
-    if (e.key === " " || e.key === "Enter") down(e);
-  });
-  btn.addEventListener("keyup", function (e) {
-    if (e.key === " " || e.key === "Enter") up();
+  function tick() {
+    left -= 1000;
+    if (left > 0) {
+      btn.textContent = left / 1000 + " 秒后发货,点此取消";
+      return;
+    }
+    clearInterval(timer);
+    timer = null;
+    field.value = String(need);
+    btn.textContent = "发货中…";
+    form.submit();
+  }
+  btn.addEventListener("click", function () {
+    if (timer) { idle(); return; }   // 再次点击 = 取消
+    left = need;
+    btn.textContent = (left / 1000) + " 秒后发货,点此取消";
+    timer = setInterval(tick, 1000);
   });
 })();
 </script>
