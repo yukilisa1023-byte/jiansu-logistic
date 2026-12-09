@@ -107,6 +107,13 @@ def verify_shipped(sns: list[str], tries: int = 3, gap: float = 2.0) -> tuple[di
     return state, pending
 
 
+def had_rebuild(plan_seq: str) -> bool:
+    """该批次跑过「刷仓库/重建」:计划关联的旧 FBA 可能没跟上,以 STA/分仓为准。"""
+    from pathlib import Path
+    from django.conf import settings
+    return (Path(settings.BASE_DIR) / "data" / "rebuild_logs" / f"{plan_seq}.json").exists()
+
+
 def prepare_spec(plan_seq: str):
     """按 已确认分仓方案 + STA 详情 自动生成 createReadySendOrder 的 spec。
     返回 (payload, 错误串)。payload 是可直接交给 sp_create 的 JSON。"""
@@ -128,6 +135,9 @@ def prepare_spec(plan_seq: str):
     detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
     if err:
         return None, f"读 STA 详情失败: {err}"
+    if str((detail or {}).get("status") or "").upper() == "VOIDED":
+        return None, (f"STA {link['inbound_plan_id'][:12]}… 已作废,"
+                      "不能建发货单;先刷仓库/重新建 STA")
     fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
                    for s in (detail or {}).get("shipmentList") or []}
 
@@ -145,9 +155,10 @@ def prepare_spec(plan_seq: str):
             code = rel.get("shipment_mws_sn") or ""
             if code:
                 plan_fbas.add(code)
-    if plan_fbas and sta_fbas and plan_fbas != sta_fbas:
+    if plan_fbas and sta_fbas and plan_fbas != sta_fbas and not had_rebuild(plan_seq):
         return None, (f"计划/STA 货件号不一致: 计划={sorted(plan_fbas)} "
-                      f"STA={sorted(sta_fbas)};先核对/重新同步再建单")
+                      f"STA={sorted(sta_fbas)};先核对/重新同步再建单"
+                      "(刷过仓库的批次以 STA 为准)")
     from . import track_ops
 
     by_msku = {it.msku: it for it in items}

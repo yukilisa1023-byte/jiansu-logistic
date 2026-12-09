@@ -76,9 +76,11 @@ class Command(BaseCommand):
                                 for s in (detail or {}).get("shipmentList") or []}
                     sta_fbas.discard(None)
                     if sta_fbas and sta_fbas != fba_ids:
+                        hint = ("该批次刷过仓库,重新生成发货清单后会按 STA 新货件号"
+                                if sp_ops.had_rebuild(Path(spec).stem) else "")
                         raise CommandError(
                             f"清单货件号与 STA 不一致: 清单={sorted(fba_ids)} "
-                            f"STA={sorted(sta_fbas)};重新生成发货清单")
+                            f"STA={sorted(sta_fbas)};{hint or '重新生成发货清单'}")
         except CommandError:
             raise
         except Exception as e:  # noqa: BLE001 —— 读取失败只告警,审计闸仍会兜底
