@@ -599,7 +599,8 @@ def sp_page(request):
             err = "只读账号无写权限"
         elif action == "prepare":
             out = _run_cmd("sp_prepare", plan=plan)
-            if "[CommandError]" in out or "[Exception]" in out:
+            if (out.startswith("[忙]") or "[CommandError]" in out
+                    or "[Exception]" in out):
                 err, out = out, ""
             else:
                 try:
@@ -636,7 +637,8 @@ def sp_page(request):
                 fbas = sorted({r["shipment_id"] for r in rows if r.get("shipment_id")})
                 out = _run_cmd("sp_create", spec=str(spec_path),
                                confirm=",".join(fbas))
-                if "[CommandError]" in out or "[Exception]" in out:
+                if (out.startswith("[忙]") or "[CommandError]" in out
+                        or "[Exception]" in out):
                     err, out = out, ""
                 else:
                     _audit(request, "sp.create", plan,
