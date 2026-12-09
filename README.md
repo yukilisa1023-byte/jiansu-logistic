@@ -579,6 +579,16 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 4. LOW:本机 kolhub `8000` 绑 `0.0.0.0`,建议改 127.0.0.1。
 5. 云端安全组本机无法查看,来源 IP 白名单需在阿里云控制台配。
 
+## 2026-12-09 追踪发货自动化与发货单实战
+
+详见 [`docs/session-2026-12-09.md`](docs/session-2026-12-09.md)。
+
+- 追踪回填/自动建单/自动发货接入页面与 autosync;`ship_auto` 只认货代实时逐箱码
+- 计划体检加全阶段实时审计(`plan_audit.py`);建单前审计+库存+清单/STA 三重校验
+- 发货单 payload 重建:`sys_wid` + `box_list` + `logistics_list_type=1` + 物流费用/分摊
+- 支持亚马逊后台自建货件(无 STA);库存预检把锁定计入物理在库
+- 当前半自动调校:后台自动写暂停,页面手动可用
+
 ## 常用命令
 
 ```bash
