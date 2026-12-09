@@ -96,10 +96,17 @@ def main():
     ap.add_argument("--diagram", default="", help="流程图 PNG;给了就同步到原笔记(领星端后面)")
     args = ap.parse_args()
     env = load_env()
-    for k in ("TRILIUM_BASE", "TRILIUM_TOKEN", "TRILIUM_PARENT_ID"):
+    for k in ("TRILIUM_BASE", "TRILIUM_PARENT_ID"):
         if not env.get(k):
             sys.exit(f"缺 {k}(写进 .env)")
-    H = {"Authorization": f"Bearer {env['TRILIUM_TOKEN']}"}
+    token = env.get("TRILIUM_TOKEN", "")
+    if not token:
+        token_file = Path.home() / ".trilium_etapi"
+        token = token_file.read_text(encoding="utf-8").strip() if token_file.exists() else ""
+    if not token:
+        sys.exit("缺 TRILIUM_TOKEN(.env 或 ~/.trilium_etapi)")
+    # TriliumNext 0.108 的 ETAPI 只认裸 token,不能加 Bearer/ETAPI 前缀
+    H = {"Authorization": token}
     base = env["TRILIUM_BASE"].rstrip("/")
     parent = env["TRILIUM_PARENT_ID"]
     content = md_to_html(Path(args.md).read_text(encoding="utf-8"))
