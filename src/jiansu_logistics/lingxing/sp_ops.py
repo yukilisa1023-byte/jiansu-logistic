@@ -392,22 +392,32 @@ def require_confirm(confirm: str, expected: set[str]) -> str | None:
     return None
 
 
-def stock_precheck(items: list[dict], wid=None) -> list[dict]:
-    """本地库存预检(读本地同步的 InventoryStock)。items=[{sku, num}, ...],wid=发货仓。
+def stock_audit(items: list[dict], wid=None) -> tuple[list[dict], list[str]]:
+    """库存预检:返回 (真缺口, 锁定提示)。
 
-    返回缺口列表 [{sku, need, available, gap}];空列表 = 不缺。
-    按发货仓过滤(别仓库存不能顶账);wid 不传才汇总全仓。
-    注意:这是本地快照,权威判定以领星分配库存返回为准。"""
+    物理在库 = 可用 + 锁定(被采购/其他单据预留)。锁定能补足缺口时不算缺货,
+    但会给提示,让运营确认锁定是不是本批预留。宽(qc)不计。
+    按发货仓过滤(别仓库存不能顶账);wid 不传才汇总全仓。"""
     wanted: dict[str, int] = {}
     for it in items:
         wanted[it["sku"]] = wanted.get(it["sku"], 0) + int(it["num"])
-    gaps = []
+    gaps, notes = [], []
     for sku, need in wanted.items():
         qs = InventoryStock.objects.filter(sku=sku)
         if wid:
             qs = qs.filter(wid=wid)
-        available = sum(row.valid for row in qs)
-        if available < need:
-            gaps.append({"sku": sku, "need": need, "available": available,
-                         "gap": need - available})
-    return gaps
+        valid = sum(row.valid for row in qs)
+        locked = sum(row.locked for row in qs)
+        physical = valid + locked
+        if physical < need:
+            gaps.append({"sku": sku, "need": need, "available": valid,
+                         "locked": locked, "gap": need - physical})
+        elif valid < need:
+            notes.append(f"{sku}: 可用 {valid},锁定 {locked},合计 {physical} 够 {need}"
+                         "(锁定部分需确认是本批预留)")
+    return gaps, notes
+
+
+def stock_precheck(items: list[dict], wid=None) -> list[dict]:
+    """返回真缺口列表;锁定补足的只算提示,见 stock_audit。"""
+    return stock_audit(items, wid=wid)[0]

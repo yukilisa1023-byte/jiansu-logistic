@@ -19,11 +19,16 @@ class Command(BaseCommand):
         items = [{"sku": r["sku"], "num": r.get("num") or 0} for r in payload.get("list") or []]
         if not items:
             raise CommandError("spec 里 list 为空")
-        gaps = sp_ops.stock_precheck(
+        gaps, notes = sp_ops.stock_audit(
             items, wid=payload.get("sys_wid") or payload.get("wid"))
         if gaps:
             lines = "\n".join(
-                f"  {g['sku']}: 需 {g['need']}, 可用 {g['available']}, 缺 {g['gap']}" for g in gaps
+                f"  {g['sku']}: 需 {g['need']}, 可用 {g['available']},"
+                f" 锁定 {g.get('locked', 0)}, 缺 {g['gap']}" for g in gaps
             )
             raise CommandError(f"库存不足,停止:\n{lines}\n先补货,别绕道")
-        self.stdout.write(self.style.SUCCESS(f"本地库存充足(SKU {len(items)} 行);权威判定以 lockStock 返回为准"))
+        for note in notes:
+            self.stdout.write(self.style.WARNING(note))
+        self.stdout.write(self.style.SUCCESS(
+            f"本地库存足够(SKU {len(items)} 行);可用不足由锁定补足的已提示;"
+            "权威判定以 lockStock 返回为准"))

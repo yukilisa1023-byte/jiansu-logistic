@@ -617,13 +617,16 @@ def sp_page(request):
                 # 先拉最新库存再查,采购补货后不会拿两天前的快照误报缺货
                 sync_out = _run_cmd("sync_master", only="inventory")
                 stale = sync_out.startswith("[忙]")
-                lacks = sp_ops.stock_precheck(
+                lacks, notes = sp_ops.stock_audit(
                     spec.get("list") or [], wid=spec.get("sys_wid") or spec.get("wid"))
                 out = ("[库存同步被占用,以下基于上次快照]\n" if stale else "") + (
                     "库存检查通过" if not lacks else
                     "缺货行:\n" + "\n".join(
-                        f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
+                        f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')}"
+                        f" 锁定{r.get('locked', 0)} 缺{r.get('gap')}"
                         for r in lacks))
+                if notes:
+                    out += "\n" + "\n".join(notes)
         elif action == "create":
             try:
                 hold = int(request.POST.get("hold_ms") or 0)

@@ -42,6 +42,24 @@ class SnsForFbasTest(TestCase):
         self.assertEqual(sns_for_fbas(["FBA1"]), ["SP1"])
 
 
+class StockAuditTest(TestCase):
+    def test_locked_covers_gap_is_ok_with_note(self) -> None:
+        from .models import InventoryStock
+        from .sp_ops import stock_audit
+        InventoryStock.objects.create(wid=1, sku="S1", total=10, valid=0, locked=10)
+        gaps, notes = stock_audit([{"sku": "S1", "num": 5}], wid=1)
+        self.assertEqual(gaps, [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("锁定", notes[0])
+
+    def test_physical_shortage_still_gap(self) -> None:
+        from .models import InventoryStock
+        from .sp_ops import stock_audit
+        InventoryStock.objects.create(wid=1, sku="S2", total=2, valid=2, locked=0)
+        gaps, _ = stock_audit([{"sku": "S2", "num": 5}], wid=1)
+        self.assertEqual(gaps[0]["gap"], 3)
+
+
 class VerifyShippedTest(SimpleTestCase):
     def test_pending_then_shipped(self) -> None:
         from .sp_ops import verify_shipped
