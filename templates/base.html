@@ -141,10 +141,14 @@
   const q = new URLSearchParams(location.search);
   const plan = (q.get('plan') || '').trim();
   if (!plan || location.pathname.indexOf('/checkup') >= 0) return;
-  // 同一计划每 30 分钟最多自动弹一次,关掉后翻页不反复弹
+  // 只在关键步骤页弹:分仓确认 / 出票 / 货代下单 / 建发货单发货
+  const KEY_PAGES = ['/lingxing/placement/', '/lingxing/invoice/',
+                     '/lingxing/fw/', '/lingxing/sp/'];
+  if (!KEY_PAGES.some(p => location.pathname.indexOf(p) === 0)) return;
+  // 同一计划 10 分钟内不重复弹(页面内表单往返不刷屏)
   const key = 'chk-shown:' + plan;
   const last = parseFloat(sessionStorage.getItem(key) || '0');
-  if (last && Date.now() - last < 30 * 60 * 1000) return;
+  if (last && Date.now() - last < 10 * 60 * 1000) return;
   fetch('{% url "lingxing:checkup-api" %}?plan=' + encodeURIComponent(plan))
     .then(r => r.json())
     .then(d => {
