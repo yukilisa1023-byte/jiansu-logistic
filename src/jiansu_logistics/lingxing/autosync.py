@@ -34,7 +34,7 @@ def _env_int(name: str, default: int) -> int:
 BACKUP_EVERY = max(60, _env_int("BACKUP_EVERY_SECONDS", 86400))  # 默认每天
 BACKUP_KEEP = max(1, _env_int("BACKUP_KEEP", 14))                # 保留份数
 TUNNEL_EVERY = 300                                               # 隧道检查 5 分钟
-TRACK_AUTO_EVERY = max(600, _env_int("TRACK_AUTO_EVERY_SECONDS", 21600))  # 6 小时
+TRACK_AUTO_EVERY = max(600, _env_int("TRACK_AUTO_EVERY_SECONDS", 43200))  # 半天
 SP_AUTO_EVERY = max(600, _env_int("SP_AUTO_EVERY_SECONDS", 1800))        # 建发货单
 SHIP_AUTO_EVERY = max(600, _env_int("SHIP_AUTO_EVERY_SECONDS", 1800))    # 自动发货
 AUTO_SHIP = os.environ.get("AUTO_SHIP", "1") != "0"                      # 自动发货开关
