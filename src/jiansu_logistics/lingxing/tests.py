@@ -541,7 +541,8 @@ class ShipmentOpsTest(TestCase):
                       "product_valid_num": 2})
         self.assertEqual(sp_ops.stock_precheck([{"sku": "A", "num": 5}]), [])
         gaps = sp_ops.stock_precheck([{"sku": "A", "num": 8}])
-        self.assertEqual(gaps, [{"sku": "A", "need": 8, "available": 5, "gap": 3}])
+        self.assertEqual(gaps, [{"sku": "A", "need": 8, "available": 5,
+                                 "locked": 0, "gap": 3}])
 
     def test_stock_precheck_respects_warehouse(self) -> None:
         upsert_stock({"wid": 9120, "sku": "A", "seller_id": "0", "fnsku": "",
@@ -549,7 +550,8 @@ class ShipmentOpsTest(TestCase):
         upsert_stock({"wid": 9121, "sku": "A", "seller_id": "0", "fnsku": "",
                       "product_valid_num": 2})
         gaps = sp_ops.stock_precheck([{"sku": "A", "num": 4}], wid=9120)
-        self.assertEqual(gaps, [{"sku": "A", "need": 4, "available": 3, "gap": 1}])
+        self.assertEqual(gaps, [{"sku": "A", "need": 4, "available": 3,
+                                 "locked": 0, "gap": 1}])
 
 SAMPLE = {
     "id": 17494782,
