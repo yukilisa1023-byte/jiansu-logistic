@@ -180,7 +180,10 @@ class SimFlowTenRoundsTest(TestCase):
                 defaults={"total": 1000, "valid": 1000})
         cid = "9" + seq[-2:]
         Channel.objects.create(lingxing_id=cid, channel_name="德国-SIM",
-                               provider_name="运达通卡航", valid_period=15)
+                               provider_name="运达通卡航", valid_period=15,
+                               raw_json={"freight": [
+                                   {"billing_weight_start": "0",
+                                    "billing_price": "10"}]})
         sp = ShipmentPlan.objects.create(ispg_id=int(seq[-2:]), seq=seq,
                                             provider_name="运达通卡航")
         rows = [("M1", "XFN1", "SKU-1", 100), ("M2", "XFN2", "SKU-2", 20)]

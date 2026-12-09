@@ -83,6 +83,10 @@ class PrepareSpecTest(TestCase):
              "sta_inbound_plan_id": "wf-5"},
         ]})
         Seller.objects.create(sid=7, seller_id="AZTOL", marketplace_id="ATVPD")
+        Channel.objects.create(lingxing_id="100", channel_name="测试渠道",
+                               raw_json={"freight": [
+                                   {"billing_weight_start": "0",
+                                    "billing_price": "10"}]})
         with patch.object(packing_ops, "sta_link",
                           return_value=({"sid": 7, "inbound_plan_id": "wf-5"}, None)), \
              patch.object(placement_ops, "placement_options", return_value=(
@@ -105,7 +109,10 @@ class PrepareSpecTest(TestCase):
         self.assertEqual(payload["list"][0]["num"], 5)
         self.assertEqual(payload["list"][0]["marketplace_id"], "ATVPD")
         self.assertEqual(payload["box_list"][0]["box_skus"][0]["quantity_in_case"], 5)
-        self.assertEqual(payload["head_logistics_list"], {})
+        fee = payload["head_logistics_list"]["estimate_expenses_list"]
+        self.assertEqual(fee["logistics_fee_currency"], "CNY")
+        self.assertGreater(float(fee["logistics_fee"]), 0)
+        self.assertEqual(payload["head_fee_type"], 0)
 
     def test_rejects_multiple_accepted_options(self) -> None:
         from .models import Seller

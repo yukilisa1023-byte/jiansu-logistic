@@ -115,6 +115,44 @@ def had_rebuild(plan_seq: str) -> bool:
     return (Path(settings.BASE_DIR) / "data" / "rebuild_logs" / f"{plan_seq}.json").exists()
 
 
+def _fee_block(plan_seq: str, items, box_list: list[dict]):
+    """新版本费用/轨迹:算计费重、取渠道分档价,填预估物流费。返回 (dict, err)。"""
+    from .models import Channel, Seller
+    from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS
+    from .management.commands.estimate_fees import (
+        chargeable_kg, min_box_kg, pick_rate,
+    )
+
+    cid = items[0].logistics_channel_id
+    chan = Channel.objects.filter(lingxing_id=cid).first() if cid else None
+    if not chan:
+        chan = Channel.objects.filter(channel_name=items[0].logistics_name).first()
+    if not chan:
+        return None, (f"本地渠道表找不到 {items[0].logistics_name},"
+                      "先 sync_master --only channels")
+    seller = Seller.objects.filter(sid=items[0].sid).first()
+    country = COUNTRY_TOKENS.get((seller.country or "").strip(), "") if seller else ""
+    boxes = [{"weight": b["cg_box_weight"], "length": b["cg_box_length"],
+              "width": b["cg_box_width"], "height": b["cg_box_height"]}
+             for b in box_list]
+    kg = chargeable_kg(boxes, min_box_kg(chan.provider_name or "",
+                                         chan.channel_name or "", country))
+    rate = pick_rate((chan.raw_json or {}).get("freight") or [], country, kg)
+    if not rate:
+        return None, (f"渠道「{chan.channel_name}」没有 {country or '?'} 分档价,"
+                      "无法录物流费用;先补报价再建单")
+    fee = round(kg * rate, 2)
+    return {
+        "tracking_list": [],
+        "estimate_expenses_list": {
+            "chargeable_weight": f"{kg:.2f}",
+            "price": f"{rate:.2f}", "price_currency": "CNY",
+            "logistics_fee": f"{fee:.2f}", "logistics_fee_currency": "CNY",
+            "other_fee_arr": [],
+        },
+    }, None
+
+
 def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
     """亚马逊后台自行建的货件(无 STA):按计划关联 FBA + listShipmentBoxes 生成清单。"""
     from . import track_ops
@@ -190,6 +228,9 @@ def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
         if box_qty != sum(need.values()):
             return None, (f"{fba} 箱子合计 {box_qty} ≠ 计划关联 {sum(need.values())},"
                           "先核对")
+    head, herr = _fee_block(plan_seq, items, box_list)
+    if herr:
+        return None, herr
     first = items[0]
     return {
         "_external": True, "_plan": plan_seq,
@@ -197,8 +238,10 @@ def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
         "logistics_channel_id": int(first.logistics_channel_id)
         if str(first.logistics_channel_id).isdigit() else None,
         "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
+        "head_fee_type": 0, "tax_fee_type": 0,
+        "is_points_behind": 0, "points_behind_coeffient": 0,
         "list": rows, "box_list": box_list, "logistics_list_type": 1,
-        "head_logistics_list": {},
+        "head_logistics_list": head,
     }, None
 
 
@@ -320,16 +363,21 @@ def prepare_spec(plan_seq: str):
             return None, (f"{fba} 箱子合计 {box_qty} ≠ 货件明细 {item_qty},先核对装箱")
     if not rows:
         return None, "已确认方案里没有任何货件明细"
+    head, herr = _fee_block(plan_seq, items, box_list)
+    if herr:
+        return None, herr
     first = items[0]
     return {
         "sys_wid": first.wid,
         "logistics_channel_id": int(first.logistics_channel_id)
         if str(first.logistics_channel_id).isdigit() else None,
         "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
+        "head_fee_type": 0, "tax_fee_type": 0,
+        "is_points_behind": 0, "points_behind_coeffient": 0,
         "list": rows,
         "box_list": box_list,
         "logistics_list_type": 1,
-        "head_logistics_list": {},
+        "head_logistics_list": head,
     }, None
 
 
