@@ -1,10 +1,13 @@
 import json
+from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import sp_ops
 
 REQUIRED = ("seller_id", "marketplace_id", "shipment_id", "fulfillment_network_sku", "sku", "num")
+PENDING = Path(settings.BASE_DIR) / "data" / "sp_pending"
 
 
 class Command(BaseCommand):
@@ -29,27 +32,52 @@ class Command(BaseCommand):
                 raise CommandError(f"spec 第 {i} 行缺必填字段: {missing}")
         if not payload.get("wid") and not payload.get("sys_wid"):
             raise CommandError("spec 必须带 wid 或 sys_wid")
+        boxes = payload.get("box_list") or []
+        if not boxes:
+            raise CommandError("spec 缺 box_list(箱规),重新生成发货清单")
+        for i, b in enumerate(boxes, 1):
+            for k in ("box_num", "cg_box_length", "cg_box_width",
+                      "cg_box_height", "cg_box_weight", "box_skus"):
+                if not b.get(k):
+                    raise CommandError(f"box_list 第 {i} 箱缺 {k}")
+        # 建单前再核一次库存:缺货停机,不绕道
+        from django.core.management import call_command
+        call_command("sp_precheck", spec=spec, stdout=self.stdout)
 
         fba_ids = {row["shipment_id"] for row in rows}
         err = sp_ops.require_confirm(confirm, fba_ids)
         if err:
             raise CommandError(err)
 
+        key = Path(spec).stem
+        pending = PENDING / f"{key}.json"
+        if pending.exists():
+            info = json.loads(pending.read_text(encoding="utf-8"))
+            raise CommandError(
+                f"上次建单结果未知(request_flag={info.get('flag', '')});"
+                f"先 sp_find --flag {info.get('flag', '')} 核实,确认没建出来再删 {pending} 重试")
+
         flag, err = sp_ops.create_ready_send_order(payload)
         if err:
             raise CommandError(err)
+        PENDING.mkdir(parents=True, exist_ok=True)
+        pending.write_text(json.dumps({"flag": flag, "spec": str(spec)},
+                                      ensure_ascii=False), encoding="utf-8")
         self.stdout.write(f"已提交,request_flag={flag},轮询结果…")
         row, failed, err = sp_ops.wait_process_result(flag)
         if failed:
+            pending.unlink(missing_ok=True)
             raise CommandError(f"创建失败: {err}")
         if err:
             # 超时不等于失败:服务端可能已建单,再查一次,避免重跑重复建
             row, failed2, err2 = sp_ops.wait_process_result(flag, timeout=5)
             if failed2:
+                pending.unlink(missing_ok=True)
                 raise CommandError(f"创建失败: {err2}")
             if row is None:
                 raise CommandError(
                     f"{err2 or err};服务端可能已建单。先复查: "
                     f"sp_find --flag {flag} 再决定是否重跑,别直接重跑")
+        pending.unlink(missing_ok=True)
         order_sn = row.get("order_sn") or (row.get("process_result") or {}).get("data", {}).get("order_sn")
         self.stdout.write(self.style.SUCCESS(f"发货单已生成: {order_sn or row}"))

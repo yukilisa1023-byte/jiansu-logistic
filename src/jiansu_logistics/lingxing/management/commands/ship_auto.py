@@ -2,13 +2,13 @@
 
 安全前提(硬闸):
 - 计划阶段必须是「待追踪/待发货」(发货单已存在且待发货)
-- 该计划必须有成功的追踪回填记录(track.auto 写入数>0 或页面 track.upload 条数>0),
-  追踪没回填过的计划一律不发——避免货代码还没落库就扣库存发货
+- 货代实时查单必须通过:每票有运单、逐箱追踪码全齐;少一箱都不发
 - 只发 status=0;待配货/已发货自然跳过
 
 默认 dry-run;autosync 传 dry_run=False 才真正发货。
 """
 import io
+import re
 
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
@@ -18,12 +18,33 @@ from jiansu_logistics.lingxing.models import Shipment
 from jiansu_logistics.lingxing.status import plan_stages, tracking_done
 
 
+def live_tracking_ok(plan: str, fbas: list[str]) -> bool:
+    """货代实时查单:每票都有运单且逐箱码全齐,才算追踪完成。"""
+    if not fbas:
+        return False
+    from jiansu_logistics.lingxing.tracking_pull import pull_plan
+    pulled = pull_plan(plan, fbas)
+    if not pulled:
+        return False
+    for fba in fbas:
+        info = pulled.get(fba) or {}
+        if info.get("error"):
+            return False
+        pairs = info.get("pairs") or {}
+        total = int(info.get("n_boxes") or 0)
+        if total <= 0 or len(pairs) < total:
+            return False
+    return True
+
+
 def sns_for_fbas(fbas: list[str]) -> list[str]:
     """本地发货单里 status=0 且属于这些 FBA 的单号(去重保序)。"""
+    pats = [re.compile(r"(?<![A-Z0-9])" + re.escape(f) + r"(?![A-Z0-9])")
+            for f in fbas if f]
     sns = []
     for s in Shipment.objects.filter(status=0, is_delete=False).order_by("lingxing_created_at"):
         text = str(s.raw_json or "")
-        if any(fba in text for fba in fbas) and s.shipment_sn not in sns:
+        if any(p.search(text) for p in pats) and s.shipment_sn not in sns:
             sns.append(s.shipment_sn)
     return sns
 
@@ -44,10 +65,11 @@ class Command(BaseCommand):
         ok, skipped = [], []
         for r in plans:
             plan = r["plan"]
-            if not tracking_done(plan):
-                skipped.append((plan, "追踪未回填,先等 track_auto"))
-                continue
             fbas = [x for x in (r.get("fba") or "").split(",") if x]
+            # 只认货代实时查单:每票运单在、逐箱码全齐才发,不信历史审计(可能只回填了部分箱)
+            if not live_tracking_ok(plan, fbas):
+                skipped.append((plan, "追踪未完成或货代查不到(运单缺失/码不齐)"))
+                continue
             sns = sns_for_fbas(fbas)
             if not sns:
                 skipped.append((plan, "本地没有 status=0 发货单"))

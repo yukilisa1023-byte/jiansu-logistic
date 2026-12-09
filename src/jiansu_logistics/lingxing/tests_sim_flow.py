@@ -104,6 +104,15 @@ class FakeLy:
             if p == "sendGoods":
                 self.shipped.extend(body.get("shipment_nos") or [])
             return ({}, None)
+        if p == "listShipmentBoxes":
+            return ({"shipmentList": [{"shipmentPackingList": [{
+                "boxId": "FBA15SIM00001U000001", "localBoxId": "1",
+                "total": 120, "weight": "12.5", "weightUnit": "KG",
+                "length": "50", "width": "40", "height": "30",
+                "productList": [
+                    {"msku": "M1", "sku": "S1", "fnsku": "XFN1", "quantityInBox": 100},
+                    {"msku": "M2", "sku": "S2", "fnsku": "XFN2", "quantityInBox": 20},
+                ]}]}]}, None)
         if p == "printFbaLabels":
             return ({"file_base64": base64.b64encode(b"%PDF-1.4 SIM").decode()}, None)
         if p == "createReadySendOrder":
@@ -159,7 +168,12 @@ class SimFlowTenRoundsTest(TestCase):
         shutil.rmtree(DATA / "sta_pending", ignore_errors=True)
 
     def _seed(self, seq: str):
-        from jiansu_logistics.lingxing.models import Channel, PlanItem, ShipmentPlan
+        from jiansu_logistics.lingxing.models import (
+            Channel, InventoryStock, PlanItem, ShipmentPlan)
+        for sku in ("SKU-1", "SKU-2"):
+            InventoryStock.objects.get_or_create(
+                wid=1, sku=sku, seller_id="", fnsku="",
+                defaults={"total": 1000, "valid": 1000})
         cid = "9" + seq[-2:]
         Channel.objects.create(lingxing_id=cid, channel_name="德国-SIM",
                                provider_name="运达通卡航", valid_period=15)

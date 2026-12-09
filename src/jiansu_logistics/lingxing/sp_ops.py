@@ -112,12 +112,17 @@ def prepare_spec(plan_seq: str):
     if plan_fbas and sta_fbas and plan_fbas != sta_fbas:
         return None, (f"计划/STA 货件号不一致: 计划={sorted(plan_fbas)} "
                       f"STA={sorted(sta_fbas)};先核对/重新同步再建单")
+    from . import track_ops
+
     by_msku = {it.msku: it for it in items}
     rows = []
+    box_list = []
+    box_index = 0
     for s in accepted[0]["shipments"]:
         fba = fba_by_shid.get(s["shipment_id"])
         if not fba:
             return None, f"货件 {s['shipment_id'][:10]}… 在 STA 详情里没有 FBA 号"
+        item_qty = 0
         for it in s.get("items_raw") or []:
             plan_item = by_msku.get(it["msku"])
             if not plan_item:
@@ -125,6 +130,7 @@ def prepare_spec(plan_seq: str):
                               "(计划可能换过物流商/待重建,需人工核对)")
             if not plan_item.fnsku:
                 return None, f"计划行 {it['msku']} 缺 FNSKU,不能生成发货单"
+            item_qty += int(it["quantity"])
             rows.append({
                 "seller_id": seller.seller_id,
                 "marketplace_id": seller.marketplace_id,
@@ -133,15 +139,54 @@ def prepare_spec(plan_seq: str):
                 "sku": plan_item.sku,
                 "num": int(it["quantity"]),
             })
+        boxes, berr = track_ops.fetch_boxes(link["sid"], fba)
+        if berr:
+            return None, f"读箱子失败 {fba}: {berr}"
+        if not boxes:
+            return None, f"{fba} 没有箱子(货件未装箱?),不能建发货单"
+        box_qty = 0
+        for b in boxes:
+            box_index += 1
+            idx = box_index
+            skus = []
+            for p in b.get("products") or []:
+                item = by_msku.get(p.get("msku"))
+                if not item or not item.fnsku:
+                    return None, f"箱子 {b.get('box_id')} 的 MSKU {p.get('msku')} 对不上计划行"
+                qty = int(p.get("quantity") or 0)
+                box_qty += qty
+                skus.append({
+                    "seller_id": seller.seller_id,
+                    "marketplace_id": seller.marketplace_id,
+                    "shipment_id": fba,
+                    "fulfillment_network_sku": item.fnsku,
+                    "quantity_in_case": qty,
+                    "sku": item.sku,
+                })
+            dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
+            if not skus or any(v in (None, "") for v in dims):
+                return None, f"箱子 {b.get('box_id') or idx} 缺 SKU 或尺寸/重量,不能建发货单"
+            box_list.append({
+                "box_num": str(idx),
+                "cg_box_length": float(dims[0]),
+                "cg_box_width": float(dims[1]),
+                "cg_box_height": float(dims[2]),
+                "cg_box_weight": float(dims[3]),
+                "box_skus": skus,
+            })
+        if box_qty != item_qty:
+            return None, (f"{fba} 箱子合计 {box_qty} ≠ 货件明细 {item_qty},先核对装箱")
     if not rows:
         return None, "已确认方案里没有任何货件明细"
     first = items[0]
     return {
-        "wid": first.wid,
+        "sys_wid": first.wid,
         "logistics_channel_id": int(first.logistics_channel_id)
         if str(first.logistics_channel_id).isdigit() else None,
-        "expected_arrival_date": str(first.shipment_date) if first.shipment_date else None,
+        "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
         "list": rows,
+        "box_list": box_list,
+        "head_logistics_list": {},
     }, None
 
 

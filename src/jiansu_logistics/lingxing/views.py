@@ -614,38 +614,26 @@ def sp_page(request):
                 # 先拉最新库存再查,采购补货后不会拿两天前的快照误报缺货
                 sync_out = _run_cmd("sync_master", only="inventory")
                 stale = sync_out.startswith("[忙]")
-                lacks = sp_ops.stock_precheck(spec.get("list") or [], wid=spec.get("wid"))
+                lacks = sp_ops.stock_precheck(
+                    spec.get("list") or [], wid=spec.get("sys_wid") or spec.get("wid"))
                 out = ("[库存同步被占用,以下基于上次快照]\n" if stale else "") + (
                     "库存检查通过" if not lacks else
                     "缺货行:\n" + "\n".join(
                         f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
                         for r in lacks))
         elif action == "create":
-            if not spec:
+            if not spec or not spec_path.exists():
                 err = "先生成发货清单"
             else:
                 rows = spec.get("list") or []
-                need = ("seller_id", "marketplace_id", "shipment_id",
-                        "fulfillment_network_sku", "sku", "num")
-                miss = next((i for i, r in enumerate(rows, 1)
-                             if any(not r.get(k) for k in need)), None)
-                if miss:
-                    err = f"发货清单第 {miss} 行缺字段"
+                fbas = sorted({r["shipment_id"] for r in rows if r.get("shipment_id")})
+                out = _run_cmd("sp_create", spec=str(spec_path),
+                               confirm=",".join(fbas))
+                if "[CommandError]" in out or "[Exception]" in out:
+                    err, out = out, ""
                 else:
-                    flag, cerr = sp_ops.create_ready_send_order(spec)
-                    if cerr:
-                        err = f"建单失败: {cerr}"
-                    else:
-                        row, failed, werr = sp_ops.wait_process_result(flag)
-                        if werr:
-                            err = f"处理结果未知: {werr} (request_flag={flag})"
-                        elif failed:
-                            err = f"建单失败: {(row or {}).get('process_msg')}"
-                        else:
-                            out = "发货单已生成:\n" + _json.dumps(row, ensure_ascii=False, indent=1)
-                            _audit(request, "sp.create", plan,
-                                   detail=f"{len(rows)} 行",
-                                   after={"result": row})
+                    _audit(request, "sp.create", plan,
+                           detail=f"{len(rows)} 行", after={"output": out[-300:]})
         elif action == "find":
             flag = (request.POST.get("flag") or "").strip()
             if not flag:

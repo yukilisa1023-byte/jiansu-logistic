@@ -19,7 +19,8 @@ class Command(BaseCommand):
         items = [{"sku": r["sku"], "num": r.get("num") or 0} for r in payload.get("list") or []]
         if not items:
             raise CommandError("spec 里 list 为空")
-        gaps = sp_ops.stock_precheck(items, wid=payload.get("wid"))
+        gaps = sp_ops.stock_precheck(
+            items, wid=payload.get("sys_wid") or payload.get("wid"))
         if gaps:
             lines = "\n".join(
                 f"  {g['sku']}: 需 {g['need']}, 可用 {g['available']}, 缺 {g['gap']}" for g in gaps

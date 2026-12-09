@@ -91,14 +91,21 @@ class PrepareSpecTest(TestCase):
                       "items_raw": [{"msku": "M1", "quantity": "5"}]}]}]}, None)), \
              patch.object(sta_ops, "fetch_detail", return_value=(
                  {"shipmentList": [{"shipmentId": "sh-1",
-                                    "shipmentConfirmationId": "FBA15X"}]}, None)):
+                                    "shipmentConfirmationId": "FBA15X"}]}, None)), \
+             patch.object(track_ops, "fetch_boxes", return_value=([
+                 {"box_id": "FBA15XU000001", "length": "50", "width": "40",
+                  "height": "30", "weight": "12.5",
+                  "products": [{"msku": "M1", "sku": "S1", "fnsku": "X1",
+                                "quantity": 5}]}], None)):
             payload, err = sp_ops.prepare_spec("RP5")
         self.assertIsNone(err)
-        self.assertEqual(payload["wid"], 9120)
+        self.assertEqual(payload["sys_wid"], 9120)
         self.assertEqual(payload["list"][0]["shipment_id"], "FBA15X")
         self.assertEqual(payload["list"][0]["fulfillment_network_sku"], "X1")
         self.assertEqual(payload["list"][0]["num"], 5)
         self.assertEqual(payload["list"][0]["marketplace_id"], "ATVPD")
+        self.assertEqual(payload["box_list"][0]["box_skus"][0]["quantity_in_case"], 5)
+        self.assertEqual(payload["head_logistics_list"], {})
 
 
 class TrackBodyTest(TestCase):
