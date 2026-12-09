@@ -74,6 +74,29 @@ def send_goods(shipment_nos: list[str]):
     return client.call(SEND_GOODS, {"shipment_nos": shipment_nos})
 
 
+def verify_shipped(sns: list[str], tries: int = 3, gap: float = 2.0) -> tuple[dict, list[str]]:
+    """发货后回读状态:返回 ({sn: 状态名}, 仍未变成已发货的单号)。"""
+    state: dict[str, str] = {}
+    pending: list[str] = []
+    for sn in sns:
+        status = 0
+        for attempt in range(tries):
+            detail, err = client.call(DETAIL, {"shipment_sn": sn})
+            if err:
+                state[sn] = f"回读失败:{err}"
+                status = -99
+                break
+            status = detail.get("status")
+            state[sn] = detail.get("status_name") or str(status)
+            if status != 0:
+                break
+            if attempt < tries - 1:
+                time.sleep(gap)
+        if status == 0:
+            pending.append(sn)
+    return state, pending
+
+
 def prepare_spec(plan_seq: str):
     """按 已确认分仓方案 + STA 详情 自动生成 createReadySendOrder 的 spec。
     返回 (payload, 错误串)。payload 是可直接交给 sp_create 的 JSON。"""
@@ -89,6 +112,9 @@ def prepare_spec(plan_seq: str):
     accepted = [o for o in view["options"] if is_accepted(o["status"])]
     if not accepted:
         return None, "分仓还没确认,不能生成发货单"
+    if len(accepted) > 1:
+        return None, (f"有 {len(accepted)} 个已确认分仓方案,不能自动选;"
+                      "先在领星核对/清理只留一个")
     detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
     if err:
         return None, f"读 STA 详情失败: {err}"
@@ -166,6 +192,8 @@ def prepare_spec(plan_seq: str):
             dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
             if not skus or any(v in (None, "") for v in dims):
                 return None, f"箱子 {b.get('box_id') or idx} 缺 SKU 或尺寸/重量,不能建发货单"
+            if str(b.get("weight_unit") or "KG").upper() != "KG":
+                return None, f"箱子 {b.get('box_id') or idx} 重量单位是 {b.get('weight_unit')},不是 KG"
             box_list.append({
                 "box_num": str(idx),
                 "cg_box_length": float(dims[0]),

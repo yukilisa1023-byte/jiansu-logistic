@@ -97,11 +97,13 @@ class PipelineTests(TestCase):
         send.assert_not_called()
         self.assertContains(resp, "确认未完成")
 
+    @patch("jiansu_logistics.lingxing.sp_ops.verify_shipped",
+           return_value=({"SP1": "已发货"}, []))
     @patch("jiansu_logistics.lingxing.sp_ops.send_goods",
            return_value=("ok", None))
     @patch("jiansu_logistics.lingxing.sp_ops.ready_shipment_nos",
            return_value=(["SP1"], [], None))
-    def test_sp_send_after_hold(self, ready, send) -> None:
+    def test_sp_send_after_hold(self, ready, send, verify) -> None:
         user = get_user_model().objects.create_superuser(
             "_sp_hold2", "a@example.com", "x")
         self.client.force_login(user)
@@ -109,7 +111,8 @@ class PipelineTests(TestCase):
                                 {"plan": "RP1", "action": "send",
                                  "shipment_nos": "SP1", "hold_ms": "4000"})
         send.assert_called_once_with(["SP1"])
-        self.assertContains(resp, "已发货")
+        verify.assert_called_once_with(["SP1"])
+        self.assertContains(resp, "发货提交完成")
 
     def test_customs_missing_page_renders(self) -> None:
         user = get_user_model().objects.create_user("_staff_cm", password="x",

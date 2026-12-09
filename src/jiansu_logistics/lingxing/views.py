@@ -535,7 +535,7 @@ HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
               "plan_batches", "feishu_send_labels", "pipeline_labels",
-              "pipeline_run", "track_auto", "pipeline_track"}
+              "pipeline_run", "track_auto", "pipeline_track", "sp_prepare"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -598,15 +598,16 @@ def sp_page(request):
         if not _can_write(request.user):
             err = "只读账号无写权限"
         elif action == "prepare":
-            payload, perr = sp_ops.prepare_spec(plan)
-            if perr:
-                err = perr
+            out = _run_cmd("sp_prepare", plan=plan)
+            if "[CommandError]" in out or "[Exception]" in out:
+                err, out = out, ""
             else:
-                spec_path.parent.mkdir(parents=True, exist_ok=True)
-                spec_path.write_text(_json.dumps(payload, ensure_ascii=False, indent=1),
-                                     encoding="utf-8")
-                spec = payload
-                out = f"发货清单已生成:{len(payload.get('list') or [])} 行(已存 {spec_path.name})"
+                try:
+                    spec = _json.loads(spec_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    spec = None
+                _audit(request, "sp.prepare", plan,
+                       detail=f"{len((spec or {}).get('list') or [])} 行")
         elif action == "precheck":
             if not spec:
                 err = "先生成发货清单"
@@ -622,8 +623,14 @@ def sp_page(request):
                         f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
                         for r in lacks))
         elif action == "create":
+            try:
+                hold = int(request.POST.get("hold_ms") or 0)
+            except (TypeError, ValueError):
+                hold = 0
             if not spec or not spec_path.exists():
                 err = "先生成发货清单"
+            elif hold < 4000:
+                err = "确认未完成:点按钮后等满 4 秒再执行"
             else:
                 rows = spec.get("list") or []
                 fbas = sorted({r["shipment_id"] for r in rows if r.get("shipment_id")})
@@ -680,11 +687,16 @@ def sp_page(request):
                     if serr:
                         err = f"发货失败: {serr}"
                     else:
-                        out = (f"已发货 {','.join(ready)};返回 {data}"
+                        state, still = sp_ops.verify_shipped(ready)
+                        out = (f"发货提交完成 {','.join(ready)};"
+                               f"回读状态 {state}"
+                               + (f"\n仍未变成已发货: {','.join(still)}(可能延迟,稍后核对)"
+                                  if still else "")
                                + ("\n" + "\n".join(skipped) if skipped else ""))
                         _audit(request, "sp.send", ",".join(ready),
                                detail=f"长按确认 {hold}ms",
                                after={"output": out[-300:], "sns": ready,
+                                      "state": state, "pending": still,
                                       "skipped": skipped})
 
     return render(request, "lingxing/sp.html", {

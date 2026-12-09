@@ -74,6 +74,15 @@ class Command(BaseCommand):
             if not sns:
                 skipped.append((plan, "本地没有 status=0 发货单"))
                 continue
+            from jiansu_logistics.lingxing import sp_ops
+            ready, bad, rerr = sp_ops.ready_shipment_nos(sns)
+            if rerr:
+                skipped.append((plan, rerr))
+                continue
+            if not ready:
+                skipped.append((plan, "实时状态已不是待发货:" + ";".join(bad)))
+                continue
+            sns = ready
             buf = io.StringIO()
             sn = ",".join(sns)
             try:
@@ -83,11 +92,17 @@ class Command(BaseCommand):
                 if dry_run:
                     self.stdout.write(f"{plan}: 可发 {sn}(试跑)")
                     continue
+                from jiansu_logistics.lingxing import sp_ops
+                state, still = sp_ops.verify_shipped(sns)
                 log_action("ship.auto", target=plan,
                            detail=buf.getvalue().strip()[-400:],
-                           after={"ok": True, "sns": sns}, actor="cli")
+                           after={"ok": True, "sns": sns, "state": state,
+                                  "pending": still}, actor="cli")
                 ok.append((plan, sns))
-                self.stdout.write(self.style.SUCCESS(f"{plan}: 已发货 {sn}"))
+                self.stdout.write(self.style.SUCCESS(f"{plan}: 已发货 {sn} 回读={state}"))
+                if still:
+                    self.stdout.write(self.style.WARNING(
+                        f"{plan}: 回读仍未变成已发货 {','.join(still)}(可能延迟)"))
             except Exception as e:  # noqa: BLE001 —— 单计划失败不影响其它
                 skipped.append((plan, str(e)))
                 if not dry_run:

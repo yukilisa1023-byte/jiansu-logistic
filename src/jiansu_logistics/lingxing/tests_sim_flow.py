@@ -146,6 +146,9 @@ class SimFlowTenRoundsTest(TestCase):
         self.patcher = patch("jiansu_logistics.lingxing.client.call",
                              side_effect=self.fake.call)
         self.patcher.start()
+        self.patcher2 = patch("jiansu_logistics.lingxing.sp_ops.verify_shipped",
+                              return_value=({"SP-SIM-1": "已发货"}, []))
+        self.patcher2.start()
         g, _ = Group.objects.get_or_create(name="运营")
         self.op = User.objects.create_user("simop", password="x")
         self.op.is_staff = True
@@ -160,6 +163,7 @@ class SimFlowTenRoundsTest(TestCase):
 
     def tearDown(self):
         self.patcher.stop()
+        self.patcher2.stop()
         for seq in [f"RPSIM{i:02d}" for i in range(1, N + 1)]:
             for path in (DATA / "packing" / f"{seq}.json",
                          DATA / "sp_specs" / f"{seq}.json"):
@@ -228,7 +232,8 @@ class SimFlowTenRoundsTest(TestCase):
         assert "发货清单已生成" in r.content.decode(), r.content[-400:]
         spec = json.loads((DATA / "sp_specs" / f"{seq}.json").read_text(encoding="utf-8"))
         assert len(spec.get("list") or []) == 2, spec
-        r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "create"})
+        r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "create",
+                                          "hold_ms": "4000"})
         assert "发货单已生成" in r.content.decode(), r.content[-400:]
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "send",
                                           "shipment_nos": "SP-SIM-1",

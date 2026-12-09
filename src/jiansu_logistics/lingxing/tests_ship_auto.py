@@ -47,6 +47,8 @@ class ShipAutoCommandTest(SimpleTestCase):
                       "ship_auto.live_tracking_ok", return_value=True), \
                 patch("jiansu_logistics.lingxing.management.commands."
                       "ship_auto.sns_for_fbas", return_value=["SP1", "SP2"]), \
+                patch("jiansu_logistics.lingxing.sp_ops.ready_shipment_nos",
+                      return_value=(["SP1", "SP2"], [], None)), \
                 patch("jiansu_logistics.lingxing.management.commands."
                       "ship_auto.call_command") as cmd:
             call_command("ship_auto", dry_run=True, stdout=io.StringIO())

@@ -21,7 +21,8 @@ class Command(BaseCommand):
         out_dir.mkdir(parents=True, exist_ok=True)
         f = out_dir / f"{plan}.json"
         f.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
-        self.stdout.write(f"spec 已写 {f}({len(payload['list'])} 行)")
+        self.stdout.write(f"发货清单已生成 {f}({len(payload['list'])} 行)")
+        self.stdout.write(f"  箱 {len(payload.get('box_list') or [])} 个 / 仓库 {payload.get('sys_wid')}")
         for r in payload["list"]:
             self.stdout.write(f"  {r['shipment_id']} {r['sku']} ({r['fulfillment_network_sku']}) ×{r['num']}")
         self.stdout.write(f"核对后: sp_precheck --spec {f} → sp_create --spec {f} --confirm <FBA号>")

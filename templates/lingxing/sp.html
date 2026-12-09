@@ -25,9 +25,10 @@
   <form method="post" style="display:inline">{% csrf_token %}
     <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="precheck">
     <button>2. 库存检查</button></form>
-  <form method="post" style="display:inline">{% csrf_token %}
+  <form method="post" style="display:inline" id="createForm">{% csrf_token %}
     <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="create">
-    <button class="danger">3. 创建发货单</button></form>
+    <input type="hidden" name="hold_ms" id="create_ms" value="0">
+    <button type="button" class="danger" id="createBtn" data-hold-ms="4000">3. 创建发货单(4 秒后执行)</button></form>
 </div>
 {% endif %}
 {% if can_write %}
@@ -69,36 +70,39 @@
 {% block scripts %}
 <script>
 (function () {
-  var btn = document.getElementById("shipBtn");
-  if (!btn) return;
-  var form = document.getElementById("shipForm");
-  var field = document.getElementById("hold_ms");
-  var need = parseInt(btn.dataset.holdMs || "4000", 10);
-  var left = 0, timer = null;
-
-  function idle() {
-    clearInterval(timer);
-    timer = null;
-    btn.textContent = "确认发货(4 秒后执行)";
-  }
-  function tick() {
-    left -= 1000;
-    if (left > 0) {
-      btn.textContent = left / 1000 + " 秒后发货,点此取消";
-      return;
+  function setup(btnId, formId, fieldId, idleText) {
+    var btn = document.getElementById(btnId);
+    if (!btn) return;
+    var form = document.getElementById(formId);
+    var field = document.getElementById(fieldId);
+    var need = parseInt(btn.dataset.holdMs || "4000", 10);
+    var left = 0, timer = null;
+    function idle() {
+      clearInterval(timer);
+      timer = null;
+      btn.textContent = idleText;
     }
-    clearInterval(timer);
-    timer = null;
-    field.value = String(need);
-    btn.textContent = "发货中…";
-    form.submit();
+    function tick() {
+      left -= 1000;
+      if (left > 0) {
+        btn.textContent = left / 1000 + " 秒后执行,点此取消";
+        return;
+      }
+      clearInterval(timer);
+      timer = null;
+      field.value = String(need);
+      btn.textContent = "执行中…";
+      form.submit();
+    }
+    btn.addEventListener("click", function () {
+      if (timer) { idle(); return; }   // 再次点击 = 取消
+      left = need;
+      btn.textContent = (left / 1000) + " 秒后执行,点此取消";
+      timer = setInterval(tick, 1000);
+    });
   }
-  btn.addEventListener("click", function () {
-    if (timer) { idle(); return; }   // 再次点击 = 取消
-    left = need;
-    btn.textContent = (left / 1000) + " 秒后发货,点此取消";
-    timer = setInterval(tick, 1000);
-  });
+  setup("shipBtn", "shipForm", "hold_ms", "确认发货(4 秒后执行)");
+  setup("createBtn", "createForm", "create_ms", "3. 创建发货单(4 秒后执行)");
 })();
 </script>
 {% endblock %}

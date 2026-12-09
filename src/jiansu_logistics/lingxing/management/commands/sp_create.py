@@ -40,9 +40,29 @@ class Command(BaseCommand):
                       "cg_box_height", "cg_box_weight", "box_skus"):
                 if not b.get(k):
                     raise CommandError(f"box_list 第 {i} 箱缺 {k}")
-        # 建单前再核一次库存:缺货停机,不绕道
+        # 建单前先刷最新库存再预检:缺货停机,不绕道
+        import io
         from django.core.management import call_command
+        try:
+            call_command("sync_master", only="inventory", stdout=io.StringIO(),
+                         stderr=io.StringIO())
+        except Exception as e:  # noqa: BLE001 —— 同步失败用上次快照,但明确告警
+            self.stdout.write(self.style.WARNING(f"库存同步失败,用上次快照: {e}"))
         call_command("sp_precheck", spec=spec, stdout=self.stdout)
+
+        # 关键步骤实时审计:计划/STA/分仓/FBA 有硬冲突不建单
+        try:
+            from jiansu_logistics.lingxing.plan_audit import audit_plan_online
+            problems = [c for c in audit_plan_online(Path(spec).stem)
+                        if not c["ok"] and c["level"] == "err"]
+            if problems:
+                raise CommandError(
+                    "实时审计未通过,停止建单: "
+                    + "; ".join(f"{c['name']}({c['note']})" for c in problems))
+        except CommandError:
+            raise
+        except Exception as e:  # noqa: BLE001 —— 审计接口异常只告警,不假装通过
+            self.stdout.write(self.style.WARNING(f"实时审计跳过: {e}"))
 
         fba_ids = {row["shipment_id"] for row in rows}
         err = sp_ops.require_confirm(confirm, fba_ids)

@@ -228,5 +228,8 @@ def call(path: str, body: dict | None = None, method: str = "POST"):
                 continue
         if code == 3001008:
             return None, f"领星接口 {path}: 一直限流,已退避 4 次"
-        return None, f"领星接口 {path} code {code}: {data.get('message', data.get('msg', ''))}"
+        msg = data.get("message", data.get("msg", ""))
+        detail = data.get("error_details") or ""
+        return None, (f"领星接口 {path} code {code}: {msg}"
+                      + (f" | {detail}" if detail else ""))
     return None, f"领星接口 {path}: 限流重试后仍失败"
