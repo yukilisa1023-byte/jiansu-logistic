@@ -1,0 +1,97 @@
+"""发货计划实时审计:领星计划状态 vs 本地缓存 vs STA/分仓 FBA 一致性。
+
+体检页/弹窗用。领星查不到或隧道不通时只报「无法实时核对」,不阻塞页面。
+"""
+from . import client, packing_ops, placement_ops, sta_ops
+from .util import is_accepted
+
+PLAN_PATH = "/erp/sc/data/fba_report/shipmentPlanLists"
+
+
+def _fbas(items) -> set[str]:
+    out = set()
+    for it in items or []:
+        for rel in it.get("mws_relate") or []:
+            code = rel.get("shipment_mws_sn") or rel.get("shipment_id") or ""
+            if code:
+                out.add(code)
+    return out
+
+
+def audit_plan_online(plan_seq: str) -> list[dict]:
+    """返回实时检查项 [{level,name,ok,note}]。"""
+    checks = []
+
+    def add(level, name, ok, note=""):
+        checks.append({"level": level if not ok else "ok", "name": name,
+                       "ok": ok, "note": note})
+
+    rows, err = client.fetch_all(PLAN_PATH, {"search_field_time": "gmt_create"})
+    if err:
+        add("warn", "实时计划", False, f"领星查询失败: {err}")
+        return checks
+    live = [r for r in rows if r.get("seq") == plan_seq]
+    if not live:
+        add("warn", "实时计划", False, "领星计划列表查不到该批次(可能已作废/拆分)")
+        return checks
+    live_items = [it for r in live for it in (r.get("list") or [])]
+    if not live_items:
+        add("warn", "实时计划", False, "领星返回的计划没有明细行")
+        return checks
+    add("ok", "实时计划", True, f"{len(live_items)} 行")
+
+    statuses = {it.get("status_name") or it.get("status") for it in live_items}
+    add("warn", "计划状态", len(statuses) == 1, "/".join(str(x) for x in statuses))
+    rel_list = any(bool(it.get("is_relate_list")) for it in live_items)
+    add("err" if rel_list else "ok", "发货单关联", not rel_list,
+        "已生成过发货单,别重复建" if rel_list else "未建")
+
+    live_fbas = _fbas(live_items)
+    from .models import PlanItem
+    local = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    local_fbas = _fbas([it.raw_json or {} for it in local])
+    add("warn" if live_fbas != local_fbas else "ok", "FBA同步",
+        live_fbas == local_fbas,
+        f"实时={sorted(live_fbas) or '-'} 本地={sorted(local_fbas) or '-'}")
+
+    live_qty = {it.get("msku"): int(it.get("shipment_plan_quantity") or 0)
+                for it in live_items}
+    local_qty = {it.msku: int(it.quantity or 0) for it in local}
+    diff = {k: (live_qty.get(k), local_qty.get(k))
+            for k in set(live_qty) | set(local_qty)
+            if live_qty.get(k) != local_qty.get(k)}
+    add("warn", "数量同步", not diff,
+        "一致" if not diff else "; ".join(f"{k} 实时{v[0]}/本地{v[1]}"
+                                          for k, v in list(diff.items())[:4]))
+
+    link, lerr = packing_ops.sta_link(plan_seq)
+    if lerr:
+        add("warn", "STA实时", False, lerr)
+        return checks
+    detail, derr = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+    if derr:
+        add("warn", "STA实时", False, f"读 STA 详情失败: {derr}")
+        return checks
+    fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+                   for s in (detail or {}).get("shipmentList") or []}
+    sta_fbas = {v for v in fba_by_shid.values() if v}
+    add("err" if sta_fbas and live_fbas != sta_fbas else "ok",
+        "FBA一致(计划/STA)", not sta_fbas or live_fbas == sta_fbas,
+        f"计划={sorted(live_fbas) or '-'} STA={sorted(sta_fbas) or '-'}")
+
+    view, verr = placement_ops.placement_options(plan_seq)
+    if verr:
+        add("warn", "分仓实时", False, f"读分仓方案失败: {verr}")
+        return checks
+    accepted = [o for o in (view or {}).get("options") or []
+                if is_accepted(o.get("status"))]
+    if not accepted:
+        add("err", "分仓实时", False, "实时没有已确认分仓方案")
+        return checks
+    placed = {fba_by_shid.get(s.get("shipment_id"))
+              for s in accepted[0].get("shipments") or []}
+    placed.discard(None)
+    add("err" if placed and live_fbas != placed else "ok",
+        "FBA一致(计划/分仓)", not placed or live_fbas == placed,
+        f"计划={sorted(live_fbas) or '-'} 分仓={sorted(placed) or '-'}")
+    return checks

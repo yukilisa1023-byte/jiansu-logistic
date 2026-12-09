@@ -100,6 +100,18 @@ def prepare_spec(plan_seq: str):
         return None, (f"店铺 sid={link['sid']} 在本地 Seller 表缺 seller_id/marketplace_id —— "
                       "先 sync_master --only sellers")
     items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    if any(it.is_relate_list for it in items):
+        return None, "计划已关联发货单(is_relate_list),先核对已有单,别重复建"
+    sta_fbas = {v for v in fba_by_shid.values() if v}
+    plan_fbas = set()
+    for it in items:
+        for rel in (it.raw_json or {}).get("mws_relate") or []:
+            code = rel.get("shipment_mws_sn") or ""
+            if code:
+                plan_fbas.add(code)
+    if plan_fbas and sta_fbas and plan_fbas != sta_fbas:
+        return None, (f"计划/STA 货件号不一致: 计划={sorted(plan_fbas)} "
+                      f"STA={sorted(sta_fbas)};先核对/重新同步再建单")
     by_msku = {it.msku: it for it in items}
     rows = []
     for s in accepted[0]["shipments"]:

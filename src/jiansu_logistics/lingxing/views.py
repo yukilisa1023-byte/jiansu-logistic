@@ -1016,6 +1016,14 @@ def _plan_checks(plan: str) -> list[dict]:
         add("warn", "报关行", False,
             f"暂无法检查: 货代={provider or '解析不到'} "
             f"国家={nation or '空'}(代码 {country or '-'})")
+
+    # 发货计划实时审计:计划状态 / FBA 同步 / 计划-STA-分仓一致性
+    try:
+        from .plan_audit import audit_plan_online
+        checks.extend(audit_plan_online(plan))
+    except Exception as e:  # noqa: BLE001 —— 隧道/接口异常不阻塞体检
+        add("warn", "实时审计", False,
+            f"实时核对失败: {e.__class__.__name__}: {e}")
     return checks
 
 
