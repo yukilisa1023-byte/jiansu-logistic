@@ -547,9 +547,10 @@ def _run_cmd(name: str, **kwargs) -> str:
     buf = _io.StringIO()
     held = False
     if name in HEAVY_CMDS:
-        held = _HEAVY_LOCK.acquire(blocking=False)
+        # 页面操作等一会儿锁:后台每 30 秒的计划同步只占锁 1-2 秒,不该让用户直接吃 [忙]
+        held = _HEAVY_LOCK.acquire(timeout=20)
         if not held:
-            return "[忙] 另一个重任务正在跑(sync/建单/商品/报关/审计),等它完成再试"
+            return "[忙] 另一个重任务正在跑超过 20 秒(sync/建单/商品/报关/审计),稍后再试"
     try:
         call_command(name, stdout=buf, stderr=buf, **kwargs)
     except CommandError as e:
