@@ -36,8 +36,10 @@ class Command(BaseCommand):
                              stdout=buf, stderr=buf)
                 out = buf.getvalue().strip()
                 if not dry_run:
+                    wrote = out.count("已回填;")
                     log_action("track.auto", target=plan,
-                               detail=out[-400:], after={"ok": True}, actor="cli")
+                               detail=out[-400:],
+                               after={"ok": True, "wrote": wrote}, actor="cli")
                 ok.append(plan)
                 self.stdout.write(self.style.SUCCESS(f"{plan}: 完成"))
                 if out:

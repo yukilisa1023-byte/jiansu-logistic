@@ -35,6 +35,9 @@ BACKUP_EVERY = max(60, _env_int("BACKUP_EVERY_SECONDS", 86400))  # 默认每天
 BACKUP_KEEP = max(1, _env_int("BACKUP_KEEP", 14))                # 保留份数
 TUNNEL_EVERY = 300                                               # 隧道检查 5 分钟
 TRACK_AUTO_EVERY = max(600, _env_int("TRACK_AUTO_EVERY_SECONDS", 21600))  # 6 小时
+SP_AUTO_EVERY = max(600, _env_int("SP_AUTO_EVERY_SECONDS", 1800))        # 建发货单
+SHIP_AUTO_EVERY = max(600, _env_int("SHIP_AUTO_EVERY_SECONDS", 1800))    # 自动发货
+AUTO_SHIP = os.environ.get("AUTO_SHIP", "1") != "0"                      # 自动发货开关
 
 
 def _port_open(port: int = 1080) -> bool:
@@ -139,6 +142,8 @@ def _loop() -> None:
     last_backup_check = 0.0    # 每小时检查一次;按最近备份文件的年龄判断,重启不重复备
     last_tunnel_check = 0.0    # 启动先查;之后每 5 分钟
     last_track = time.time()   # 追踪自动回填:启动不立刻跑,之后每 6 小时
+    last_sp = time.time()      # 自动建发货单:启动不立刻跑
+    last_ship = time.time()    # 自动发货:启动不立刻跑
     while True:
         t0 = time.time()
         if time.time() - last_tunnel_check >= TUNNEL_EVERY:
@@ -151,6 +156,12 @@ def _loop() -> None:
         if time.time() - last_track >= TRACK_AUTO_EVERY:
             _run("track_auto")
             last_track = time.time()
+        if time.time() - last_sp >= SP_AUTO_EVERY:
+            _run("sp_auto", dry_run=False)
+            last_sp = time.time()
+        if AUTO_SHIP and time.time() - last_ship >= SHIP_AUTO_EVERY:
+            _run("ship_auto", dry_run=False)
+            last_ship = time.time()
         if time.time() - last_backup_check >= 3600:
             last_backup_check = time.time()
             mt = last_backup_mtime()
