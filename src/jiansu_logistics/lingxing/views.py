@@ -145,7 +145,16 @@ def pipeline_advance(request):
         return render(request, "lingxing/sync_result.html", {
             "out": "该计划正在刷仓库/重建中,等它结束再自动推进",
             "next": "/lingxing/pipeline/"})
-    out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
+    from .status import TRACK_STAGES, plan_stages
+    stage = next((r["stage"] for r in plan_stages(50, days=None)
+                  if r["plan"] == plan), "")
+    if stage in TRACK_STAGES:
+        # 已下过货代单/待追踪:直接拉货代码回填,不再重跑建单链路
+        out = _run_cmd("pipeline_track", plan=plan, write=True, confirm=plan)
+    elif stage == "待配货":
+        out = "该计划在等采购 lockStock 配货;配货完成(status=0)后再推进。"
+    else:
+        out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])
     return render(request, "lingxing/sync_result.html",
                   {"out": out, "next": "/lingxing/pipeline/"})
@@ -519,7 +528,7 @@ HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
               "plan_batches", "feishu_send_labels", "pipeline_labels",
-              "pipeline_run", "track_auto"}
+              "pipeline_run", "track_auto", "pipeline_track"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
