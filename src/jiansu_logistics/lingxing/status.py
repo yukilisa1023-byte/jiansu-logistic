@@ -5,6 +5,10 @@ from pathlib import Path
 
 from django.conf import settings
 
+# 需要查货代逐箱码的阶段:已确认分仓有 FBA,但本地还没有可发货发货单。
+# 「待下单/待同步」可能是货代已下单未回同步,一并尝试;查不到只报不下单。
+TRACK_STAGES = ("待追踪/待发货", "待下单/待同步")
+
 
 def stage_of(has_sta: bool, has_box_archive: bool, has_fba: bool,
              ship_status: int | None, has_accepted: bool | None = None

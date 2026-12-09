@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
 from jiansu_logistics.audit.models import log_action
-from jiansu_logistics.lingxing.status import plan_stages
+from jiansu_logistics.lingxing.status import TRACK_STAGES, plan_stages
 
 
 class Command(BaseCommand):
@@ -22,7 +22,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, dry_run: bool, days: int, **opts):
         plans = [r["plan"] for r in plan_stages(50, days=days)
-                 if r["stage"] == "待追踪/待发货"]
+                 if r["stage"] in TRACK_STAGES]
         if not plans:
             self.stdout.write("没有待追踪计划")
             return

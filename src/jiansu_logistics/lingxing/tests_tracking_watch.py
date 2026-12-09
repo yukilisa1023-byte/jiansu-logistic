@@ -14,12 +14,15 @@ class WatchTest(SimpleTestCase):
         rows = [
             {"plan": "RP1", "stage": "待追踪/待发货", "fba": "FBA1,FBA2"},
             {"plan": "RP2", "stage": "已发货", "fba": "FBA3"},
+            {"plan": "RP3", "stage": "待下单/待同步", "fba": "FBA4"},
         ]
         pulled = {
             "RP1": {"FBA1": {"site": "百易", "sn": "BY1", "pairs": {"B1": "T1"},
                              "n_boxes": 2},
                     "FBA2": {"site": "百易", "sn": "BY2", "pairs": {},
                              "n_boxes": 1, "error": "还没下单"}},
+            "RP3": {"FBA4": {"site": "", "sn": "", "pairs": {},
+                             "n_boxes": 0, "error": "货代平台查不到,可能还没下单"}},
         }
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(tracking_watch, "CACHE", Path(tmp) / "w.json"), \
@@ -27,7 +30,7 @@ class WatchTest(SimpleTestCase):
                 patch.object(tracking_watch, "pull_plan",
                              side_effect=lambda plan, fbas: pulled[plan]):
             data = tracking_watch.watch()
-            self.assertEqual(len(data["rows"]), 2)
+            self.assertEqual(len(data["rows"]), 3)
             self.assertEqual(data["rows"][0]["ready"], 1)
             self.assertEqual(data["rows"][0]["total"], 2)
             self.assertEqual(tracking_watch.load(), data)

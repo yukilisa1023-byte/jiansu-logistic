@@ -8,7 +8,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from .status import plan_stages
+from .status import TRACK_STAGES, plan_stages
 from .tracking_pull import pull_plan
 
 CACHE = Path(settings.BASE_DIR) / "data" / "track_watch.json"
@@ -17,7 +17,7 @@ CACHE = Path(settings.BASE_DIR) / "data" / "track_watch.json"
 def watch(days: int = 14) -> dict:
     rows = []
     for r in plan_stages(50, days=days):
-        if r["stage"] != "待追踪/待发货":
+        if r["stage"] not in TRACK_STAGES:
             continue
         fbas = [x for x in (r.get("fba") or "").split(",") if x]
         if not fbas:
