@@ -65,6 +65,25 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(f"实时审计跳过: {e}"))
 
         fba_ids = {row["shipment_id"] for row in rows}
+        # spec 可能是旧的:再对一次 STA 实际货件号
+        try:
+            from jiansu_logistics.lingxing import packing_ops, sta_ops
+            link, lerr = packing_ops.sta_link(Path(spec).stem)
+            if not lerr:
+                detail, derr = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+                if not derr:
+                    sta_fbas = {s.get("shipmentConfirmationId")
+                                for s in (detail or {}).get("shipmentList") or []}
+                    sta_fbas.discard(None)
+                    if sta_fbas and sta_fbas != fba_ids:
+                        raise CommandError(
+                            f"清单货件号与 STA 不一致: 清单={sorted(fba_ids)} "
+                            f"STA={sorted(sta_fbas)};重新生成发货清单")
+        except CommandError:
+            raise
+        except Exception as e:  # noqa: BLE001 —— 读取失败只告警,审计闸仍会兜底
+            self.stdout.write(self.style.WARNING(f"STA 对比跳过: {e}"))
+
         err = sp_ops.require_confirm(confirm, fba_ids)
         if err:
             raise CommandError(err)
