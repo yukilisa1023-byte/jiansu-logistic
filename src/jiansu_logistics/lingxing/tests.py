@@ -119,6 +119,10 @@ class PrepareSpecTest(TestCase):
             {"shipment_id": "sh-1", "items_raw": [{"msku": "M1", "quantity": "5"}]}]}
         with patch.object(packing_ops, "sta_link",
                           return_value=({"sid": 8, "inbound_plan_id": "wf-6"}, None)), \
+             patch.object(sta_ops, "fetch_detail", return_value=(
+                 {"status": "ACTIVE", "shipmentList": [
+                     {"shipmentId": "sh-1", "shipmentConfirmationId": "FBA15Z"}]},
+                 None)), \
              patch.object(placement_ops, "placement_options",
                           return_value=({"options": [opt, opt]}, None)):
             payload, err = sp_ops.prepare_spec("RP6")

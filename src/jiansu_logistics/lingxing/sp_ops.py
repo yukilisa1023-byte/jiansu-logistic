@@ -47,7 +47,8 @@ def create_ready_send_order(payload: dict) -> tuple[str | None, str | None]:
     payload 见 docs/FBA/createReadySendOrder:wid|sys_wid + list[{seller_id,
     marketplace_id, shipment_id, fulfillment_network_sku, sku, num, ...}]。"""
     flag = uuid.uuid4().hex
-    data, err = client.call(CREATE_READY, dict(payload, request_flag=flag))
+    clean = {k: v for k, v in payload.items() if not k.startswith("_")}
+    data, err = client.call(CREATE_READY, dict(clean, request_flag=flag))
     if err:
         return None, err
     if isinstance(data, dict) and data.get("request_flag"):
@@ -114,15 +115,121 @@ def had_rebuild(plan_seq: str) -> bool:
     return (Path(settings.BASE_DIR) / "data" / "rebuild_logs" / f"{plan_seq}.json").exists()
 
 
+def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
+    """亚马逊后台自行建的货件(无 STA):按计划关联 FBA + listShipmentBoxes 生成清单。"""
+    from . import track_ops
+    from .models import Seller
+
+    seller = Seller.objects.filter(sid=items[0].sid).first()
+    if not seller or not seller.seller_id or not seller.marketplace_id:
+        return None, (f"店铺 sid={items[0].sid} 在本地 Seller 表缺 seller_id/marketplace_id —— "
+                      "先 sync_master --only sellers")
+    by_msku = {it.msku: it for it in items}
+    sources: dict[str, dict[str, int]] = {}
+    for it in items:
+        for rel in (it.raw_json or {}).get("mws_relate") or []:
+            fba = rel.get("shipment_mws_sn") or ""
+            if fba not in plan_fbas:
+                continue
+            qty = int(rel.get("shipment_mws_quantity")
+                      or rel.get("shipment_plan_quantity") or it.quantity or 0)
+            bucket = sources.setdefault(fba, {})
+            bucket[it.msku] = bucket.get(it.msku, 0) + qty
+    rows, box_list = [], []
+    box_index = 0
+    for fba in sorted(plan_fbas):
+        need = sources.get(fba) or {}
+        if not need:
+            return None, f"{fba} 在计划行里没有关联数量,不能建发货单"
+        for msku, qty in need.items():
+            item = by_msku.get(msku)
+            if not item or not item.fnsku:
+                return None, f"{fba} 的 MSKU {msku} 对不上计划行或缺 FNSKU"
+            rows.append({
+                "seller_id": seller.seller_id,
+                "marketplace_id": seller.marketplace_id,
+                "shipment_id": fba,
+                "fulfillment_network_sku": item.fnsku,
+                "sku": item.sku,
+                "num": int(qty),
+            })
+        boxes, berr = track_ops.fetch_boxes(items[0].sid, fba)
+        if berr:
+            return None, f"读箱子失败 {fba}: {berr}"
+        if not boxes:
+            return None, f"{fba} 没有箱子,不能建发货单"
+        box_qty = 0
+        for b in boxes:
+            box_index += 1
+            skus = []
+            for p in b.get("products") or []:
+                item = by_msku.get(p.get("msku"))
+                if not item or not item.fnsku:
+                    return None, f"箱子 {b.get('box_id')} 的 MSKU {p.get('msku')} 对不上计划行"
+                q = int(p.get("quantity") or 0)
+                box_qty += q
+                skus.append({
+                    "seller_id": seller.seller_id,
+                    "marketplace_id": seller.marketplace_id,
+                    "shipment_id": fba,
+                    "fulfillment_network_sku": item.fnsku,
+                    "quantity_in_case": q,
+                    "sku": item.sku,
+                })
+            dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
+            if not skus or any(v in (None, "") for v in dims):
+                return None, f"箱子 {b.get('box_id') or box_index} 缺 SKU 或尺寸/重量"
+            if str(b.get("weight_unit") or "KG").upper() != "KG":
+                return None, f"箱子 {b.get('box_id')} 重量单位不是 KG"
+            box_list.append({
+                "box_num": str(box_index),
+                "cg_box_length": float(dims[0]), "cg_box_width": float(dims[1]),
+                "cg_box_height": float(dims[2]), "cg_box_weight": float(dims[3]),
+                "box_skus": skus,
+            })
+        if box_qty != sum(need.values()):
+            return None, (f"{fba} 箱子合计 {box_qty} ≠ 计划关联 {sum(need.values())},"
+                          "先核对")
+    first = items[0]
+    return {
+        "_external": True, "_plan": plan_seq,
+        "sys_wid": first.wid,
+        "logistics_channel_id": int(first.logistics_channel_id)
+        if str(first.logistics_channel_id).isdigit() else None,
+        "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
+        "list": rows, "box_list": box_list, "head_logistics_list": {},
+    }, None
+
+
 def prepare_spec(plan_seq: str):
     """按 已确认分仓方案 + STA 详情 自动生成 createReadySendOrder 的 spec。
     返回 (payload, 错误串)。payload 是可直接交给 sp_create 的 JSON。"""
     from . import packing_ops, placement_ops, sta_ops
     from .models import PlanItem, Seller
 
+    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
+    if not items:
+        return None, f"本地没有批次 {plan_seq} 的行,先 sync_master --only plans"
+    if any(it.is_relate_list for it in items):
+        return None, "计划已关联发货单(is_relate_list),先核对已有单,别重复建"
+    plan_fbas = set()
+    for it in items:
+        for rel in (it.raw_json or {}).get("mws_relate") or []:
+            code = rel.get("shipment_mws_sn") or ""
+            if code:
+                plan_fbas.add(code)
+
     link, err = packing_ops.sta_link(plan_seq)
-    if err:
-        return None, err
+    detail = None
+    if not err:
+        detail, derr = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+        if derr or str((detail or {}).get("status") or "").upper() == "VOIDED":
+            detail = None
+    if detail is None:
+        # 无有效 STA:亚马逊后台自己建的货件,按计划关联 FBA 出清单
+        if plan_fbas:
+            return _external_spec(plan_seq, items, plan_fbas)
+        return None, (err or "没有有效 STA,计划也没有关联 FBA(外部建单需先有货件号)")
     view, err = placement_ops.placement_options(plan_seq)
     if err:
         return None, err
@@ -132,12 +239,6 @@ def prepare_spec(plan_seq: str):
     if len(accepted) > 1:
         return None, (f"有 {len(accepted)} 个已确认分仓方案,不能自动选;"
                       "先在领星核对/清理只留一个")
-    detail, err = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-    if err:
-        return None, f"读 STA 详情失败: {err}"
-    if str((detail or {}).get("status") or "").upper() == "VOIDED":
-        return None, (f"STA {link['inbound_plan_id'][:12]}… 已作废,"
-                      "不能建发货单;先刷仓库/重新建 STA")
     fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
                    for s in (detail or {}).get("shipmentList") or []}
 
@@ -145,16 +246,7 @@ def prepare_spec(plan_seq: str):
     if not seller or not seller.seller_id or not seller.marketplace_id:
         return None, (f"店铺 sid={link['sid']} 在本地 Seller 表缺 seller_id/marketplace_id —— "
                       "先 sync_master --only sellers")
-    items = list(PlanItem.objects.filter(plan__seq=plan_seq))
-    if any(it.is_relate_list for it in items):
-        return None, "计划已关联发货单(is_relate_list),先核对已有单,别重复建"
     sta_fbas = {v for v in fba_by_shid.values() if v}
-    plan_fbas = set()
-    for it in items:
-        for rel in (it.raw_json or {}).get("mws_relate") or []:
-            code = rel.get("shipment_mws_sn") or ""
-            if code:
-                plan_fbas.add(code)
     if plan_fbas and sta_fbas and plan_fbas != sta_fbas and not had_rebuild(plan_seq):
         return None, (f"计划/STA 货件号不一致: 计划={sorted(plan_fbas)} "
                       f"STA={sorted(sta_fbas)};先核对/重新同步再建单"

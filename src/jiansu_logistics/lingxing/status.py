@@ -214,7 +214,8 @@ def plan_stages(limit: int = 50, online: bool = False,
                     accepted = st["accepted"]
             else:
                 online_err = f"online:{oerr}"
-        stage, nxt = stage_of(has_sta, archived, bool(fbas),
+        # 已有 FBA = 外部货件(亚马逊后台自建),没有 STA 也跳过建 STA/装箱/分仓阶段
+        stage, nxt = stage_of(has_sta or bool(fbas), archived, bool(fbas),
                               agg_status(fbas), accepted)
         issues = []
         if online_err:

@@ -65,58 +65,69 @@ def audit_plan_online(plan_seq: str) -> list[dict]:
                                           for k, v in list(diff.items())[:4]))
 
     link, lerr = packing_ops.sta_link(plan_seq)
-    if lerr:
-        add("warn", "STA实时", False, lerr)
-        return checks
-    detail, derr = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
-    if derr:
-        add("warn", "STA实时", False, f"读 STA 详情失败: {derr}")
+    detail = None
+    if not lerr:
+        detail, derr = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+        if derr:
+            add("warn", "STA实时", False, f"读 STA 详情失败: {derr}")
+            detail = None
+    if detail is None and not live_fbas:
+        add("warn", "STA实时", False, lerr or "没有有效 STA,计划也没有关联 FBA")
         return checks
     sta_status = str((detail or {}).get("status") or "").upper()
-    add("err" if sta_status == "VOIDED" else "ok", "STA任务状态",
-        sta_status != "VOIDED",
-        "已作废,必须重新建 STA(刷仓库)" if sta_status == "VOIDED"
-        else (sta_status or "未知"))
-    ship_states = [str(s.get("status") or "").upper()
-                   for s in (detail or {}).get("shipmentList") or []]
-    cancelled = [s for s in ship_states if "CANCEL" in s]
-    add("err" if cancelled else "ok", "货件状态", not cancelled,
-        f"货件已取消 {len(cancelled)} 个" if cancelled
-        else "/".join(sorted(set(ship_states))) or "无货件")
+    # 亚马逊后台自建货件:没有有效 STA,按计划关联 FBA 走,不算异常
+    external = bool(live_fbas) and (detail is None or sta_status == "VOIDED")
     from .sp_ops import had_rebuild
     rebuilt = had_rebuild(plan_seq)
     fba_by_shid = {s.get("shipmentId"): s.get("shipmentConfirmationId")
                    for s in (detail or {}).get("shipmentList") or []}
     sta_fbas = {v for v in fba_by_shid.values() if v}
-    sta_ok = not sta_fbas or live_fbas == sta_fbas
-    add("ok" if sta_ok else ("warn" if rebuilt else "err"),
-        "FBA一致(计划/STA)", sta_ok,
-        f"计划={sorted(live_fbas) or '-'} STA={sorted(sta_fbas) or '-'}"
-        + ("(刷过仓库,计划关联可能过期,以 STA 为准)" if not sta_ok and rebuilt else ""))
+    if external:
+        add("ok", "STA任务状态", True, "外部货件(亚马逊后台建),无有效 STA,正常")
+        add("ok", "货件状态", True, f"计划关联 {len(live_fbas)} 个货件")
+        add("ok", "分仓实时", True, "外部货件无分仓流程")
+        fba_list = sorted(live_fbas)
+    else:
+        add("err" if sta_status == "VOIDED" else "ok", "STA任务状态",
+            sta_status != "VOIDED",
+            "已作废,必须重新建 STA(刷仓库)" if sta_status == "VOIDED"
+            else (sta_status or "未知"))
+        ship_states = [str(s.get("status") or "").upper()
+                       for s in (detail or {}).get("shipmentList") or []]
+        cancelled = [s for s in ship_states if "CANCEL" in s]
+        add("err" if cancelled else "ok", "货件状态", not cancelled,
+            f"货件已取消 {len(cancelled)} 个" if cancelled
+            else "/".join(sorted(set(ship_states))) or "无货件")
+        sta_ok = not sta_fbas or live_fbas == sta_fbas
+        add("ok" if sta_ok else ("warn" if rebuilt else "err"),
+            "FBA一致(计划/STA)", sta_ok,
+            f"计划={sorted(live_fbas) or '-'} STA={sorted(sta_fbas) or '-'}"
+            + ("(刷过仓库,计划关联可能过期,以 STA 为准)" if not sta_ok and rebuilt else ""))
 
-    view, verr = placement_ops.placement_options(plan_seq)
-    if verr:
-        add("warn", "分仓实时", False, f"读分仓方案失败: {verr}")
-        return checks
-    accepted = [o for o in (view or {}).get("options") or []
-                if is_accepted(o.get("status"))]
-    if not accepted:
-        add("err", "分仓实时", False, "实时没有已确认分仓方案")
-        return checks
-    placed = {fba_by_shid.get(s.get("shipment_id"))
-              for s in accepted[0].get("shipments") or []}
-    placed.discard(None)
-    placed_ok = not placed or live_fbas == placed
-    add("ok" if placed_ok else ("warn" if rebuilt else "err"),
-        "FBA一致(计划/分仓)", placed_ok,
-        f"计划={sorted(live_fbas) or '-'} 分仓={sorted(placed) or '-'}"
-        + ("(刷过仓库,以分仓为准)" if not placed_ok and rebuilt else ""))
+        view, verr = placement_ops.placement_options(plan_seq)
+        accepted = [o for o in (view or {}).get("options") or []
+                    if is_accepted(o.get("status"))] if not verr else []
+        if verr:
+            add("warn", "分仓实时", False, f"读分仓方案失败: {verr}")
+        elif not accepted:
+            add("err", "分仓实时", False, "实时没有已确认分仓方案")
+        else:
+            placed = {fba_by_shid.get(s.get("shipment_id"))
+                      for s in accepted[0].get("shipments") or []}
+            placed.discard(None)
+            placed_ok = not placed or live_fbas == placed
+            add("ok" if placed_ok else ("warn" if rebuilt else "err"),
+                "FBA一致(计划/分仓)", placed_ok,
+                f"计划={sorted(live_fbas) or '-'} 分仓={sorted(placed) or '-'}"
+                + ("(刷过仓库,以分仓为准)" if not placed_ok and rebuilt else ""))
+        fba_list = sorted(sta_fbas or live_fbas)
 
     # —— 后续阶段实时审计:装箱 → 货代下单 → 追踪码 → 发货单状态 ——
-    fba_list = sorted(sta_fbas or live_fbas)
     from . import track_ops
+    audit_sid = link["sid"] if link else next(
+        (it.get("sid") for it in live_items if it.get("sid")), 0)
     for fba in fba_list:
-        boxes, berr = track_ops.fetch_boxes(link["sid"], fba)
+        boxes, berr = track_ops.fetch_boxes(audit_sid, fba)
         if berr:
             add("warn", f"装箱(实时) {fba[-6:]}", False, berr)
         else:
