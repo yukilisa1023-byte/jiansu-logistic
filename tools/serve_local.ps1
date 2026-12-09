@@ -31,6 +31,7 @@ try {
 }
 
 # --- 2) Django via waitress ---
+# threads=16:领星/货代单请求慢,线程太少时几个长请求就把页面全堵死
 $env:DJANGO_DEBUG = '0'
 $env:DJANGO_SSL_REDIRECT = '0'      # plain HTTP on LAN
 $env:DJANGO_COOKIE_SECURE = '0'     # otherwise login cookie is not stored
@@ -42,4 +43,4 @@ $env:NO_PROXY = '127.0.0.1,localhost'
 $env:PYTHONPATH = "$root\.venv\Lib\site-packages;$root\src"
 
 $py = 'C:\Users\admin\AppData\Local\Programs\Python\Python313\python.exe'
-& $py -m waitress --listen=0.0.0.0:8010 --threads=8 jiansu_logistics.wsgi:application
+& $py -m waitress --listen=0.0.0.0:8010 --threads=16 jiansu_logistics.wsgi:application
