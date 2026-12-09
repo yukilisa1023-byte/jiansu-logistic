@@ -32,6 +32,11 @@
 {% endif %}
 {% if can_write %}
 <form method="post" class="row">{% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="collect_sns">
+  <button>带出可发单号(只读核对)</button>
+  <span class="muted">从本地 status=0 发货单带出,核对后再填确认发货</span>
+</form>
+<form method="post" class="row">{% csrf_token %}
   <input type="hidden" name="plan" value="{{ plan }}"><input type="hidden" name="action" value="send">
   <label class="row" style="margin:0">发货单号(逗号分隔;进度页「去发货」会带过来)
     <input name="shipment_nos" value="{{ sn_input }}" size="40" placeholder="SP…,SP…"></label>

@@ -565,6 +565,8 @@ def sp_page(request):
     plan = (request.GET.get("plan") or request.POST.get("plan") or "").strip()
     action = (request.POST.get("action") or "").strip()
     out, err = "", ""
+    sn_input = (request.GET.get("shipment_nos")
+                or request.POST.get("shipment_nos") or "")
     spec_path = _P(settings.BASE_DIR) / "data" / "sp_specs" / f"{plan}.json" if plan else None
     spec = None
     if spec_path and spec_path.exists():
@@ -630,6 +632,18 @@ def sp_page(request):
                 err = "填 request_flag"
             else:
                 out = _run_cmd("sp_find", flag=flag)
+        elif action == "collect_sns":
+            from .status import plan_stages
+            from .management.commands.ship_auto import sns_for_fbas
+            row = next((r for r in plan_stages(50, days=None)
+                        if r["plan"] == plan), None)
+            fbas = [x for x in ((row or {}).get("fba") or "").split(",") if x]
+            sns = sns_for_fbas(fbas) if fbas else []
+            if not sns:
+                err = "本地没有 status=0 的待发货单"
+            else:
+                sn_input = ",".join(sns)
+                out = _run_cmd("pipeline_send", sn=sn_input)
         elif action == "send":
             sns = [x.strip() for x in (request.POST.get("shipment_nos") or "").split(",") if x.strip()]
             confirm = (request.POST.get("confirm") or "").strip()
@@ -647,9 +661,7 @@ def sp_page(request):
 
     return render(request, "lingxing/sp.html", {
         "plans": _plan_choices(), "plan": plan, "spec": spec,
-        "sn_input": (request.GET.get("shipment_nos")
-                     or request.POST.get("shipment_nos") or ""),
-        "out": out, "error": err})
+        "sn_input": sn_input, "out": out, "error": err})
 
 
 _FW_LOCK = __import__("threading").Lock()
