@@ -197,7 +197,8 @@ def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
         "logistics_channel_id": int(first.logistics_channel_id)
         if str(first.logistics_channel_id).isdigit() else None,
         "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
-        "list": rows, "box_list": box_list, "head_logistics_list": {},
+        "list": rows, "box_list": box_list, "logistics_list_type": 1,
+        "head_logistics_list": {},
     }, None
 
 
@@ -327,6 +328,7 @@ def prepare_spec(plan_seq: str):
         "box_type": "MULTIPLE" if any(len(b["box_skus"]) > 1 for b in box_list) else "SINGLE",
         "list": rows,
         "box_list": box_list,
+        "logistics_list_type": 1,
         "head_logistics_list": {},
     }, None
 

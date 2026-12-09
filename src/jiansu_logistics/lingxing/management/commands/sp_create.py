@@ -40,6 +40,8 @@ class Command(BaseCommand):
                       "cg_box_height", "cg_box_weight", "box_skus"):
                 if not b.get(k):
                     raise CommandError(f"box_list 第 {i} 箱缺 {k}")
+        if payload.get("logistics_list_type") != 1:
+            raise CommandError("清单不是新版物流轨迹(logistics_list_type=1),重新生成发货清单")
         # 建单前先刷最新库存再预检:缺货停机,不绕道
         import io
         from django.core.management import call_command
