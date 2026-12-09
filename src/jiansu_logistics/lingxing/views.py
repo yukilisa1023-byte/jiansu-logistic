@@ -677,7 +677,7 @@ def sp_page(request):
             if not sns:
                 err = "没有发货单号(先带出单号)"
             elif hold < 4000:
-                err = "确认未完成:按住发货键满 4 秒再松手"
+                err = "确认未完成:点按钮后等满 4 秒再执行"
             else:
                 ready, skipped, rerr = sp_ops.ready_shipment_nos(sns)
                 if rerr:

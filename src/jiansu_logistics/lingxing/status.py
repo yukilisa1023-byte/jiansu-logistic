@@ -172,6 +172,23 @@ def plan_stages(limit: int = 50, online: bool = False,
             target__in=list(items_by_plan)).order_by("-created_at"):
         if _evidence(log.action, log.after or {}):
             tracked.add(log.target)
+    # 查码总览缓存(1 小时内)里「全部有码」的计划也算追踪完成,修正标签滞后
+    try:
+        import json as _json
+        from datetime import datetime as _dt, timedelta as _td
+        _cache = Path(settings.BASE_DIR) / "data" / "track_watch.json"
+        _data = _json.loads(_cache.read_text(encoding="utf-8"))
+        ts = _dt.strptime(_data.get("ts") or "", "%Y-%m-%d %H:%M:%S")
+        if _dt.now() - ts <= _td(hours=1):
+            ok: dict[str, bool] = {}
+            for row in _data.get("rows") or []:
+                plan = row.get("plan") or ""
+                good = bool(row.get("ready")) and row.get("ready") == row.get("total") \
+                    and not row.get("error")
+                ok[plan] = ok.get(plan, True) and good
+            tracked.update(p for p, good in ok.items() if good)
+    except (OSError, ValueError):
+        pass
 
     out = []
     for seq, items in items_by_plan.items():
