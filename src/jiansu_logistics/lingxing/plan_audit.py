@@ -94,4 +94,40 @@ def audit_plan_online(plan_seq: str) -> list[dict]:
     add("err" if placed and live_fbas != placed else "ok",
         "FBA一致(计划/分仓)", not placed or live_fbas == placed,
         f"计划={sorted(live_fbas) or '-'} 分仓={sorted(placed) or '-'}")
+
+    # —— 后续阶段实时审计:装箱 → 货代下单 → 追踪码 → 发货单状态 ——
+    fba_list = sorted(sta_fbas or live_fbas)
+    from . import track_ops
+    for fba in fba_list:
+        boxes, berr = track_ops.fetch_boxes(link["sid"], fba)
+        if berr:
+            add("warn", f"装箱(实时) {fba[-6:]}", False, berr)
+        else:
+            add("ok", f"装箱(实时) {fba[-6:]}", True, f"{len(boxes or [])} 箱")
+
+    from .tracking_pull import pull_plan
+    pulled = pull_plan(plan_seq, fba_list)
+    for fba in fba_list:
+        info = pulled.get(fba) or {}
+        if info.get("error"):
+            add("warn", f"货代下单 {fba[-6:]}", False, info["error"])
+            continue
+        sn = info.get("sn") or ""
+        add("ok" if sn else "warn", f"货代下单 {fba[-6:]}", bool(sn),
+            f"运单 {sn}" if sn else "货代平台查不到运单,可能还没下单")
+        pairs = info.get("pairs") or {}
+        total = info.get("n_boxes") or 0
+        add("ok" if pairs else "warn", f"追踪码 {fba[-6:]}", bool(pairs),
+            f"{len(pairs)}/{total} 箱有码" if total else "还没出逐箱码")
+
+    from .models import Shipment
+    for fba in fba_list:
+        row = next((s for s in Shipment.objects.filter(is_delete=False)
+                    if fba in str(s.raw_json or "")), None)
+        if not row:
+            add("warn", f"发货单 {fba[-6:]}", False, "本地没有发货单(未建/未同步)")
+        else:
+            ok = row.status in (-1, 0, 1)
+            add("ok" if ok else "warn", f"发货单 {fba[-6:]}", ok,
+                f"{row.shipment_sn} {row.status_name or row.status}")
     return checks
