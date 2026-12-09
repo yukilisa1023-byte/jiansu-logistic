@@ -611,11 +611,15 @@ def sp_page(request):
             if not spec:
                 err = "先生成发货清单"
             else:
+                # 先拉最新库存再查,采购补货后不会拿两天前的快照误报缺货
+                sync_out = _run_cmd("sync_master", only="inventory")
+                stale = sync_out.startswith("[忙]")
                 lacks = sp_ops.stock_precheck(spec.get("list") or [], wid=spec.get("wid"))
-                out = ("库存检查通过" if not lacks else
-                       "缺货行:\n" + "\n".join(
-                           f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
-                           for r in lacks))
+                out = ("[库存同步被占用,以下基于上次快照]\n" if stale else "") + (
+                    "库存检查通过" if not lacks else
+                    "缺货行:\n" + "\n".join(
+                        f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')} 缺{r.get('gap')}"
+                        for r in lacks))
         elif action == "create":
             if not spec:
                 err = "先生成发货清单"

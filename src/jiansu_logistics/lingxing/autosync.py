@@ -22,6 +22,7 @@ STATE = DATA / "sync_state.json"
 
 PLANS_EVERY = 30       # 秒(用户定:计划 30s 一轮)
 SHIPS_EVERY = 600
+INVENTORY_EVERY = 600  # 本地库存 10 分钟一轮(采购补货后预检能看到新库存)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -144,6 +145,7 @@ def _loop() -> None:
     last_track = time.time()   # 追踪自动回填:启动不立刻跑,之后每 6 小时
     last_sp = time.time()      # 自动建发货单:启动不立刻跑
     last_ship = time.time()    # 自动发货:启动不立刻跑
+    last_inventory = 0.0       # 本地库存:启动立即刷一轮,之后每 10 分钟
     while True:
         t0 = time.time()
         if time.time() - last_tunnel_check >= TUNNEL_EVERY:
@@ -153,6 +155,9 @@ def _loop() -> None:
         if time.time() - last_ships >= SHIPS_EVERY:
             _run("sync_shipments")
             last_ships = time.time()
+        if time.time() - last_inventory >= INVENTORY_EVERY:
+            _run("sync_master", only="inventory")
+            last_inventory = time.time()
         if time.time() - last_track >= TRACK_AUTO_EVERY:
             _run("track_auto")
             last_track = time.time()

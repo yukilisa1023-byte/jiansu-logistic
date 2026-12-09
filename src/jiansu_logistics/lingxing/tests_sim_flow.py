@@ -211,7 +211,7 @@ class SimFlowTenRoundsTest(TestCase):
         pdfs = list((DATA / "labels" / seq).glob("*.pdf"))
         assert pdfs and pdfs[0].read_bytes().startswith(b"%PDF"), "箱唛 PDF 未落盘"
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "prepare"})
-        assert "spec 已生成" in r.content.decode(), r.content[-400:]
+        assert "发货清单已生成" in r.content.decode(), r.content[-400:]
         spec = json.loads((DATA / "sp_specs" / f"{seq}.json").read_text(encoding="utf-8"))
         assert len(spec.get("list") or []) == 2, spec
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "create"})
