@@ -519,7 +519,7 @@ HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
               "plan_batches", "feishu_send_labels", "pipeline_labels",
-              "pipeline_run"}
+              "pipeline_run", "track_auto"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -1171,13 +1171,33 @@ def labels_file(request):
 
 @staff_member_required
 def track_watch_page(request):
-    """待追踪计划批量查货代码(只读);结果缓存,可手动刷新。"""
+    """待追踪计划批量查货代码(只读);结果缓存,可手动刷新。
+
+    自动回填入口:track_auto 试跑/写库,与后台守护线程同一把重任务锁。"""
     from .tracking_watch import load, watch
 
     ran = request.GET.get("run") == "1"
     data = watch(days=14) if ran else load()
+    auto_out, auto_err = "", ""
+    if request.method == "POST":
+        action = (request.POST.get("action") or "").strip()
+        if not _can_write(request.user):
+            auto_err = "只读账号无写权限"
+        elif action in ("auto_dry", "auto_write"):
+            auto_out = _run_cmd("track_auto", dry_run=action == "auto_dry")
+            if (auto_out.startswith("[忙]") or "[CommandError]" in auto_out
+                    or "[Exception]" in auto_out):
+                auto_err, auto_out = auto_out.strip(), ""
+            else:
+                _audit(request, "track.auto", "all",
+                       detail=auto_out.strip()[-400:])
+        else:
+            auto_err = "未知操作"
+    from .autosync import state_snapshot
     return render(request, "lingxing/track_watch.html",
-                  {"data": data, "ran": ran})
+                  {"data": data, "ran": ran, "auto_out": auto_out,
+                   "auto_err": auto_err,
+                   "auto_state": state_snapshot().get("track_auto") or {}})
 
 
 @staff_member_required

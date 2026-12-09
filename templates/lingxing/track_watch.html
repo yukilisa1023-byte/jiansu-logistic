@@ -14,6 +14,21 @@
   <a href="{% url 'lingxing:pipeline' %}">回统筹起始台</a>
 </div>
 
+<div class="row">
+  <span class="muted">后台定时回填:{{ auto_state.ts|default:"从未跑过" }}{% if auto_state.note %} · {{ auto_state.note|truncatechars:80 }}{% endif %}</span>
+  {% if can_write %}
+  <form method="post" class="row" style="margin:0">{% csrf_token %}
+    <input type="hidden" name="action" value="auto_dry">
+    <button>自动回填试跑(不写)</button>
+  </form>
+  <form method="post" class="row" style="margin:0">{% csrf_token %}
+    <input type="hidden" name="action" value="auto_write">
+    <button class="danger">自动回填并写领星</button>
+  </form>
+  {% endif %}
+</div>
+{% if auto_err %}<div class="msg err">{{ auto_err }}</div>{% endif %}
+{% if auto_out %}<pre class="msg ok" style="white-space:pre-wrap">{{ auto_out }}</pre>{% endif %}
 {% if ran %}<div class="msg ok">本轮查询完成,缓存已更新。</div>{% endif %}
 
 <table>

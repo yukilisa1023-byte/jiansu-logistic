@@ -45,3 +45,17 @@ class WatchPageTest(TestCase):
             resp = self.client.get(reverse("lingxing:track-watch"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "全部有码")
+
+    def test_auto_run_writes_and_reports(self) -> None:
+        user = User.objects.create_user("_watch_w", password="x", is_staff=True,
+                                        is_superuser=True)
+        self.client.force_login(user)
+        with patch("jiansu_logistics.lingxing.tracking_watch.load",
+                   return_value={"ts": "", "rows": []}), \
+                patch("jiansu_logistics.lingxing.views._run_cmd",
+                      return_value="追踪自动回填完成: 2 成功,0 跳过") as run:
+            resp = self.client.post(reverse("lingxing:track-watch"),
+                                    {"action": "auto_write"})
+        self.assertEqual(resp.status_code, 200)
+        run.assert_called_once_with("track_auto", dry_run=False)
+        self.assertContains(resp, "2 成功")
