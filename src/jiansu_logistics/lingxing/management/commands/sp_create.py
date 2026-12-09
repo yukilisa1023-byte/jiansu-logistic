@@ -42,21 +42,27 @@ class Command(BaseCommand):
                     raise CommandError(f"box_list 第 {i} 箱缺 {k}")
         if payload.get("logistics_list_type") != 1:
             raise CommandError("清单不是新版物流轨迹(logistics_list_type=1),重新生成发货清单")
-        # 建单前先刷最新库存再预检:缺货停机,不绕道
+        # 建单前先刷最新库存再预检:缺货停机,不绕道(5 分钟内刚刷过就不重复拉)
         import io
+        from datetime import timedelta
         from django.core.management import call_command
-        try:
-            call_command("sync_master", only="inventory", stdout=io.StringIO(),
-                         stderr=io.StringIO())
-        except Exception as e:  # noqa: BLE001 —— 同步失败用上次快照,但明确告警
-            self.stdout.write(self.style.WARNING(f"库存同步失败,用上次快照: {e}"))
+        from django.db.models import Max
+        from django.utils import timezone
+        from jiansu_logistics.lingxing.models import InventoryStock
+        last = InventoryStock.objects.aggregate(m=Max("synced_at"))["m"]
+        if not last or timezone.now() - last > timedelta(minutes=5):
+            try:
+                call_command("sync_master", only="inventory", stdout=io.StringIO(),
+                             stderr=io.StringIO())
+            except Exception as e:  # noqa: BLE001 —— 同步失败用上次快照,但明确告警
+                self.stdout.write(self.style.WARNING(f"库存同步失败,用上次快照: {e}"))
         call_command("sp_precheck", spec=spec, stdout=self.stdout)
 
         plan_name = payload.get("_plan") or Path(spec).stem
         # 关键步骤实时审计:计划/STA/分仓/FBA 有硬冲突不建单
         try:
             from jiansu_logistics.lingxing.plan_audit import audit_plan_online
-            problems = [c for c in audit_plan_online(plan_name)
+            problems = [c for c in audit_plan_online(plan_name, forwarder=False)
                         if not c["ok"] and c["level"] == "err"]
             if problems:
                 raise CommandError(
@@ -113,7 +119,7 @@ class Command(BaseCommand):
         pending.write_text(json.dumps({"flag": flag, "spec": str(spec)},
                                       ensure_ascii=False), encoding="utf-8")
         self.stdout.write(f"已提交,request_flag={flag},轮询结果…")
-        row, failed, err = sp_ops.wait_process_result(flag)
+        row, failed, err = sp_ops.wait_process_result(flag, timeout=45)
         if failed:
             pending.unlink(missing_ok=True)
             raise CommandError(f"创建失败: {err}")

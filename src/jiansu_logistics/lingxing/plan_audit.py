@@ -18,7 +18,7 @@ def _fbas(items) -> set[str]:
     return out
 
 
-def audit_plan_online(plan_seq: str) -> list[dict]:
+def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
     """返回实时检查项 [{level,name,ok,note}]。"""
     checks = []
 
@@ -133,20 +133,21 @@ def audit_plan_online(plan_seq: str) -> list[dict]:
         else:
             add("ok", f"装箱(实时) {fba[-6:]}", True, f"{len(boxes or [])} 箱")
 
-    from .tracking_pull import pull_plan
-    pulled = pull_plan(plan_seq, fba_list)
-    for fba in fba_list:
-        info = pulled.get(fba) or {}
-        if info.get("error"):
-            add("warn", f"货代下单 {fba[-6:]}", False, info["error"])
-            continue
-        sn = info.get("sn") or ""
-        add("ok" if sn else "warn", f"货代下单 {fba[-6:]}", bool(sn),
-            f"运单 {sn}" if sn else "货代平台查不到运单,可能还没下单")
-        pairs = info.get("pairs") or {}
-        total = info.get("n_boxes") or 0
-        add("ok" if pairs else "warn", f"追踪码 {fba[-6:]}", bool(pairs),
-            f"{len(pairs)}/{total} 箱有码" if total else "还没出逐箱码")
+    if forwarder:
+        from .tracking_pull import pull_plan
+        pulled = pull_plan(plan_seq, fba_list)
+        for fba in fba_list:
+            info = pulled.get(fba) or {}
+            if info.get("error"):
+                add("warn", f"货代下单 {fba[-6:]}", False, info["error"])
+                continue
+            sn = info.get("sn") or ""
+            add("ok" if sn else "warn", f"货代下单 {fba[-6:]}", bool(sn),
+                f"运单 {sn}" if sn else "货代平台查不到运单,可能还没下单")
+            pairs = info.get("pairs") or {}
+            total = info.get("n_boxes") or 0
+            add("ok" if pairs else "warn", f"追踪码 {fba[-6:]}", bool(pairs),
+                f"{len(pairs)}/{total} 箱有码" if total else "还没出逐箱码")
 
     from .models import Shipment
     for fba in fba_list:
