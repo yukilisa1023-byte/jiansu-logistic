@@ -268,7 +268,7 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
 def _plan_choices():
     """计划下拉带 meta:seq + 国家 + 渠道 + SKU 数 + 当前阶段(本地判定)。"""
     from .status import plan_stages
-    stages = {r["plan"]: r["stage"] for r in plan_stages(300)}
+    stages = {r["plan"]: r.get("label") or r["stage"] for r in plan_stages(300)}
     rows = (PlanItem.objects.select_related("plan").order_by("-plan__seq"))
     seen, out = set(), []
     for it in rows:

@@ -39,7 +39,7 @@
       <td><a href="{% url 'lingxing:packing' %}?plan={{ r.plan }}">{{ r.plan }}</a></td>
       <td>{{ r.nation|default:"-" }}</td>
       <td>{{ r.channel|default:"-" }}</td>
-      <td>{{ r.stage }}</td>
+      <td title="{{ r.stage }}">{{ r.label }}</td>
       <td class="{% if r.issues %}warn{% endif %}">{{ r.issues|default:"-" }}</td>
       <td class="muted">
         {% if r.next|slice:":1" == "/" %}<a href="{{ r.next }}">打开页面</a>

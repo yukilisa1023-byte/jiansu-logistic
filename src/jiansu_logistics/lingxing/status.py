@@ -9,6 +9,43 @@ from django.conf import settings
 # 「待下单/待同步」可能是货代已下单未回同步,一并尝试;查不到只报不下单。
 TRACK_STAGES = ("待追踪/待发货", "待下单/待同步")
 
+# 给运营看的阶段名:内部键保持不变,页面显示 label。
+STAGE_LABELS = {
+    "待建STA": "待建领星STA",
+    "待装箱": "待装箱",
+    "待分仓": "待生成分仓方案",
+    "待分仓确认": "待确认分仓方案",
+    "待配货": "等采购配货",
+    "已发货": "已发货",
+}
+
+
+def _evidence(action: str, after: dict) -> bool:
+    if not after.get("ok", True):
+        return False
+    if action == "track.upload":
+        return int(after.get("pairs") or 0) > 0
+    if action == "track.auto":
+        return int(after.get("wrote") or 0) > 0
+    return False
+
+
+def tracking_done(plan: str) -> bool:
+    """本计划有成功追踪回填记录(track.auto 写入数>0 或页面 track.upload 条数>0)。"""
+    from jiansu_logistics.audit.models import AuditLog
+    qs = AuditLog.objects.filter(
+        target=plan, action__in=("track.auto", "track.upload")).order_by("-created_at")[:5]
+    return any(_evidence(r.action, r.after or {}) for r in qs)
+
+
+def stage_label(stage: str, tracked: bool) -> str:
+    """合并阶段按追踪证据拆成单义名称。"""
+    if stage == "待下单/待同步":
+        return "待建发货单" if tracked else "待货代下单"
+    if stage == "待追踪/待发货":
+        return "待发货" if tracked else "待追踪码"
+    return STAGE_LABELS.get(stage, stage)
+
 
 def stage_of(has_sta: bool, has_box_archive: bool, has_fba: bool,
              ship_status: int | None, has_accepted: bool | None = None
@@ -128,6 +165,14 @@ def plan_stages(limit: int = 50, online: bool = False,
                 for seq, state in zip(todo, pool.map(_online_state, todo)):
                     online_states[seq] = state
 
+    from jiansu_logistics.audit.models import AuditLog
+    tracked: set[str] = set()
+    for log in AuditLog.objects.filter(
+            action__in=("track.auto", "track.upload"),
+            target__in=list(items_by_plan)).order_by("-created_at"):
+        if _evidence(log.action, log.after or {}):
+            tracked.add(log.target)
+
     out = []
     for seq, items in items_by_plan.items():
         first = items[0]
@@ -169,7 +214,8 @@ def plan_stages(limit: int = 50, online: bool = False,
             issues.append("缺SKU映射")
         out.append({
             "plan": seq, "nation": first.nation, "channel": first.logistics_name,
-            "stage": stage, "next": nxt.format(plan=seq), "fba": ",".join(fbas),
+            "stage": stage, "label": stage_label(stage, seq in tracked),
+            "next": nxt.format(plan=seq), "fba": ",".join(fbas),
             "issues": ",".join(issues),
         })
     return out

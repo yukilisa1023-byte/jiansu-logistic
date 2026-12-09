@@ -13,24 +13,9 @@ import io
 from django.core.management import call_command
 from django.core.management.base import BaseCommand
 
-from jiansu_logistics.audit.models import AuditLog, log_action
+from jiansu_logistics.audit.models import log_action
 from jiansu_logistics.lingxing.models import Shipment
-from jiansu_logistics.lingxing.status import plan_stages
-
-
-def tracking_done(plan: str) -> bool:
-    """本计划有成功追踪回填记录。"""
-    qs = AuditLog.objects.filter(
-        target=plan, action__in=("track.auto", "track.upload")).order_by("-created_at")[:5]
-    for row in qs:
-        after = row.after or {}
-        if not after.get("ok", True):
-            continue
-        if row.action == "track.upload" and int(after.get("pairs") or 0) > 0:
-            return True
-        if row.action == "track.auto" and int(after.get("wrote") or 0) > 0:
-            return True
-    return False
+from jiansu_logistics.lingxing.status import plan_stages, tracking_done
 
 
 def sns_for_fbas(fbas: list[str]) -> list[str]:
