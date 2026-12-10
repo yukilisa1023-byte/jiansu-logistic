@@ -22,6 +22,18 @@ def tax_of(channel: str) -> str:
     return ""
 
 
+def quote_tax(q) -> str:
+    """报价行税制:渠道/原渠道名/来源 sheet 都参与识别。
+
+    识别不出来按业务口径归「自税/递延」(一般比包税便宜),不再留空。
+    """
+    raw = q.raw_json or {}
+    text = " ".join(str(x or "") for x in (
+        q.channel, q.channel_original,
+        raw.get("service"), raw.get("sheet"), raw.get("备注")))
+    return tax_of(text) or "自税/递延"
+
+
 def interval_gap(a: dict, b: dict) -> int:
     return max(0, max(a["lo"], b["lo"]) - min(a["hi"], b["hi"]))
 
@@ -134,7 +146,7 @@ def tier_rows(country: str, product) -> list[dict]:
             "channel_lx": q.channel if q.channel_original else "",
             "time": "", "lo": None, "hi": None,
             "p20": None, "p50": None, "p100": None,
-            "tax": tax_of(q.channel), "bands": [],
+            "tax": quote_tax(q), "bands": [],
             "op_fee": q.carrier.op_fee, "currency": q.currency or "CNY",
         })
         if row["currency"] != (q.currency or "CNY"):

@@ -16,7 +16,7 @@ from jiansu_logistics.carriers.services import name_variants, trust_score
 from jiansu_logistics.lingxing.models import Shipment
 from jiansu_logistics.lingxing.warehouses import (find_country_of_warehouse,
                                                   warehouses_by_country)
-from jiansu_logistics.quotes.analysis import candidates, tax_of
+from jiansu_logistics.quotes.analysis import candidates, quote_tax, tax_of
 from jiansu_logistics.quotes.raw_common import COUNTRY_TOKENS, EUROPE_CODES
 
 MODES = {"air": "空运", "sea": "海运", "rail": "铁路", "truck": "卡航",
@@ -304,7 +304,7 @@ class Command(BaseCommand):
         best_by_channel: dict[tuple, dict] = {}
         credit_cache: dict[int, tuple[float, str]] = {}
         for q in rows:
-            qtax = tax_of(q.channel)
+            qtax = quote_tax(q)
             if tax:
                 if need_tax and qtax != "自税/递延":
                     continue
