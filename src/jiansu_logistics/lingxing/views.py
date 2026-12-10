@@ -423,7 +423,8 @@ def packing_factory_view(request):
 
 @staff_member_required
 def placement_page(request):
-    plans = _plan_choices()
+    # 有 FBA 号 = 分仓已完成,不再出现在下拉;只列待分仓/待确认的计划
+    plans = _plan_choices(("待分仓", "待分仓确认"), days=30)
     plan = (request.GET.get("plan") or "").strip()
     ctx = {"plans": plans, "plan": plan, "error": "", "options": []}
     if plan:
