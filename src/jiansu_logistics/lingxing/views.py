@@ -271,8 +271,8 @@ def _plan_choices(stages: tuple[str, ...] | None = None, days: int | None = None
 
     stages: 只保留这些内部阶段的计划(None=全部);发送货页用来筛「能建发货单」的。
     days: 只取最近 N 天创建的计划(发货单缓存只留 7 天,老计划阶段不可信)。
-    exclude_related: 已关联发货单(is_relate_list)的计划直接剔除 —— 计划同步 30s
-    一轮,建单后发货单缓存还没跟上时阶段会滞后,靠这个保证下拉实时。"""
+    exclude_related: 只剔除「阶段仍是待下单/待同步但已关联发货单」的滞后项;
+    待配货/待发货等已建单阶段照常列出(可在发货单页操作/重建)。"""
     from .status import plan_stages
     rows_stage = plan_stages(300, days=days)
     labels = {r["plan"]: r.get("label") or r["stage"] for r in rows_stage}
@@ -287,7 +287,8 @@ def _plan_choices(stages: tuple[str, ...] | None = None, days: int | None = None
         seq = it.plan.seq
         if seq in seen:
             continue
-        if seq in related:
+        if (exclude_related and seq in related
+                and stages_of.get(seq) in ("待下单/待同步",)):
             continue
         if stages is not None and stages_of.get(seq) not in stages:
             continue
@@ -717,8 +718,9 @@ def sp_page(request):
 
     return render(request, "lingxing/sp.html", {
         # 下拉只列「还没建发货单、可生成」的计划;已建单的从进度页「去发货」进来
-        "plans": _plan_choices(("待下单/待同步",), days=14,
-                               exclude_related=True), "plan": plan, "spec": spec,
+        "plans": _plan_choices(("待下单/待同步", "待配货", "待追踪/待发货"),
+                               days=14, exclude_related=True),
+        "plan": plan, "spec": spec,
         "sn_input": sn_input, "out": out, "error": err})
 
 
