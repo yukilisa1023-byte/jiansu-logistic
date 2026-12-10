@@ -47,7 +47,7 @@
       <option value="{{ p.seq }}" {% if p.seq == plan %}selected{% endif %}>{{ p.seq }} · {{ p.nation }} · {{ p.channel }} · {{ p.n_sku }} SKU · {{ p.stage }}</option>
     {% endfor %}
   </select>
-  <span class="muted">只显示已建 STA 的计划;混批计划会直接报错,先让运营拆</span>
+  <span class="muted">只显示还需要装箱的计划(含未建 STA,可一键建);混批计划会直接报错,先让运营拆</span>
 </form>
 
 {% if error %}<div class="msg err">{{ error }}</div>{% endif %}
@@ -60,7 +60,7 @@
 </div>{% endif %}
 {% if lock_reason %}<div class="msg warn">{{ lock_reason }}</div>{% endif %}
 {% if factory_prefill %}<div class="msg warn">领星暂无装箱数据,已按原厂包装预填 {{ factory_prefill }} 箱(每箱数量=计划口径,箱规=商品库)。核对后点「保存到领星」。</div>{% endif %}
-{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个已建 STA 的计划,页面会列出计划量和装箱编辑区。没有计划?先走「建 STA」(统筹流程自动 / 找管理员)。</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选发货计划</strong>下拉里挑一个待装箱的计划;没 STA 的会显示「建 STA」按钮。页面会列出计划量和装箱编辑区。</div>{% endif %}
 
 {% if plan and not error %}
 <div class="row">
