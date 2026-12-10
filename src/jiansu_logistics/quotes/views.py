@@ -326,8 +326,9 @@ def preview(request):
                         if (not ctx["mode"] or r["mode"] == ctx["mode"])
                         and (not ctx["tax"]
                              or _tax_key(r["tax"]) == _tax_key(ctx["tax"]))
+                        # 时效未知(hi=None)不能按最晚天数删;标「未知时效」交给运营判断
                         and (not max_days
-                             or (r["hi"] is not None and r["hi"] <= max_days))]
+                             or r["hi"] is None or r["hi"] <= max_days)]
                 if rows:
                     out.append({**sec, "rows": rows, "n": len(rows)})
             return out
@@ -335,6 +336,12 @@ def preview(request):
         sections = econ_sections(ctx["country"], chosen)
         filtered = _apply(sections)
         fallback_note = ""
+        if max_days:
+            unknown = sum(1 for s in filtered for r in s["rows"]
+                          if r["hi"] is None)
+            if unknown:
+                fallback_note = (f"含 {unknown} 条时效未知渠道,"
+                                 f"未按最晚 {max_days} 天过滤")
         if not filtered and chosen is not None:
             # 当前产品筛选无结果:在该国家其它产品 sheet 里找,命中再切
             for p in products:
