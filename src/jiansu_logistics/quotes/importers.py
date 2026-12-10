@@ -112,13 +112,21 @@ def parse_workbook(path: Path, country: str) -> tuple[list[dict], dict]:
     """
     wb = openpyxl.load_workbook(path, data_only=True)
     out = []
-    stats = {"sheets": 0, "rows": 0, "skipped": 0, "sections": 0}
+    stats = {"sheets": 0, "rows": 0, "skipped": 0, "sections": 0,
+             "skip_samples": []}
     for ws in wb.worksheets:
         stats["sheets"] += 1
         mode = None
         header = None
         cols = None
         currency = "CNY"
+
+        def _skip(reason: str, vals: list[str], sheet: str = ws.title) -> None:
+            stats["skipped"] += 1
+            if len(stats["skip_samples"]) < 15:
+                stats["skip_samples"].append(
+                    f"{sheet}: {reason} | " + " | ".join(vals)[:140])
+
         for row in ws.iter_rows(values_only=True):
             vals = [str(v).strip() if v is not None else "" for v in row]
             joined = " ".join(vals).strip()
@@ -148,18 +156,18 @@ def parse_workbook(path: Path, country: str) -> tuple[list[dict], dict]:
                 stats["sections"] += 1
                 continue  # 承运商残缺行也走这里,只跳过本行
             if not header or not cols:
-                stats["skipped"] += 1
+                _skip("无表头/列", vals)
                 continue
             ci, chi = cols.get("carrier"), cols.get("channel")
             oi = cols.get("channel_original")
             if ci is None or chi is None or ci >= len(vals) or chi >= len(vals):
-                stats["skipped"] += 1
+                _skip("缺承运商/渠道列", vals)
                 continue
             carrier, channel = vals[ci], vals[chi]
             channel_original = (vals[oi] if oi is not None and oi < len(vals) else "") \
                 or _original_from_channel(channel)
             if not carrier or not channel or carrier == "物流商":
-                stats["skipped"] += 1
+                _skip("承运商/渠道为空", vals)
                 continue
             t_lo, t_hi = _transit(vals[cols["transit"]] if "transit" in cols else "")
             weights = sorted(cols["weights"].items())
@@ -191,7 +199,7 @@ def parse_workbook(path: Path, country: str) -> tuple[list[dict], dict]:
             if wrote:
                 stats["rows"] += 1
             else:
-                stats["skipped"] += 1
+                _skip("无可解析价格列", vals)
     return out, stats
 
 
