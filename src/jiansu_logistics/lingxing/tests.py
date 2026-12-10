@@ -170,18 +170,25 @@ class ActualFeeTest(TestCase):
             if path.endswith("updateListLogistics"):
                 sent.update(body["data"][0])
                 return ({"success": True}, None)
+            if path.endswith("getHeadLogisticsFeeTypes"):
+                return ([{"fee_type_id": "9", "name": "附加费"}], None)
             detail = dict(self.DETAIL)
             if sent:  # 回读:实际费用已写
                 detail["head_logistics_list"] = dict(
                     self.DETAIL["head_logistics_list"],
                     actual_expenses_list={"logistics_fee": "2509.47",
+                                          "tax_fee": "0.00",
                                           "logistics_fee_currency": "CNY"})
             return (detail, None)
 
         with patch.object(client, "call", side_effect=fake_call), \
              patch("jiansu_logistics.lingxing.management.commands."
                    "sp_actual_fee.portal.find_by_fba",
-                   return_value=[self.WAY]):
+                   return_value=[self.WAY]), \
+             patch("jiansu_logistics.lingxing.management.commands."
+                   "sp_actual_fee.portal.fee_lines",
+                   return_value=[{"type": "运费 (51.00/KG)",
+                                  "amount": 2509.47, "currency": "CNY"}]):
             call_command("sp_actual_fee", sn="SP1", write=True,
                          confirm="SP1", stdout=io.StringIO())
         head = sent["head_logistics_list"]

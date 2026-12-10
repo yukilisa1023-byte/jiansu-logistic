@@ -224,6 +224,29 @@ def _walk_objs(node, key):
     return out
 
 
+def fee_lines(site: str, sn: str, row_id=None) -> list[dict] | None:
+    """货代详情的费用行[{type, amount, currency}]。没费用表返回 None。
+
+    type 形如「运费 (51.00/KG)」,金额在 charge 里(可能带 HTML)。"""
+    hit = {"_id": row_id} if row_id is not None else find_by_sn(site, sn)
+    if not hit:
+        return None
+    d = get(site, ENDPOINTS["detail"], {"id": hit["_id"]}, retries=1)
+    out = []
+    for obj in _walk_objs(d, "charge_type"):
+        txt = re.sub(r"<[^>]*>", " ", str(obj.get("charge") or ""))
+        m = re.search(r"-?\d+(?:\.\d+)?", txt)
+        if not m:
+            continue
+        kind = re.sub(r"<[^>]*>", " ", str(obj.get("charge_type") or ""))
+        kind = " ".join(kind.split())
+        if not kind:
+            continue
+        out.append({"type": kind, "amount": float(m.group()),
+                    "currency": (obj.get("currency") or "CNY").strip()})
+    return out or None
+
+
 def box_tracking_map(site: str, sn: str, row_id=None):
     """{领星箱号: 承运商单号} —— 每箱一个单号,不是共用主单号。
     已有列表行(_id)时传入 row_id,省一次 find_by_sn 查询。"""
