@@ -24,6 +24,7 @@ from jiansu_logistics.lingxing import client, sp_ops
 
 RELEASE = "/erp/sc/routing/storage/shipment/releaseStock"
 LOCK = "/erp/sc/routing/storage/shipment/lockStock"
+PRODUCT_INFO = "/erp/sc/routing/data/local_inventory/batchGetProductInfo"
 UI_PY = os.environ.get(
     "LINGXING_UI_PYTHON",
     r"C:\Users\admin\AppData\Local\Programs\Python\Python313\python.exe")
@@ -83,11 +84,32 @@ class Command(BaseCommand):
             time.sleep(2)
         return False
 
+    def _product_aux_count(self, sn: str) -> int:
+        """产品信息页该单 SKU 的辅料关联条数(核对自动填写是否该有数据)。"""
+        detail, err = client.call(sp_ops.DETAIL, {"shipment_sn": sn})
+        if err:
+            return -1
+        skus = sorted({x.get("sku") for x in (detail or {}).get("items") or []
+                       if x.get("sku")})
+        if not skus:
+            return -1
+        data, err = client.call(PRODUCT_INFO, {"skus": skus})
+        if err:
+            return -1
+        rows = data if isinstance(data, list) else (data or {}).get("list") or []
+        return sum(len(r.get("aux_relation_list") or []) for r in rows)
+
     def _fill(self, p: dict, leave_pending: bool) -> None:
         t0 = time.time()
         sn, oid, was = p["sn"], p["id"], p["status"]
         released = False
         try:
+            expect = self._product_aux_count(sn)
+            if expect == 0:
+                raise CommandError(
+                    f"{sn} 产品信息页没有辅料关联(商品管理→辅料),先维护再加")
+            if expect > 0:
+                self.stdout.write(f"{sn} 产品信息页有 {expect} 条辅料关联")
             if was == 0:
                 data, err = client.call(RELEASE, {"shipment_nos": [sn]})
                 if err:
@@ -108,7 +130,9 @@ class Command(BaseCommand):
                 raise CommandError(
                     f"{sn} 网页脚本无结果: {(proc.stderr or proc.stdout)[-300:]}")
             if not res.get("ok"):
-                raise CommandError(f"{sn} 网页填辅料失败: {res.get('err')}")
+                hint = (f";产品信息页有 {expect} 条辅料关联,自动填写未带出,"
+                        "核对辅料关联/页面状态") if expect > 0 else ""
+                raise CommandError(f"{sn} 网页填辅料失败: {res.get('err')}{hint}")
 
             detail, err = client.call(sp_ops.DETAIL, {"shipment_sn": sn})
             if err:

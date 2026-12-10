@@ -150,5 +150,26 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.WARNING(
                     "物流费用未回填(渠道分档价缺失?)"))
             if not (d or {}).get("auxs"):
-                self.stdout.write(self.style.WARNING(
-                    "辅料未关联:领星「关联辅料→自动填写」或开启业务配置→发货单→自动填写辅料"))
+                # 去产品信息页核对:有辅料关联才值得跑自动填写
+                aux_n = -1
+                try:
+                    skus = sorted({x.get("sku") for x in (d or {}).get("items") or []
+                                   if x.get("sku")})
+                    if skus:
+                        info, ierr = client.call(
+                            "/erp/sc/routing/data/local_inventory/batchGetProductInfo",
+                            {"skus": skus})
+                        rows = (info if isinstance(info, list)
+                                else (info or {}).get("list") or [])
+                        aux_n = sum(len(r.get("aux_relation_list") or []) for r in rows)
+                except Exception:  # noqa: BLE001 —— 只是提示,不影响建单
+                    aux_n = -1
+                if aux_n == 0:
+                    self.stdout.write(self.style.WARNING(
+                        "辅料未关联:产品信息页也没有辅料关联,先去商品管理维护辅料"))
+                elif aux_n > 0:
+                    self.stdout.write(self.style.WARNING(
+                        f"辅料未关联:产品信息页有 {aux_n} 条关联,跑 sp_aux_fill 自动填写"))
+                else:
+                    self.stdout.write(self.style.WARNING(
+                        "辅料未关联:领星「关联辅料→自动填写」"))
