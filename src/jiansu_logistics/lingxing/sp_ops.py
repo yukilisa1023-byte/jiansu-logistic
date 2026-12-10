@@ -427,8 +427,56 @@ def require_confirm(confirm: str, expected: set[str]) -> str | None:
     return None
 
 
+def _stock_rows(sku: str, wid=None):
+    qs = InventoryStock.objects.filter(sku=sku)
+    if wid:
+        qs = qs.filter(wid=wid)
+    rows = list(qs)
+    return (sum(r.valid for r in rows), sum(r.locked for r in rows))
+
+
+def aux_demands(items: list[dict]) -> dict[str, int]:
+    """按商品 SKU 的辅料关联(products_aux.qty × 发货数量)算辅料需求。"""
+    from jiansu_logistics.products.models import Aux
+    skus = {it["sku"] for it in items}
+    per: dict[str, list[tuple[str, int]]] = {}
+    for a in Aux.objects.filter(sku__in=skus):
+        per.setdefault(a.sku, []).append((a.aux_sku, int(a.qty or 1)))
+    need: dict[str, int] = {}
+    for it in items:
+        for aux_sku, qty in per.get(it["sku"], []):
+            need[aux_sku] = need.get(aux_sku, 0) + qty * int(it["num"])
+    return need
+
+
+def aux_stock_audit(items: list[dict], wid=None) -> tuple[list[dict], list[str]]:
+    """辅料库存预检:缺辅料同样会卡配货/发货,口径与商品一致(可用+锁定)。
+
+    不在任何仓库库存表里的辅料 = 未纳入库存管理,只提示不拦。"""
+    need = aux_demands(items)
+    gaps, notes = [], []
+    if not need:
+        return gaps, notes
+    tracked = set(InventoryStock.objects.filter(
+        sku__in=list(need)).values_list("sku", flat=True).distinct())
+    for aux_sku, qty in need.items():
+        if aux_sku not in tracked:
+            notes.append(f"辅料 {aux_sku} 不在领星库存表里,跳过核对")
+            continue
+        valid, locked = _stock_rows(aux_sku, wid)
+        physical = valid + locked
+        if physical < qty:
+            gaps.append({"sku": aux_sku, "kind": "aux", "need": qty,
+                         "available": valid, "locked": locked,
+                         "gap": qty - physical})
+        elif valid < qty:
+            notes.append(f"辅料 {aux_sku}: 可用 {valid},锁定 {locked},"
+                         f"合计 {physical} 够 {qty}(锁定部分需确认是本批预留)")
+    return gaps, notes
+
+
 def stock_audit(items: list[dict], wid=None) -> tuple[list[dict], list[str]]:
-    """库存预检:返回 (真缺口, 锁定提示)。
+    """库存预检:返回 (真缺口, 锁定提示)。商品 + 辅料都查。
 
     物理在库 = 可用 + 锁定(被采购/其他单据预留)。锁定能补足缺口时不算缺货,
     但会给提示,让运营确认锁定是不是本批预留。宽(qc)不计。
@@ -438,11 +486,7 @@ def stock_audit(items: list[dict], wid=None) -> tuple[list[dict], list[str]]:
         wanted[it["sku"]] = wanted.get(it["sku"], 0) + int(it["num"])
     gaps, notes = [], []
     for sku, need in wanted.items():
-        qs = InventoryStock.objects.filter(sku=sku)
-        if wid:
-            qs = qs.filter(wid=wid)
-        valid = sum(row.valid for row in qs)
-        locked = sum(row.locked for row in qs)
+        valid, locked = _stock_rows(sku, wid)
         physical = valid + locked
         if physical < need:
             gaps.append({"sku": sku, "need": need, "available": valid,
@@ -450,7 +494,8 @@ def stock_audit(items: list[dict], wid=None) -> tuple[list[dict], list[str]]:
         elif valid < need:
             notes.append(f"{sku}: 可用 {valid},锁定 {locked},合计 {physical} 够 {need}"
                          "(锁定部分需确认是本批预留)")
-    return gaps, notes
+    aux_gaps, aux_notes = aux_stock_audit(items, wid=wid)
+    return gaps + aux_gaps, notes + aux_notes
 
 
 def stock_precheck(items: list[dict], wid=None) -> list[dict]:

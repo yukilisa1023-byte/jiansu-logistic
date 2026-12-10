@@ -622,7 +622,8 @@ def sp_page(request):
                 out = ("[库存同步被占用,以下基于上次快照]\n" if stale else "") + (
                     "库存检查通过" if not lacks else
                     "缺货行:\n" + "\n".join(
-                        f"{r.get('sku')} 需{r.get('need')} 可用{r.get('available')}"
+                        f"{'辅料 ' if r.get('kind') == 'aux' else ''}{r.get('sku')} "
+                        f"需{r.get('need')} 可用{r.get('available')}"
                         f" 锁定{r.get('locked', 0)} 缺{r.get('gap')}"
                         for r in lacks))
                 if notes:

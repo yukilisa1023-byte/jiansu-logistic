@@ -14,7 +14,9 @@ def _ops_user(username: str) -> User:
     u.groups.add(Group.objects.get_or_create(name="运营")[0])
     return u
 
-from .models import Channel, PlanItem, Product, Shipment, ShipmentPlan
+from .models import (
+    Channel, InventoryStock, PlanItem, Product, Shipment, ShipmentPlan,
+)
 from .sync import (
     prune_shipments, upsert_channel, upsert_plan, upsert_product, upsert_stock,
     upsert_shipment,
@@ -89,6 +91,26 @@ class BoxEntriesTest(TestCase):
         self.assertEqual(total, 10)
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["box_num"], "2")
+
+
+class AuxStockTest(TestCase):
+    def test_aux_demand_and_shortage(self) -> None:
+        from jiansu_logistics.products.models import Aux
+        Aux.objects.create(sku="S1", aux_sku="A1", aux_name="袋子", qty=2)
+        InventoryStock.objects.create(wid=1, sku="A1", seller_id="", fnsku="",
+                                      total=10, valid=3, locked=0)
+        gaps, _notes = sp_ops.stock_audit([{"sku": "S1", "num": 3}], wid=1)
+        aux = [g for g in gaps if g.get("kind") == "aux"]
+        self.assertEqual(len(aux), 1)
+        self.assertEqual(aux[0]["need"], 6)   # 3 件 × 每件 2 个
+        self.assertEqual(aux[0]["gap"], 3)
+
+    def test_aux_not_tracked_only_note(self) -> None:
+        from jiansu_logistics.products.models import Aux
+        Aux.objects.create(sku="S2", aux_sku="A9", aux_name="未管理辅料", qty=1)
+        gaps, notes = sp_ops.aux_stock_audit([{"sku": "S2", "num": 5}], wid=1)
+        self.assertFalse(gaps)
+        self.assertTrue(any("跳过核对" in n for n in notes))
 
 
 class ActualFeeTest(TestCase):

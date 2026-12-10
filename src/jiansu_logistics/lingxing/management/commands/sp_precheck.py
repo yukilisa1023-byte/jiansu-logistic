@@ -23,7 +23,8 @@ class Command(BaseCommand):
             items, wid=payload.get("sys_wid") or payload.get("wid"))
         if gaps:
             lines = "\n".join(
-                f"  {g['sku']}: 需 {g['need']}, 可用 {g['available']},"
+                f"  {'辅料 ' if g.get('kind') == 'aux' else ''}{g['sku']}: "
+                f"需 {g['need']}, 可用 {g['available']},"
                 f" 锁定 {g.get('locked', 0)}, 缺 {g['gap']}" for g in gaps
             )
             raise CommandError(f"库存不足,停止:\n{lines}\n先补货,别绕道")
