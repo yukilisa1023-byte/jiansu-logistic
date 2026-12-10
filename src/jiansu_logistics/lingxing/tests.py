@@ -93,6 +93,25 @@ class BoxEntriesTest(TestCase):
         self.assertEqual(entries[0]["box_num"], "2")
 
 
+class PlanStageSnTest(TestCase):
+    def test_stage_maps_by_shipment_list_sn(self) -> None:
+        """API 建的单 raw 里没有 FBA:阶段必须按计划行的 shipment_list_sn 对上。"""
+        from django.utils import timezone
+        from .status import plan_stages
+        upsert_plan({"ispg_id": 77, "seq": "RP77", "list": [{
+            "isp_id": 7, "sku": "S1", "msku": "M1", "fnsku": "X1",
+            "shipment_plan_quantity": "5", "wid": 9120, "sid": 7,
+            "sta_inbound_plan_id": "wf-77",
+            "mws_relate": [{"shipment_mws_sn": "FBA15XXXXXX1",
+                            "shipment_list_sn": "SP77"}]}]})
+        ShipmentPlan.objects.filter(seq="RP77").update(
+            placement_accepted_at=timezone.now())
+        Shipment.objects.create(lingxing_id=99, shipment_sn="SP77",
+                                status=0, status_name="待发货")
+        row = next(r for r in plan_stages(50, days=None) if r["plan"] == "RP77")
+        self.assertEqual(row["stage"], "待追踪/待发货")
+
+
 class AuxStockTest(TestCase):
     def test_aux_demand_and_shortage(self) -> None:
         from jiansu_logistics.products.models import Aux

@@ -140,10 +140,13 @@ def plan_stages(limit: int = 50, online: bool = False,
         text = str(s.raw_json or "").upper()
         for fba in re.findall(r"FBA[0-9A-Z]{9}", text):   # 严格 12 位,不再截任意 FBA 串
             ship_status.setdefault(fba, s.status)
+    # 计划行直接带 shipment_list_sn,按单号对状态最可靠(API 建的单 raw 里没有 FBA)
+    sn_status: dict[str, int] = dict(
+        Shipment.objects.exclude(shipment_sn="").values_list("shipment_sn", "status"))
 
-    def agg_status(fbas: list[str]) -> int | None:
-        """多 FBA 取最落后:任一未知→None;任一待配货→-1;任一待发货→0;全发货→1。"""
-        vals = [ship_status.get(f) for f in fbas]
+    def agg_status(keys: list[str], table: dict[str, int]) -> int | None:
+        """多单/多 FBA 取最落后:任一未知→None;任一待配货→-1;任一待发货→0;全发货→1。"""
+        vals = [table.get(f) for f in keys]
         if not vals or any(v is None for v in vals):
             return None
         if any(v == -1 for v in vals):
@@ -196,11 +199,15 @@ def plan_stages(limit: int = 50, online: bool = False,
         has_sta = any(it.sta_inbound_plan_id for it in items) or any(
             (it.raw_json or {}).get("mws_relate") for it in items)
         fbas: list[str] = []
+        sp_sns: list[str] = []
         for it in items:
             for rel in (it.raw_json or {}).get("mws_relate") or []:
                 f = rel.get("shipment_mws_sn") or rel.get("shipment_id") or ""
                 if f and f not in fbas:
                     fbas.append(f)
+                sn = rel.get("shipment_list_sn")
+                if sn and sn not in sp_sns:
+                    sp_sns.append(sn)
         archived = box_archive(seq)
         accepted = True if first.plan.placement_accepted_at else None
         online_err = ""
@@ -214,9 +221,13 @@ def plan_stages(limit: int = 50, online: bool = False,
                     accepted = st["accepted"]
             else:
                 online_err = f"online:{oerr}"
+        # 状态优先按计划关联的发货单号对(API 建的单 raw 里没有 FBA),再退回 FBA 匹配
+        status_val = agg_status(sp_sns, sn_status) if sp_sns else None
+        if status_val is None:
+            status_val = agg_status(fbas, ship_status)
         # 已有 FBA = 外部货件(亚马逊后台自建),没有 STA 也跳过建 STA/装箱/分仓阶段
         stage, nxt = stage_of(has_sta or bool(fbas), archived, bool(fbas),
-                              agg_status(fbas), accepted)
+                              status_val, accepted)
         issues = []
         if online_err:
             issues.append(online_err)
