@@ -436,16 +436,23 @@ def _stock_rows(sku: str, wid=None):
 
 
 def aux_demands(items: list[dict]) -> dict[str, int]:
-    """按商品 SKU 的辅料关联(products_aux.qty × 发货数量)算辅料需求。"""
+    """按领星辅料关联算需求:每 sku_qty 件商品用 qty 个辅料。
+
+    例:外箱关联 205 件/个,640 件 → ceil(640/205)=4 个;说明书 1 件/份 → 按件数。
+    领星是按商品行向上取整(438 件/600 也只算 1 箱),不能直接用 qty×数量。"""
+    import math
     from jiansu_logistics.products.models import Aux
     skus = {it["sku"] for it in items}
-    per: dict[str, list[tuple[str, int]]] = {}
+    per: dict[str, list[tuple[str, float, int]]] = {}
     for a in Aux.objects.filter(sku__in=skus):
-        per.setdefault(a.sku, []).append((a.aux_sku, int(a.qty or 1)))
+        per.setdefault(a.sku, []).append(
+            (a.aux_sku, float(a.qty or 0), max(1, int(a.sku_qty or 1))))
     need: dict[str, int] = {}
     for it in items:
-        for aux_sku, qty in per.get(it["sku"], []):
-            need[aux_sku] = need.get(aux_sku, 0) + qty * int(it["num"])
+        num = int(it["num"])
+        for aux_sku, qty, sku_qty in per.get(it["sku"], []):
+            use = math.ceil(num * qty / sku_qty) if qty else 0
+            need[aux_sku] = need.get(aux_sku, 0) + max(0, use)
     return need
 
 

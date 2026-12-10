@@ -66,7 +66,8 @@ def enrich_products(skus: list[str]) -> tuple[int, str | None]:
                     Aux.objects.update_or_create(
                         sku=sku, aux_sku=a["aux_sku"],
                         defaults={"aux_name": a.get("aux_name") or "",
-                                  "qty": _dec(a.get("aux_qty")) or 0})
+                                  "qty": _dec(a.get("aux_qty")) or 0,
+                                  "sku_qty": _int(a.get("sku_qty")) or 1})
             if aux_list is not None:
                 Aux.objects.filter(sku=sku).exclude(aux_sku__in=keep).delete()
     return n, None

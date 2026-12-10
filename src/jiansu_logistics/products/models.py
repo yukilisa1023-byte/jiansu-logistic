@@ -101,6 +101,8 @@ class Aux(models.Model):
     aux_sku = models.CharField("辅料SKU", max_length=64)
     aux_name = models.CharField("辅料名", max_length=256, blank=True, default="")
     qty = models.DecimalField("用量", max_digits=12, decimal_places=2, default=0)
+    # 领星关联口径:每 sku_qty 件商品用 qty 个辅料(如外箱 205 件/个)
+    sku_qty = models.IntegerField("商品数量基数", default=1)
 
     class Meta:
         verbose_name = "辅料"

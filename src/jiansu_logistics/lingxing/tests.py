@@ -105,6 +105,15 @@ class AuxStockTest(TestCase):
         self.assertEqual(aux[0]["need"], 6)   # 3 件 × 每件 2 个
         self.assertEqual(aux[0]["gap"], 3)
 
+    def test_aux_ratio_rounds_up_per_sku_qty(self) -> None:
+        from jiansu_logistics.products.models import Aux
+        Aux.objects.create(sku="S3", aux_sku="BOX", aux_name="外箱",
+                           qty=1, sku_qty=205)
+        need = sp_ops.aux_demands([{"sku": "S3", "num": 640}])
+        self.assertEqual(need["BOX"], 4)   # ceil(640/205),不是 640
+        need = sp_ops.aux_demands([{"sku": "S3", "num": 600}])
+        self.assertEqual(need["BOX"], 3)   # ceil(600/205)
+
     def test_aux_not_tracked_only_note(self) -> None:
         from jiansu_logistics.products.models import Aux
         Aux.objects.create(sku="S2", aux_sku="A9", aux_name="未管理辅料", qty=1)
