@@ -145,14 +145,17 @@ def pipeline_advance(request):
         return render(request, "lingxing/sync_result.html", {
             "out": "该计划正在刷仓库/重建中,等它结束再自动推进",
             "next": "/lingxing/pipeline/"})
-    from .status import TRACK_STAGES, plan_stages
+    from .status import plan_stages
     stage = next((r["stage"] for r in plan_stages(50, days=None)
                   if r["plan"] == plan), "")
-    if stage in TRACK_STAGES:
-        # 已下过货代单/待追踪:直接拉货代码回填,不再重跑建单链路
+    if stage in ("待下单/待同步", "待配货"):
+        # 发货段全自动:建单→辅料→分配→实际费→四项闸→发货
+        out = _run_cmd("pipeline_sp_auto", plan=plan)
+    elif stage == "待追踪/待发货":
+        # 先回填货代追踪,再走发货段
         out = _run_cmd("pipeline_track", plan=plan, write=True, confirm=plan)
-    elif stage == "待配货":
-        out = "该计划在等采购 lockStock 配货;配货完成(status=0)后再推进。"
+        if not any(k in out for k in ("[CommandError]", "[Exception]")):
+            out += "\n" + _run_cmd("pipeline_sp_auto", plan=plan)
     else:
         out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])

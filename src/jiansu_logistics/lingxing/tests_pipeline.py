@@ -70,9 +70,22 @@ class PipelineTests(TestCase):
         self.client.force_login(user)
         resp = self.client.post(reverse("lingxing:pipeline-advance"),
                                 {"plan": "RP1"})
-        run.assert_called_once_with("pipeline_track", plan="RP1",
-                                    write=True, confirm="RP1")
+        # 待追踪:先回填追踪,再自动走发货段
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0].kwargs,
+                         {"plan": "RP1", "write": True, "confirm": "RP1"})
+        self.assertEqual(run.call_args_list[1].kwargs, {"plan": "RP1"})
         self.assertContains(resp, "追踪已回填")
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="已发货")
+    @patch("jiansu_logistics.lingxing.status.plan_stages",
+           return_value=[{"plan": "RP1", "stage": "待配货"}])
+    def test_pipeline_advance_config_stage_runs_sp_auto(self, stages, run) -> None:
+        """待配货不再提示等采购,自动分配+发货。"""
+        user = get_user_model().objects.create_superuser("_adv4", "a@example.com", "x")
+        self.client.force_login(user)
+        self.client.post(reverse("lingxing:pipeline-advance"), {"plan": "RP1"})
+        run.assert_called_once_with("pipeline_sp_auto", plan="RP1")
 
     @patch("jiansu_logistics.lingxing.sp_ops.ready_shipment_nos",
            return_value=(["SP1", "SP2"], [], None))
