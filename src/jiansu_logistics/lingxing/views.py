@@ -149,13 +149,11 @@ def pipeline_advance(request):
     stage = next((r["stage"] for r in plan_stages(50, days=None)
                   if r["plan"] == plan), "")
     if stage in ("待下单/待同步", "待配货"):
-        # 发货段全自动:建单→辅料→分配→实际费→四项闸→发货
+        # 全自动只到「生成发货单」:建单+补全辅料,不分配、不发货
         out = _run_cmd("pipeline_sp_auto", plan=plan)
     elif stage == "待追踪/待发货":
-        # 先回填货代追踪,再走发货段
+        # 已建单:只回填货代追踪码,发货仍手动
         out = _run_cmd("pipeline_track", plan=plan, write=True, confirm=plan)
-        if not any(k in out for k in ("[CommandError]", "[Exception]")):
-            out += "\n" + _run_cmd("pipeline_sp_auto", plan=plan)
     else:
         out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])

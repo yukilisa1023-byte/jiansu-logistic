@@ -70,11 +70,8 @@ class PipelineTests(TestCase):
         self.client.force_login(user)
         resp = self.client.post(reverse("lingxing:pipeline-advance"),
                                 {"plan": "RP1"})
-        # 待追踪:先回填追踪,再自动走发货段
-        self.assertEqual(run.call_count, 2)
-        self.assertEqual(run.call_args_list[0].kwargs,
-                         {"plan": "RP1", "write": True, "confirm": "RP1"})
-        self.assertEqual(run.call_args_list[1].kwargs, {"plan": "RP1"})
+        run.assert_called_once_with("pipeline_track", plan="RP1",
+                                    write=True, confirm="RP1")
         self.assertContains(resp, "追踪已回填")
 
     @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="已发货")
