@@ -54,6 +54,8 @@ WRITE_PATHS = {
     "/erp/sc/routing/storage/shipment/createReadySendOrder",
     "/erp/sc/routing/storage/shipment/createReadySendOrderByShipmentPlan",
     "/erp/sc/routing/storage/shipment/createSendedOrder",
+    "/erp/sc/routing/storage/shipment/releaseStock",
+    "/erp/sc/routing/storage/shipment/lockStock",
     "/basicOpen/openapi/fbaShipment/deleteShipmentList",
 }
 

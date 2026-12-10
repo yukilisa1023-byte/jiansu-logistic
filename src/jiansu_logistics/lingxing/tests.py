@@ -204,6 +204,39 @@ class ActualFeeTest(TestCase):
         self.assertIn("码头操作费", actual["remark"])
 
 
+class AuxFillTest(TestCase):
+    def test_release_fill_restore_flow(self) -> None:
+        from django.core.management import call_command
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from . import client
+
+        calls = []
+
+        def fake_call(path, body):
+            calls.append(path)
+            if path.endswith("getInboundShipmentListMwsDetail"):
+                released = any(p.endswith("releaseStock") for p in calls)
+                locked = any(p.endswith("lockStock") for p in calls)
+                status = 0 if (locked or not released) else -1
+                return ({"status": status,
+                         "status_name": "待发货" if status == 0 else "待配货",
+                         "id": 88,
+                         "auxs": [{"aux_sku": "A"}] if released else [],
+                         "head_logistics_list": {}}, None)
+            return ({}, None)
+
+        run = SimpleNamespace(returncode=0, stdout='{"ok": true}', stderr="")
+        with patch.object(client, "call", side_effect=fake_call), \
+             patch("jiansu_logistics.lingxing.management.commands."
+                   "sp_aux_fill.subprocess.run", return_value=run):
+            call_command("sp_aux_fill", sn="SP1", write=True, confirm="SP1",
+                         stdout=io.StringIO())
+        paths = [p.rsplit("/", 1)[-1] for p in calls]
+        self.assertIn("releaseStock", paths)
+        self.assertIn("lockStock", paths)
+
+
 class PrepareSpecTest(TestCase):
     def test_builds_spec_from_placement_and_detail(self) -> None:
         from .models import Seller
