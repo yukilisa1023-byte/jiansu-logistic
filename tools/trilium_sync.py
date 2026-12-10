@@ -93,6 +93,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--md", default=str(BASE_DIR / "docs" / "lingxing-flow.md"))
     ap.add_argument("--title", default=TITLE)
+    ap.add_argument("--parent", default="", help="父笔记 ID(缺省用 .env TRILIUM_PARENT_ID)")
     ap.add_argument("--diagram", default="", help="流程图 PNG;给了就同步到原笔记(领星端后面)")
     args = ap.parse_args()
     env = load_env()
@@ -108,7 +109,7 @@ def main():
     # TriliumNext 0.108 的 ETAPI 只认裸 token,不能加 Bearer/ETAPI 前缀
     H = {"Authorization": token}
     base = env["TRILIUM_BASE"].rstrip("/")
-    parent = env["TRILIUM_PARENT_ID"]
+    parent = args.parent or env["TRILIUM_PARENT_ID"]
     content = md_to_html(Path(args.md).read_text(encoding="utf-8"))
 
     # 本版 TriliumNext 无 /children 接口;用 /etapi/notes?search= 查同名子笔记
