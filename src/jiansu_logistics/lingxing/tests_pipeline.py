@@ -274,6 +274,38 @@ class PlanProviderSnapshotTest(TestCase):
         self.assertEqual(plan_provider("RP-Q"), "运达通卡航")
 
 
+class AdvanceFlowSimTest(TestCase):
+    """假设验证:推进路由 + 报错页 + 自动续推标记(全 mock,不碰接口)。"""
+
+    def _login(self):
+        u = get_user_model().objects.create_superuser(
+            "_simadv", "a@example.com", "x")
+        self.client.force_login(u)
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd",
+           return_value="下一步:人工装箱\n  http://…/packing/?plan=RP1")
+    @patch("jiansu_logistics.lingxing.views._plan_checks", return_value=[])
+    @patch("jiansu_logistics.lingxing.views._plan_choices", return_value=[])
+    @patch("jiansu_logistics.lingxing.status.plan_stages",
+           return_value=[{"plan": "RP1", "stage": "待装箱"}])
+    def test_blocked_advance_renders_error_page_and_marks_pending(
+            self, stages, choices, checks, run) -> None:
+        self._login()
+        resp = self.client.post(reverse("lingxing:pipeline-advance"),
+                                {"plan": "RP1"})
+        self.assertContains(resp, "报错")
+        self.assertContains(resp, "去处理")
+        self.assertEqual(self.client.session.get("adv_plan"), "RP1")
+
+    @patch("jiansu_logistics.lingxing.views._run_cmd", return_value="已发货")
+    @patch("jiansu_logistics.lingxing.status.plan_stages",
+           return_value=[{"plan": "RP1", "stage": "待下单/待同步"}])
+    def test_advance_ship_stage_calls_sp_auto(self, stages, run) -> None:
+        self._login()
+        self.client.post(reverse("lingxing:pipeline-advance"), {"plan": "RP1"})
+        run.assert_called_once_with("pipeline_sp_auto", plan="RP1")
+
+
 class PlanIssuesTest(TestCase):
     def test_flags_mixed_country_and_missing_fields(self):
         from jiansu_logistics.lingxing.status import plan_stages
