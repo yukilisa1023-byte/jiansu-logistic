@@ -138,7 +138,9 @@ def plan_shipment_sns(plan_seq: str) -> tuple[list[str] | None, str | None]:
 
     searchProcessResult 只跟踪 createSendedOrder,不记录 createReadySendOrder,
     所以建单是否成功只能靠计划关联结果确认(2026-12-10 实测)。"""
-    rows, err = client.fetch_all(PLAN_PATH, {"search_field_time": "gmt_create"})
+    # 一次拉 500 行:133 条计划只发 1 个请求(默认 100 行要 2 页,每页限流 3s)
+    rows, err = client.fetch_all(PLAN_PATH, {"search_field_time": "gmt_create"},
+                                 page_size=500)
     if err:
         return None, err
     sns = []
@@ -153,8 +155,10 @@ def plan_shipment_sns(plan_seq: str) -> tuple[list[str] | None, str | None]:
     return sns, None
 
 
-def wait_plan_order(plan_seq: str, timeout: float = 60, interval: float = 4.0):
-    """建单后轮询计划关联,返回 (单号列表 | None, 错误串)。[] 表示超时未关联。"""
+def wait_plan_order(plan_seq: str, timeout: float = 24, interval: float = 1.5):
+    """建单后轮询计划关联,返回 (单号列表 | None, 错误串)。[] 表示超时未关联。
+
+    单页 500 行后每次轮询只剩 1 个请求;单子通常几秒内关联,超时不用 60s。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
         sns, err = plan_shipment_sns(plan_seq)

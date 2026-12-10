@@ -228,7 +228,8 @@ def call(path: str, body: dict | None = None, method: str = "POST"):
             if path in WRITE_PATHS:
                 return None, f"领星接口 {path}: 请求频率过高(限流),写接口不自动重试,确认未生效后再手动发"
             if attempt < 4:
-                time.sleep((5, 15, 30, 60)[attempt])
+                # 读接口短退避:长轮询里 5/15/30/60s 会把建单确认拖成分钟级
+                time.sleep((2, 4, 8, 12)[attempt])
                 continue
         if code == 3001008:
             return None, f"领星接口 {path}: 一直限流,已退避 4 次"

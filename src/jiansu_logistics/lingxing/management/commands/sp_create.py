@@ -1,4 +1,5 @@
 import json
+import time
 from pathlib import Path
 
 from django.conf import settings
@@ -18,6 +19,7 @@ class Command(BaseCommand):
         parser.add_argument("--confirm", default="", help="确认闸:原样输 FBA 货件号")
 
     def handle(self, *args, spec: str, confirm: str, **opts):
+        t0 = time.time()
         try:
             payload = json.loads(open(spec, encoding="utf-8").read())
         except (OSError, json.JSONDecodeError) as e:
@@ -129,7 +131,9 @@ class Command(BaseCommand):
                 "先去领星发货单列表按今天创建时间核实;"
                 f"确认没建出来再删 {pending} 重试,别直接重跑")
         pending.unlink(missing_ok=True)
-        self.stdout.write(self.style.SUCCESS(f"发货单已关联计划 {plan_name}: {', '.join(sns)}"))
+        self.stdout.write(self.style.SUCCESS(
+            f"发货单已关联计划 {plan_name}: {', '.join(sns)}"
+            f"(用时 {time.time() - t0:.1f}s)"))
         # 建完立即核对单据明细:箱数、物流费用、辅料(细节错了当场提示)
         expect_boxes = sum(int(b.get("box_num") or 1) for b in boxes)
         d, derr = sp_ops._read_sn(sns[0])[1:]

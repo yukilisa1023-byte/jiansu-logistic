@@ -84,6 +84,7 @@ class Command(BaseCommand):
         return False
 
     def _fill(self, p: dict, leave_pending: bool) -> None:
+        t0 = time.time()
         sn, oid, was = p["sn"], p["id"], p["status"]
         released = False
         try:
@@ -115,7 +116,8 @@ class Command(BaseCommand):
             got = len((detail or {}).get("auxs") or [])
             if not got:
                 raise CommandError(f"{sn} 网页点了自动填写,但回读仍无辅料")
-            self.stdout.write(self.style.SUCCESS(f"{sn} 辅料已填 {got} 项"))
+            self.stdout.write(self.style.SUCCESS(
+                f"{sn} 辅料已填 {got} 项(用时 {time.time() - t0:.1f}s)"))
             log_action("sp.aux_fill", target=sn,
                        detail=f"辅料 {got} 项", actor="cli")
 

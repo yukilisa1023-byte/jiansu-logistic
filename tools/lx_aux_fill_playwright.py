@@ -17,41 +17,45 @@ BASE = "https://erp.lingxing.com/erp/msupply/DeliveryOrderEdit"
 
 def fill(page, sn: str, oid: str, dry: bool = False) -> dict:
     page.goto(f"{BASE}?order_sn={sn}&id={oid}&tag_name=deliveryOrderEdit",
-              wait_until="load", timeout=90000)
-    # 领星页面是异步渲染,固定等 12s 常常还没出 tab → 轮询到出现为止
+              wait_until="domcontentloaded", timeout=60000)
+    # 领星页面是异步渲染,轮询到 tab 出现为止(500ms 粒度,别干等)
     tab = page.get_by_text("关联辅料", exact=True)
-    for _ in range(40):
+    for _ in range(60):
         if tab.count():
             break
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(500)
     if not tab.count():
         return {"ok": False, "err": "页面没找到「关联辅料」标签(登录失效或页面超时)"}
     tab.first.click()
     auto = page.get_by_text("自动填写辅料", exact=True)
-    for _ in range(20):
+    for _ in range(24):
         if auto.count():
             break
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(500)
     if not auto.count():
         return {"ok": False, "err": "没有「自动填写辅料」按钮(单据不在待配货?)"}
     # 记下填写前行数,点完等数据回来
     before = page.evaluate("()=>document.body.innerText.split('关联商品').length-1")
     auto.first.click()
     # 先确认弹窗「自动填写发货单内所有商品的关联辅料」,否则不会真正写行
-    page.wait_for_timeout(1500)
-    clicked_dialog = page.evaluate("""()=>{
-      const modals=[...document.querySelectorAll('.el-dialog,.vxe-modal--wrapper,[role=dialog]')];
-      for(const m of modals){
-        if(!m.innerText.includes('自动填写发货单内所有商品')) continue;
-        const btns=[...m.querySelectorAll('button')]
-          .filter(b=>b.innerText.replace(/\\s/g,'')==='确定');
-        if(btns.length){btns[0].click();return true;}
-      } return false;}""")
+    clicked_dialog = False
+    for _ in range(10):
+        page.wait_for_timeout(300)
+        clicked_dialog = page.evaluate("""()=>{
+          const modals=[...document.querySelectorAll('.el-dialog,.vxe-modal--wrapper,[role=dialog]')];
+          for(const m of modals){
+            if(!m.innerText.includes('自动填写发货单内所有商品')) continue;
+            const btns=[...m.querySelectorAll('button')]
+              .filter(b=>b.innerText.replace(/\\s/g,'')==='确定');
+            if(btns.length){btns[0].click();return true;}
+          } return false;}""")
+        if clicked_dialog:
+            break
     if not clicked_dialog:
         return {"ok": False, "err": "自动填写确认弹窗没出来"}
     rows = before
-    for _ in range(20):
-        page.wait_for_timeout(1500)
+    for _ in range(24):
+        page.wait_for_timeout(400)
         rows = page.evaluate("()=>document.body.innerText.split('关联商品').length-1")
         if rows > before:
             break
@@ -76,7 +80,7 @@ def fill(page, sn: str, oid: str, dry: bool = False) -> dict:
       } return 0;}""")
     if not clicked:
         return {"ok": False, "err": "没找到保存按钮"}
-    page.wait_for_timeout(5000)
+    page.wait_for_timeout(2000)
     # 可能有二次确认弹窗
     try:
         for _ in range(2):
@@ -87,11 +91,11 @@ def fill(page, sn: str, oid: str, dry: bool = False) -> dict:
                     box = btn.bounding_box()
                     if box and box["y"] < 500 and btn.is_visible():
                         btn.click()
-                        page.wait_for_timeout(2000)
+                        page.wait_for_timeout(1000)
                         break
     except Exception:
         pass
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(1000)
     return {"ok": True, "rows": rows}
 
 
@@ -111,6 +115,19 @@ def main() -> int:
                           "path": "/"} for k, v in cookies.items()])
         page = ctx.new_page()
         page.set_default_timeout(20000)
+
+        def _route(route):
+            rt = route.request.resource_type
+            url = route.request.url.lower()
+            if rt in ("image", "font", "media") or any(
+                    x in url for x in ("google-analytics", "doubleclick", "hotjar",
+                                       "clarity.ms", "sentry", "facebook.net",
+                                       "googletagmanager")):
+                route.abort()
+            else:
+                route.continue_()
+
+        page.route("**/*", _route)
         try:
             out = fill(page, sn, oid, dry=dry)
         except Exception as e:  # noqa: BLE001 —— 页面异常要回报原因
