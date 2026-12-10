@@ -27,8 +27,53 @@ def _read_sn(sn: str):
     return sn, detail, err
 
 
+SHIP_TABS = ("发货商品", "关联辅料", "装箱信息", "物流信息")
+
+
+def ship_readiness(detail: dict) -> list[str]:
+    """发货前四项硬检:发货商品 / 关联辅料 / 装箱信息 / 物流信息。
+
+    返回问题列表;空列表才允许发货。"""
+    problems = []
+    items = detail.get("items") or []
+    total_qty = sum(int(x.get("num") or 0) for x in items)
+    if not items or total_qty <= 0:
+        problems.append("发货商品为空")
+    elif any(not x.get("sku") or int(x.get("num") or 0) <= 0 for x in items):
+        problems.append("发货商品有缺 SKU/数量")
+
+    if not (detail.get("auxs") or []):
+        problems.append("未关联辅料")
+
+    boxes = detail.get("box_list") or []
+    box_total = (detail.get("box_total") or {}).get("total_box_num")
+    if not boxes or not int(box_total or 0):
+        problems.append("装箱信息为空")
+    else:
+        bad = [b.get("box_num") for b in boxes
+               if not b.get("cg_box_weight")
+               or not (b.get("cg_box_length") and b.get("cg_box_width")
+                       and b.get("cg_box_height"))]
+        if bad:
+            problems.append(f"装箱缺尺寸/重量: {bad[:3]}")
+
+    head = detail.get("head_logistics_list") or {}
+    est = head.get("estimate_expenses_list") or {}
+    actual = head.get("actual_expenses_list") or {}
+    if not (detail.get("logistics_provider_name")
+            and detail.get("logistics_channel_name")):
+        problems.append("物流商/渠道为空")
+    if not est.get("logistics_fee"):
+        problems.append("物流费用(预估)未填")
+    if not actual.get("logistics_fee"):
+        problems.append("物流费用(实际)未回填")
+    return problems
+
+
 def ready_shipment_nos(sns: list[str]) -> tuple[list[str], list[str], str | None]:
-    """实时核对:返回 (status=0 可发单号, 跳过说明, 错误串)。"""
+    """实时核对:返回 (可发单号, 跳过说明, 错误串)。
+
+    可发 = status=0 且发货商品/辅料/装箱/物流四项齐全。"""
     from concurrent.futures import ThreadPoolExecutor
     ready, skipped = [], []
     with ThreadPoolExecutor(max_workers=min(4, len(sns) or 1)) as pool:
@@ -36,10 +81,14 @@ def ready_shipment_nos(sns: list[str]) -> tuple[list[str], list[str], str | None
     for sn, detail, err in results:
         if err:
             return [], skipped, f"{sn} 读发货单失败: {err}"
-        if detail.get("status") == 0:
-            ready.append(sn)
-        else:
+        if detail.get("status") != 0:
             skipped.append(f"{sn} 状态={detail.get('status_name') or detail.get('status')},跳过")
+            continue
+        problems = ship_readiness(detail)
+        if problems:
+            skipped.append(f"{sn} 未就绪: " + "; ".join(problems))
+        else:
+            ready.append(sn)
     return ready, skipped, None
 
 

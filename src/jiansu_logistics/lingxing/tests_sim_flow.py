@@ -107,7 +107,22 @@ class FakeLy:
                                        "startDate": "2026-12-10",
                                        "endDate": "2026-12-15"}]}, None)
         if p == "getInboundShipmentListMwsDetail":
-            return ({"status": 0, "status_name": "待发货"}, None)
+            # 发货前四项齐全:商品/辅料/装箱/物流
+            return ({
+                "status": 0, "status_name": "待发货",
+                "items": [{"sku": "S1", "num": 120}],
+                "auxs": [{"aux_sku": "AUX1"}],
+                "box_list": [{"box_num": "1", "cg_box_length": "50",
+                              "cg_box_width": "40", "cg_box_height": "30",
+                              "cg_box_weight": "12.5"}],
+                "box_total": {"total_box_num": 1},
+                "logistics_provider_name": "欧克国际",
+                "logistics_channel_name": "德国-SIM",
+                "head_logistics_list": {
+                    "estimate_expenses_list": {"logistics_fee": "10.00"},
+                    "actual_expenses_list": {"logistics_fee": "10.00"},
+                },
+            }, None)
         if p in ("commitStaDeliverTime", "setDeliveryService", "sendGoods"):
             if p == "sendGoods":
                 self.shipped.extend(body.get("shipment_nos") or [])
