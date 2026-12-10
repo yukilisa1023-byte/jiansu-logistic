@@ -18,18 +18,37 @@ BASE = "https://erp.lingxing.com/erp/msupply/DeliveryOrderEdit"
 def fill(page, sn: str, oid: str, dry: bool = False) -> dict:
     page.goto(f"{BASE}?order_sn={sn}&id={oid}&tag_name=deliveryOrderEdit",
               wait_until="load", timeout=90000)
-    page.wait_for_timeout(12000)
+    # 领星页面是异步渲染,固定等 12s 常常还没出 tab → 轮询到出现为止
     tab = page.get_by_text("关联辅料", exact=True)
+    for _ in range(40):
+        if tab.count():
+            break
+        page.wait_for_timeout(1000)
     if not tab.count():
-        return {"ok": False, "err": "页面没找到「关联辅料」标签(登录失效?)"}
+        return {"ok": False, "err": "页面没找到「关联辅料」标签(登录失效或页面超时)"}
     tab.first.click()
-    page.wait_for_timeout(5000)
     auto = page.get_by_text("自动填写辅料", exact=True)
+    for _ in range(20):
+        if auto.count():
+            break
+        page.wait_for_timeout(1000)
     if not auto.count():
         return {"ok": False, "err": "没有「自动填写辅料」按钮(单据不在待配货?)"}
     # 记下填写前行数,点完等数据回来
     before = page.evaluate("()=>document.body.innerText.split('关联商品').length-1")
     auto.first.click()
+    # 先确认弹窗「自动填写发货单内所有商品的关联辅料」,否则不会真正写行
+    page.wait_for_timeout(1500)
+    clicked_dialog = page.evaluate("""()=>{
+      const modals=[...document.querySelectorAll('.el-dialog,.vxe-modal--wrapper,[role=dialog]')];
+      for(const m of modals){
+        if(!m.innerText.includes('自动填写发货单内所有商品')) continue;
+        const btns=[...m.querySelectorAll('button')]
+          .filter(b=>b.innerText.replace(/\\s/g,'')==='确定');
+        if(btns.length){btns[0].click();return true;}
+      } return false;}""")
+    if not clicked_dialog:
+        return {"ok": False, "err": "自动填写确认弹窗没出来"}
     rows = before
     for _ in range(20):
         page.wait_for_timeout(1500)

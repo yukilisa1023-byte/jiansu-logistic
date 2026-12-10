@@ -98,8 +98,8 @@ class Command(BaseCommand):
 
             proc = subprocess.run(
                 [UI_PY, str(SCRIPT), sn, str(oid)],
-                capture_output=True, text=True, timeout=240,
-                cwd=str(settings.BASE_DIR))
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=240, cwd=str(settings.BASE_DIR))
             last = (proc.stdout or "").strip().splitlines()[-1:] or [""]
             try:
                 res = json.loads(last[0])
