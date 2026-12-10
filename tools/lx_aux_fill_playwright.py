@@ -33,6 +33,21 @@ def fill(page, sn: str, oid: str, dry: bool = False) -> dict:
             break
         page.wait_for_timeout(500)
     if not auto.count():
+        # 释放库存后页面可能还缓存着「待发货」,刷新一次再等
+        page.reload(wait_until="domcontentloaded", timeout=60000)
+        tab = page.get_by_text("关联辅料", exact=True)
+        for _ in range(40):
+            if tab.count():
+                break
+            page.wait_for_timeout(500)
+        if tab.count():
+            tab.first.click()
+        auto = page.get_by_text("自动填写辅料", exact=True)
+        for _ in range(24):
+            if auto.count():
+                break
+            page.wait_for_timeout(500)
+    if not auto.count():
         return {"ok": False, "err": "没有「自动填写辅料」按钮(单据不在待配货?)"}
     # 记下填写前行数,点完等数据回来
     before = page.evaluate("()=>document.body.innerText.split('关联商品').length-1")

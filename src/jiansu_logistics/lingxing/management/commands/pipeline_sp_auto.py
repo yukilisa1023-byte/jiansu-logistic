@@ -19,8 +19,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True)
+        parser.add_argument("--no-send", action="store_true",
+                            help="四项齐后不发货,只验证到闸口(测试用)")
 
-    def handle(self, *args, plan: str, **opts):
+    def handle(self, *args, plan: str, no_send: bool = False, **opts):
         t0 = time.time()
         from jiansu_logistics.lingxing import sp_ops
 
@@ -86,6 +88,10 @@ class Command(BaseCommand):
             raise CommandError(rerr)
         if not ready:
             raise CommandError(f"{sn} 四项未齐: " + "; ".join(skipped))
+        if no_send:
+            log(f"{sn} 四项齐全,已停在发货闸(测试模式,未发货)"
+                f"(总用时 {time.time() - t0:.1f}s)")
+            return
         log(f"{sn} 四项齐全,发货…")
         call_command("sp_send", sn=sn, confirm=sn,
                      stdout=self.stdout, stderr=self.stderr)
