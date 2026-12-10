@@ -37,6 +37,9 @@ $env:DJANGO_SSL_REDIRECT = '0'      # plain HTTP on LAN
 $env:DJANGO_COOKIE_SECURE = '0'     # otherwise login cookie is not stored
 $env:DJANGO_ALLOWED_HOSTS = '192.168.0.157,127.0.0.1,localhost'
 $env:AUTO_SYNC = '1'                # plans every 30s, shipments every 10min
+# Write-side automation stays OFF until 发货单 flow is signed off:
+$env:SP_AUTO = '0'                  # no auto-create of shipment orders
+$env:AUTO_SHIP = '0'                # never auto-ship
 $env:HTTPS_PROXY = 'socks5h://127.0.0.1:1080'
 $env:HTTP_PROXY = 'socks5h://127.0.0.1:1080'
 $env:NO_PROXY = '127.0.0.1,localhost'

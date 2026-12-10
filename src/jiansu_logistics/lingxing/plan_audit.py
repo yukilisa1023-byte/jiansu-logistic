@@ -18,6 +18,16 @@ def _fbas(items) -> set[str]:
     return out
 
 
+def _sp_sns(items) -> list[str]:
+    out = []
+    for it in items or []:
+        for rel in it.get("mws_relate") or []:
+            sn = rel.get("shipment_list_sn")
+            if sn and sn not in out:
+                out.append(sn)
+    return out
+
+
 def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
     """返回实时检查项 [{level,name,ok,note}]。"""
     checks = []
@@ -39,6 +49,19 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
         add("warn", "实时计划", False, "领星返回的计划没有明细行")
         return checks
     add("ok", "实时计划", True, f"{len(live_items)} 行")
+
+    # 建单超时/进程中断留下的复查标记:结果未知,必须先核实,别直接重跑
+    from pathlib import Path
+    from django.conf import settings
+    pending = Path(settings.BASE_DIR) / "data" / "sp_pending" / f"{plan_seq}.json"
+    if pending.exists():
+        try:
+            import json as _json
+            flag = (_json.loads(pending.read_text(encoding="utf-8")) or {}).get("flag") or "?"
+        except (OSError, ValueError):
+            flag = "?"
+        add("err", "建单待复查", False,
+            f"上次建单结果未知(request_flag={flag}),先核实领星计划是否已关联发货单")
 
     statuses = {it.get("status_name") or it.get("status") for it in live_items}
     add("warn", "计划状态", len(statuses) == 1, "/".join(str(x) for x in statuses))
@@ -149,14 +172,25 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
             add("ok" if pairs else "warn", f"追踪码 {fba[-6:]}", bool(pairs),
                 f"{len(pairs)}/{total} 箱有码" if total else "还没出逐箱码")
 
+    # 发货单:以计划实时关联的 shipment_list_sn 为准(发货单 raw 里没有 FBA,
+    # 按 FBA 字符串匹配会误报「没有发货单」),再对一次本地缓存是否同步。
+    from . import sp_ops
     from .models import Shipment
-    for fba in fba_list:
-        row = next((s for s in Shipment.objects.filter(is_delete=False)
-                    if fba in str(s.raw_json or "")), None)
-        if not row:
-            add("warn", f"发货单 {fba[-6:]}", False, "本地没有发货单(未建/未同步)")
-        else:
-            ok = row.status in (-1, 0, 1)
-            add("ok" if ok else "warn", f"发货单 {fba[-6:]}", ok,
-                f"{row.shipment_sn} {row.status_name or row.status}")
+    sp_sns = _sp_sns(live_items)
+    if not sp_sns:
+        add("warn", "发货单", False, "计划未关联发货单(未建/已删除)")
+    for sn in sp_sns:
+        detail, derr = client.call(sp_ops.DETAIL, {"shipment_sn": sn})
+        if derr:
+            add("err", f"发货单(实时) {sn}", False,
+                f"计划关联了 {sn} 但实时查不到(可能已删除/接口异常): {derr}")
+            continue
+        state = (detail or {}).get("status_name") or (detail or {}).get("status")
+        add("ok", f"发货单(实时) {sn}", True, str(state))
+        local = Shipment.objects.filter(shipment_sn=sn).first()
+        if not local:
+            add("warn", f"发货单本地缓存 {sn}", False, "本地缓存还没同步到该单")
+        elif local.status != (detail or {}).get("status"):
+            add("warn", f"发货单本地缓存 {sn}", False,
+                f"本地={local.status_name or local.status} 实时={state}")
     return checks

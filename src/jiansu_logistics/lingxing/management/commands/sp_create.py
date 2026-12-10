@@ -118,24 +118,15 @@ class Command(BaseCommand):
         PENDING.mkdir(parents=True, exist_ok=True)
         pending.write_text(json.dumps({"flag": flag, "spec": str(spec)},
                                       ensure_ascii=False), encoding="utf-8")
-        self.stdout.write(f"已提交,request_flag={flag},轮询结果…")
-        row, failed, err = sp_ops.wait_process_result(flag, timeout=45)
-        if failed:
-            pending.unlink(missing_ok=True)
-            raise CommandError(f"创建失败: {err}")
-        if err:
-            # 超时不等于失败:服务端可能已建单,再查一次,避免重跑重复建
-            row, failed2, err2 = sp_ops.wait_process_result(flag, timeout=5)
-            if failed2:
-                pending.unlink(missing_ok=True)
-                raise CommandError(f"创建失败: {err2}")
-            if row is None:
-                raise CommandError(
-                    f"{err2 or err};服务端可能已建单。先复查: "
-                    f"sp_find --flag {flag} 再决定是否重跑,别直接重跑")
+        self.stdout.write(f"已提交,request_flag={flag},等计划关联发货单…")
+        # searchProcessResult 不记录 createReadySendOrder,建单成功只能看计划关联
+        sns, werr = sp_ops.wait_plan_order(plan_name)
+        if werr:
+            raise CommandError(f"查询计划关联失败: {werr};标记保留 {pending}")
+        if not sns:
+            raise CommandError(
+                "60s 内计划还没关联发货单(服务端仍可能在处理)。"
+                "先去领星发货单列表按今天创建时间核实;"
+                f"确认没建出来再删 {pending} 重试,别直接重跑")
         pending.unlink(missing_ok=True)
-        order_sn = row.get("order_sn") or (row.get("process_result") or {}).get("data", {}).get("order_sn")
-        self.stdout.write(self.style.SUCCESS(f"发货单已生成: {order_sn or row}"))
-        msg = (row or {}).get("process_msg") or ""
-        if msg and "失败" in msg:
-            self.stdout.write(self.style.WARNING(f"领星提示: {msg}(单号已建,后续步骤去领星核对)"))
+        self.stdout.write(self.style.SUCCESS(f"发货单已关联计划 {plan_name}: {', '.join(sns)}"))

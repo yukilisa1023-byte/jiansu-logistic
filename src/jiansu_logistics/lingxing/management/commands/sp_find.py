@@ -1,4 +1,9 @@
-"""按 request_flag 复查创建发货单的异步结果(只读)。sp_create 超时后用。"""
+"""按 request_flag 复查异步处理结果(只读)。
+
+注意:领星 searchProcessResult 只跟踪 createSendedOrder,不记录
+createReadySendOrder —— 建单成功后该接口常回空,不能当失败证据。
+建单是否成功以「计划行出现 shipment_list_sn」为准(sp_create 已自动核对)。
+"""
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import sp_ops

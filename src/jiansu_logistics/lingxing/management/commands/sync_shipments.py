@@ -1,7 +1,9 @@
 from django.core.management.base import BaseCommand, CommandError
 
 from jiansu_logistics.lingxing import client
-from jiansu_logistics.lingxing.sync import prune_shipments, upsert_shipment
+from jiansu_logistics.lingxing.sync import (
+    is_prunable_shipment, prune_shipments, upsert_shipment,
+)
 
 LIST_PATH = "/erp/sc/routing/storage/shipment/getInboundShipmentList"
 
@@ -16,7 +18,7 @@ class Command(BaseCommand):
                             help="同步后删除早于 N 天的发货单,0=不清")
 
     def handle(self, *args, page_size: int, max_pages: int, prune_days: int, **opts):
-        created = updated = offset = 0
+        created = updated = skipped = offset = 0
         for _ in range(max_pages):
             data, err = client.call(LIST_PATH, {"offset": offset, "length": page_size, "time_type": 2})
             if err:
@@ -24,6 +26,9 @@ class Command(BaseCommand):
             rows = (data or {}).get("list") or []
             total = int((data or {}).get("total") or 0)
             for row in rows:
+                if prune_days and is_prunable_shipment(row, prune_days):
+                    skipped += 1
+                    continue
                 _, is_new = upsert_shipment(row)
                 created += is_new
                 updated += not is_new
@@ -34,7 +39,9 @@ class Command(BaseCommand):
         else:
             raise CommandError(f"超过 {max_pages} 页仍未拉完,检查是否分页失效")
 
-        self.stdout.write(self.style.SUCCESS(f"完成: 新增 {created} 条,更新 {updated} 条"))
+        self.stdout.write(self.style.SUCCESS(
+            f"完成: 新增 {created} 条,更新 {updated} 条,"
+            f"跳过 {prune_days} 天前终态 {skipped} 条"))
         if prune_days > 0:
             n = prune_shipments(prune_days)
             self.stdout.write(f"清理 {prune_days} 天前发货单: 删除 {n} 条")

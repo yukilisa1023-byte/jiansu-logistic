@@ -38,7 +38,9 @@ TUNNEL_EVERY = 300                                               # 隧道检查 
 TRACK_AUTO_EVERY = max(600, _env_int("TRACK_AUTO_EVERY_SECONDS", 43200))  # 半天
 SP_AUTO_EVERY = max(600, _env_int("SP_AUTO_EVERY_SECONDS", 1800))        # 建发货单
 SHIP_AUTO_EVERY = max(600, _env_int("SHIP_AUTO_EVERY_SECONDS", 1800))    # 自动发货
-AUTO_SHIP = os.environ.get("AUTO_SHIP", "1") != "0"                      # 自动发货开关
+# 写领星的自动化默认关闭,必须显式 SP_AUTO=1 / AUTO_SHIP=1 才跑(fail-safe)
+SP_AUTO = os.environ.get("SP_AUTO", "0") == "1"                          # 自动建发货单
+AUTO_SHIP = os.environ.get("AUTO_SHIP", "0") == "1"                      # 自动发货
 
 
 def _port_open(port: int = 1080) -> bool:
@@ -161,7 +163,7 @@ def _loop() -> None:
         if time.time() - last_track >= TRACK_AUTO_EVERY:
             _run("track_auto")
             last_track = time.time()
-        if time.time() - last_sp >= SP_AUTO_EVERY:
+        if SP_AUTO and time.time() - last_sp >= SP_AUTO_EVERY:
             _run("sp_auto", dry_run=False)
             last_sp = time.time()
         if AUTO_SHIP and time.time() - last_ship >= SHIP_AUTO_EVERY:

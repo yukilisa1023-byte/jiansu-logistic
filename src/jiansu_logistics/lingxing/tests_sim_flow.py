@@ -33,6 +33,7 @@ class FakeLy:
         self.pid_of = {}     # seq -> pid
         self.confirmed = set()
         self.shipped = []
+        self.sp_sn_of = {}   # seq -> 发货单号(建单后计划关联)
 
     def _seq_of_pid(self, pid: str) -> str:
         return pid.replace("wf-sim-", "") if pid else ""
@@ -58,6 +59,13 @@ class FakeLy:
                      "status": "ACTIVE", "inboundPlanId": pid}
                     for s, pid in self.pid_of.items()]
             return ({"records": recs}, None)
+        if p == "shipmentPlanLists":
+            # 建单成功 = 计划行 mws_relate 里出现 shipment_list_sn
+            rows = [{"seq": s, "list": [{"mws_relate": [{
+                        "shipment_mws_sn": fba_of(s),
+                        "shipment_list_sn": self.sp_sn_of.get(s)}]}]}
+                    for s in self.pid_of]
+            return ({"list": rows, "total": len(rows)}, None)
         if p == "listPackingGroupItems":
             return ({"packingGroupList": [{"packingGroupId": "pg-1",
                      "packingGroupItemList": [
@@ -116,6 +124,10 @@ class FakeLy:
         if p == "printFbaLabels":
             return ({"file_base64": base64.b64encode(b"%PDF-1.4 SIM").decode()}, None)
         if p == "createReadySendOrder":
+            fba = ((body.get("list") or [{}])[0]).get("shipment_id") or ""
+            for s in self.pid_of:
+                if fba_of(s) == fba:
+                    self.sp_sn_of[s] = "SP-SIM-1"
             return ({"request_flag": "rf-1"}, None)
         if p == "searchProcessResult":
             return ([{"process_status": 1, "shipment_sn": "SP-SIM-1"}], None)
@@ -166,7 +178,8 @@ class SimFlowTenRoundsTest(TestCase):
         self.patcher2.stop()
         for seq in [f"RPSIM{i:02d}" for i in range(1, N + 1)]:
             for path in (DATA / "packing" / f"{seq}.json",
-                         DATA / "sp_specs" / f"{seq}.json"):
+                         DATA / "sp_specs" / f"{seq}.json",
+                         DATA / "sp_pending" / f"{seq}.json"):
                 path.unlink(missing_ok=True)
             shutil.rmtree(DATA / "labels" / seq, ignore_errors=True)
         shutil.rmtree(DATA / "sta_pending", ignore_errors=True)
@@ -237,7 +250,7 @@ class SimFlowTenRoundsTest(TestCase):
         assert len(spec.get("list") or []) == 2, spec
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "create",
                                           "hold_ms": "4000"})
-        assert "发货单已生成" in r.content.decode(), r.content[-400:]
+        assert "已关联计划" in r.content.decode(), r.content[-400:]
         r = self.c.post("/lingxing/sp/", {"plan": seq, "action": "send",
                                           "shipment_nos": "SP-SIM-1",
                                           "hold_ms": "4000"})

@@ -18,6 +18,8 @@ CREATE_SENDED = "/erp/sc/routing/storage/shipment/createSendedOrder"
 SEARCH_RESULT = "/erp/sc/routing/storage/shipment/searchProcessResult"
 SEND_GOODS = "/erp/sc/storage/shipment/sendGoods"
 DETAIL = "/erp/sc/routing/storage/shipment/getInboundShipmentListMwsDetail"
+DELETE_ORDER = "/basicOpen/openapi/fbaShipment/deleteShipmentList"
+PLAN_PATH = "/erp/sc/data/fba_report/shipmentPlanLists"
 
 
 def _read_sn(sn: str):
@@ -73,6 +75,46 @@ def wait_process_result(request_flag: str, timeout: float = 90, interval: float 
                 return row, True, row.get("process_msg") or "创建失败"
         time.sleep(interval)
     return None, None, f"{timeout:.0f}s 内未拿到结果(可能仍在处理,稍后用 request_flag 复查)"
+
+
+def delete_send_orders(sns: list[str]):
+    """删除待配货/待审批/待发货的发货单(已发货不能删)。"""
+    if not sns:
+        return None, "没有发货单号"
+    return client.call(DELETE_ORDER, {"shipment_nos": sns})
+
+
+def plan_shipment_sns(plan_seq: str) -> tuple[list[str] | None, str | None]:
+    """实时从计划行读已关联的发货单号(mws_relate.shipment_list_sn)。
+
+    searchProcessResult 只跟踪 createSendedOrder,不记录 createReadySendOrder,
+    所以建单是否成功只能靠计划关联结果确认(2026-12-10 实测)。"""
+    rows, err = client.fetch_all(PLAN_PATH, {"search_field_time": "gmt_create"})
+    if err:
+        return None, err
+    sns = []
+    for r in rows or []:
+        if r.get("seq") != plan_seq:
+            continue
+        for it in r.get("list") or []:
+            for rel in it.get("mws_relate") or []:
+                sn = rel.get("shipment_list_sn")
+                if sn and sn not in sns:
+                    sns.append(sn)
+    return sns, None
+
+
+def wait_plan_order(plan_seq: str, timeout: float = 60, interval: float = 4.0):
+    """建单后轮询计划关联,返回 (单号列表 | None, 错误串)。[] 表示超时未关联。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        sns, err = plan_shipment_sns(plan_seq)
+        if err:
+            return None, err
+        if sns:
+            return sns, None
+        time.sleep(interval)
+    return [], None
 
 
 def send_goods(shipment_nos: list[str]):

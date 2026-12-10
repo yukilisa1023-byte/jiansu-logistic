@@ -33,6 +33,20 @@ def _date(value) -> date | None:
     return datetime.strptime(value, "%Y-%m-%d").date()
 
 
+def is_prunable_shipment(row: dict, days: int) -> bool:
+    """终态(已发货/已删除)且创建时间早于 days 天:同步时直接跳过,不写入再删。
+
+    否则每轮同步先把旧行补进来、随后又 prune 掉,1487 行/10 分钟反复增删
+    (2026-12-10 实测),白耗写锁还撑大 WAL。"""
+    if (row.get("status") or 0) != 1 and not row.get("is_delete"):
+        return False
+    try:
+        created = _dt(row.get("gmt_create"))
+    except ValueError:
+        return False
+    return bool(created) and created < timezone.now() - timedelta(days=days)
+
+
 def upsert_shipment(row: dict) -> tuple[Shipment, bool]:
     """getInboundShipmentList 的一行 -> Shipment。"""
     defaults = {
