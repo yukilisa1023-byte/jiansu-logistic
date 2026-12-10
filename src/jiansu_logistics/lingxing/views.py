@@ -637,11 +637,8 @@ def sp_page(request):
                         f" 锁定{r.get('locked', 0)} 缺{r.get('gap')}"
                         for r in lacks))
                 if lacks:
-                    if any(r.get("kind") != "aux" for r in lacks):
-                        out += "\n商品缺货 → 领星 库存管理补货/调拨到发货仓"
-                    if any(r.get("kind") == "aux" for r in lacks):
-                        out += "\n辅料缺货 → 领星 商品管理(辅料关联)/库存 补料"
-                    out += f"\n补完刷新体检: /lingxing/checkup/?plan={plan}"
+                    # 缺货直接跳体检页:逐项红/黄+补货指引
+                    return redirect(f"/lingxing/checkup/?plan={plan}")
                 if notes:
                     out += "\n" + "\n".join(notes)
         elif action == "create":
@@ -658,6 +655,9 @@ def sp_page(request):
                 fbas = sorted({r["shipment_id"] for r in rows if r.get("shipment_id")})
                 out = _run_cmd("sp_create", spec=str(spec_path),
                                confirm=",".join(fbas))
+                if "库存不足" in out:
+                    # 缺货不留在建单页,直接跳体检看缺口和补货指引
+                    return redirect(f"/lingxing/checkup/?plan={plan}")
                 if (out.startswith("[忙]") or "[CommandError]" in out
                         or "[Exception]" in out):
                     err, out = out, ""
