@@ -2,7 +2,7 @@
 {% block title %}计划体检 · 见素物流{% endblock %}
 {% block content %}
 <h1>计划体检</h1>
-<p class="muted">只列有问题的项;红=必须先处理,黄=可继续但后面会卡。没列出来的都已通过。</p>
+<p class="muted">只列有问题的项;红=必须先处理,黄=可继续但后面会卡。每项后面的「去处理」直接跳到对应页面。</p>
 
 <form method="get" class="row">
   <select name="plan" onchange="this.form.requestSubmit()">
@@ -13,13 +13,15 @@
   </select>
 </form>
 
+{% if advance_out %}<details class="msg warn" style="white-space:pre-wrap"><summary>自动推进返回</summary>{{ advance_out }}</details>{% endif %}
+
 {% if not plan %}<div class="empty-state"><strong>先选计划</strong>体检结果会逐项告诉你:卡在哪、为什么、去哪修。</div>{% endif %}
 
 {% if all_ok %}<div class="empty-state"><strong>未发现问题</strong>前置条件全部通过,可以继续下一步。</div>{% endif %}
 
 {% if checks %}
 <table>
-  <thead><tr><th>检查项</th><th>结果</th><th>说明</th></tr></thead>
+  <thead><tr><th>检查项</th><th>结果</th><th>说明</th><th>处理</th></tr></thead>
   <tbody>
   {% for c in checks %}
     <tr>
@@ -27,6 +29,8 @@
       <td>{% if c.level == 'err' %}<span class="bad">❌ 必须先处理</span>
           {% else %}<span class="warn">⚠️ 注意</span>{% endif %}</td>
       <td class="{% if c.level == 'err' %}bad{% endif %}">{{ c.note }}</td>
+      <td>{% if c.href %}<a href="{{ c.href }}">去处理</a>
+          {% else %}<span class="muted">领星后台</span>{% endif %}</td>
     </tr>
   {% endfor %}
   </tbody>

@@ -156,6 +156,16 @@ def pipeline_advance(request):
     else:
         out = _run_cmd("pipeline_run", plan=plan, confirm=plan)
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])
+    # 推进报错 = 体检:不甩原始日志,直接给问题清单 + 去对应页面的入口
+    blocked = any(k in out for k in (
+        "[CommandError]", "[Exception]", "库存不足", "异常", "失败",
+        "未通过", "不一致", "拒绝", "没有箱子"))
+    if blocked:
+        problems = [c for c in _with_links(plan, _plan_checks(plan))
+                    if not c["ok"]]
+        return render(request, "lingxing/checkup.html", {
+            "plans": _plan_choices(), "plan": plan, "checks": problems,
+            "all_ok": False, "advance_out": out})
     return render(request, "lingxing/sync_result.html",
                   {"out": out, "next": "/lingxing/pipeline/"})
 
@@ -1060,10 +1070,38 @@ def _plan_checks(plan: str) -> list[dict]:
     return checks
 
 
+def _check_href(plan: str, name: str) -> str:
+    """体检问题 → 该去哪个页面处理。"""
+    p = f"?plan={plan}"
+    if any(k in name for k in ("装箱对齐", "物流费用", "实际费用", "辅料",
+                               "建单待复查", "发货单")):
+        return f"/lingxing/sp/{p}"
+    if "装箱" in name or "货件" in name:
+        return f"/lingxing/packing/{p}"
+    if "分仓" in name:
+        return f"/lingxing/placement/{p}"
+    if "货代下单" in name:
+        return f"/lingxing/fw/{p}"
+    if "追踪" in name:
+        return f"/lingxing/track/{p}"
+    if any(k in name for k in ("商品库存", "辅料库存")):
+        return ""      # 去领星补货/补料,本工具内没有库存操作页
+    if any(k in name for k in ("计划", "FBA", "数量", "SKU", "FNSKU",
+                               "国家", "渠道", "报关行")):
+        return "/lingxing/pipeline/"
+    return f"/lingxing/checkup/{p}"
+
+
+def _with_links(plan: str, checks: list[dict]) -> list[dict]:
+    for c in checks:
+        c["href"] = _check_href(plan, c.get("name") or "")
+    return checks
+
+
 @staff_member_required
 def checkup_page(request):
     plan = (request.GET.get("plan") or "").strip()
-    checks = _plan_checks(plan) if plan else []
+    checks = _with_links(plan, _plan_checks(plan)) if plan else []
     # 只列有问题的项;全通过显示「未发现问题」,不刷一屏绿
     problems = [c for c in checks if not c["ok"]]
     return render(request, "lingxing/checkup.html", {
@@ -1075,7 +1113,7 @@ def checkup_page(request):
 def checkup_api(request):
     """体检 JSON:弹窗用。problems = 未通过项数。"""
     plan = (request.GET.get("plan") or "").strip()
-    checks = _plan_checks(plan) if plan else []
+    checks = _with_links(plan, _plan_checks(plan)) if plan else []
     return JsonResponse({"checks": checks,
                          "problems": sum(1 for c in checks if not c["ok"]),
                          "errors": sum(1 for c in checks

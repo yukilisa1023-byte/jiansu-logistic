@@ -60,7 +60,7 @@
     <button type="button" onclick="document.getElementById('checkupModal').close()">关闭</button>
   </div>
   <div style="padding:.7rem .9rem;max-height:65vh;overflow:auto">
-    <table style="margin:0"><thead><tr><th>检查项</th><th>结果</th><th>说明</th></tr></thead>
+    <table style="margin:0"><thead><tr><th>检查项</th><th>结果</th><th>说明</th><th>处理</th></tr></thead>
       <tbody id="chk-body"></tbody></table>
     <p class="muted" id="chk-foot"></p>
   </div>
@@ -160,8 +160,10 @@
       tb.innerHTML = (d.checks || []).filter(c => !c.ok).map(c => {
         const level = c.level === 'err' ? '<span class="bad">❌ 必须先处理</span>'
                                         : '<span class="warn">⚠️ 注意</span>';
+        const go = c.href ? `<a href="${c.href}">去处理</a>` : '领星后台';
         return `<tr><td>${c.name}</td><td>${level}</td>` +
-               `<td class="${c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td></tr>`;
+               `<td class="${c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td>` +
+               `<td>${go}</td></tr>`;
       }).join('');
       document.getElementById('chk-foot').textContent =
         '红的必须修完再往下。';
