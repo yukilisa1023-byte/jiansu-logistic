@@ -335,7 +335,8 @@ def _packing_defaults(items) -> dict:
 
 @staff_member_required
 def packing_page(request):
-    plans = _plan_choices()
+    # 只列还需要装箱的计划;已装箱/已建单/已发货的不再出现在下拉
+    plans = _plan_choices(("待装箱",), days=30)
     plan = (request.GET.get("plan") or "").strip()
     ctx = {"plans": plans, "plan": plan, "error": "", "skus": [],
            "boxes": [], "defaults": {}, "archive": None}
