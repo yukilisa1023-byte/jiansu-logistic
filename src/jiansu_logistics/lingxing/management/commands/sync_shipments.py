@@ -19,6 +19,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, page_size: int, max_pages: int, prune_days: int, **opts):
         created = updated = skipped = offset = 0
+        seen: set[int] = set()
         for _ in range(max_pages):
             data, err = client.call(LIST_PATH, {"offset": offset, "length": page_size, "time_type": 2})
             if err:
@@ -26,6 +27,10 @@ class Command(BaseCommand):
             rows = (data or {}).get("list") or []
             total = int((data or {}).get("total") or 0)
             for row in rows:
+                try:
+                    seen.add(int(row["id"]))
+                except (KeyError, TypeError, ValueError):
+                    pass
                 if prune_days and is_prunable_shipment(row, prune_days):
                     skipped += 1
                     continue
@@ -39,9 +44,18 @@ class Command(BaseCommand):
         else:
             raise CommandError(f"超过 {max_pages} 页仍未拉完,检查是否分页失效")
 
+        # 全量拉完了:本地有、领星已不存在 = 下游删单,缓存跟着删
+        # (留着的 status=-1 会让阶段一直卡「待配货」)
+        from jiansu_logistics.lingxing.models import Shipment
+        gone = 0
+        if seen:
+            stale = Shipment.objects.exclude(lingxing_id__in=seen)
+            gone = stale.count()
+            stale.delete()
         self.stdout.write(self.style.SUCCESS(
             f"完成: 新增 {created} 条,更新 {updated} 条,"
-            f"跳过 {prune_days} 天前终态 {skipped} 条"))
+            f"跳过 {prune_days} 天前终态 {skipped} 条,"
+            f"清理已删除单 {gone} 条"))
         if prune_days > 0:
             n = prune_shipments(prune_days)
             self.stdout.write(f"清理 {prune_days} 天前发货单: 删除 {n} 条")
