@@ -152,19 +152,19 @@
   fetch('{% url "lingxing:checkup-api" %}?plan=' + encodeURIComponent(plan))
     .then(r => r.json())
     .then(d => {
-      if (!d.problems) return;
-      document.getElementById('chk-plan').textContent = plan +
-        (d.errors ? `(必须先处理 ${d.errors} 项)` : '(有 ' + d.problems + ' 项注意)');
+      // 只有红色错误才弹;黄色(未建单/未回填等正常中间态)不打扰
+      if (!d.errors) return;
+      document.getElementById('chk-plan').textContent =
+        plan + `(必须先处理 ${d.errors} 项)`;
       const tb = document.getElementById('chk-body');
-      tb.innerHTML = (d.checks || []).map(c => {
-        const ok = c.ok ? '<span class="ok">✅ 通过</span>'
-          : (c.level === 'err' ? '<span class="bad">❌ 必须先处理</span>'
-                               : '<span class="warn">⚠️ 注意</span>');
-        return `<tr><td>${c.name}</td><td>${ok}</td>` +
-               `<td class="${!c.ok && c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td></tr>`;
+      tb.innerHTML = (d.checks || []).filter(c => !c.ok).map(c => {
+        const level = c.level === 'err' ? '<span class="bad">❌ 必须先处理</span>'
+                                        : '<span class="warn">⚠️ 注意</span>';
+        return `<tr><td>${c.name}</td><td>${level}</td>` +
+               `<td class="${c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td></tr>`;
       }).join('');
       document.getElementById('chk-foot').textContent =
-        '红的必须修完再往下;黄的可以继续但后面会卡。';
+        '红的必须修完再往下。';
       const dlg = document.getElementById('checkupModal');
       if (typeof dlg.showModal === 'function') {
         sessionStorage.setItem(key, String(Date.now()));

@@ -1037,8 +1037,11 @@ def _plan_checks(plan: str) -> list[dict]:
 def checkup_page(request):
     plan = (request.GET.get("plan") or "").strip()
     checks = _plan_checks(plan) if plan else []
+    # 只列有问题的项;全通过显示「未发现问题」,不刷一屏绿
+    problems = [c for c in checks if not c["ok"]]
     return render(request, "lingxing/checkup.html", {
-        "plans": _plan_choices(), "plan": plan, "checks": checks})
+        "plans": _plan_choices(), "plan": plan, "checks": problems,
+        "all_ok": bool(plan) and not problems})
 
 
 @staff_member_required
