@@ -31,10 +31,11 @@
   </select>
   <input name="warehouse" value="{{ warehouse }}" list="whs" placeholder="目标仓(填总重后生效)" size="18" {% if not weight %}disabled{% endif %}>
   <select name="product">
+    <option value="__all__" {% if product_sel == '__all__' %}selected{% endif %}>全部产品(含通用渠道)</option>
     {% for p in products %}
       <option value="{{ p }}" {% if p == product_sel %}selected{% endif %}>{{ p }}</option>
     {% endfor %}
-    {% if has_generic %}<option value="通用" {% if product_sel == '通用' %}selected{% endif %}>通用渠道(原始货代表)</option>{% endif %}
+    {% if has_generic %}<option value="通用" {% if product_sel == '通用' %}selected{% endif %}>仅通用渠道(原始货代表)</option>{% endif %}
   </select>
   <select name="top" {% if not weight %}disabled{% endif %}>
     <option value="3" {% if top == '3' %}selected{% endif %}>前 3</option>

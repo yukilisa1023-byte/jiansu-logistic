@@ -263,9 +263,12 @@ def preview(request):
     has_generic = bool(country and Quote.objects.filter(
         country=country, product="").exists())
     product_sel = (request.GET.get("product") or "").strip()
-    if product_sel != "通用" and product_sel not in products:
-        product_sel = products[0] if products else ("通用" if has_generic else "")
-    product_arg = "通用" if product_sel == "通用" else product_sel
+    # 默认全部产品;之前默认第一个产品会把通用货代表渠道全过滤掉
+    allowed = ["__all__"] + products + (["通用"] if has_generic else [])
+    if product_sel not in allowed:
+        product_sel = "__all__" if (products or has_generic) else ""
+    product_arg = ("__all__" if product_sel == "__all__"
+                   else "通用" if product_sel == "通用" else product_sel)
     ctx = {"country": country,
            "weight": (request.GET.get("weight") or "").strip(),
            "days": (request.GET.get("days") or "").strip(),
@@ -284,7 +287,8 @@ def preview(request):
             kw = {"country": ctx["country"],
                   "weight": float(ctx["weight"] or 0) or 0.0,
                   "days": int(ctx["days"] or 0), "mode": ctx["mode"],
-                  "product": ctx["product"], "tax": ctx["tax"],
+                  "product": "" if ctx["product"] == "__all__" else ctx["product"],
+                  "tax": ctx["tax"],
                   "warehouse": ctx["warehouse"], "top": int(ctx["top"] or 5)}
             call_command("logistics_preview", stdout=buf, stderr=buf, **kw)
             ctx["out"] = buf.getvalue()
@@ -298,7 +302,9 @@ def preview(request):
         # 不填重量:直接给报价价格段(20/50/100KG)
         from .analysis import econ_sections
 
-        if ctx["product_sel"] == "通用":
+        if ctx["product_sel"] == "__all__":
+            chosen = None          # 全部产品(含通用渠道)
+        elif ctx["product_sel"] == "通用":
             chosen = ""
         elif ctx["product_sel"]:
             chosen = ctx["product_sel"]
@@ -329,7 +335,7 @@ def preview(request):
         sections = econ_sections(ctx["country"], chosen)
         filtered = _apply(sections)
         fallback_note = ""
-        if not filtered:
+        if not filtered and chosen is not None:
             # 当前产品筛选无结果:在该国家其它产品 sheet 里找,命中再切
             for p in products:
                 if p == chosen:
@@ -354,5 +360,6 @@ def preview(request):
                                  "),放宽条件再试")
         ctx["filter_note"] = fallback_note
         ctx["sections"] = filtered
-        ctx["preview_product"] = chosen or "通用渠道"
+        ctx["preview_product"] = ("全部产品(含通用渠道)" if chosen is None
+                                 else chosen or "通用渠道")
     return render(request, "quotes/preview.html", ctx)

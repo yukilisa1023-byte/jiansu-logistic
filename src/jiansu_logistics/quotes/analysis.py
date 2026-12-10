@@ -111,17 +111,21 @@ def _band_price(bands: list[tuple], target: int):
     return ordered[-1][2]
 
 
-def tier_rows(country: str, product: str) -> list[dict]:
+def tier_rows(country: str, product) -> list[dict]:
     """产品下按 (物流商,渠道,方式) 合并档位 → 一行。
 
-    2026-12:product 传空/「通用」= 原始货代表(无产品维度)的通用渠道;
-    重量按区间映射到 20/50/100(不再只认 weight_min 恰等于 20/50/100);
-    无时效的渠道保留,time 标「未知时效」,不再整行丢弃。
-    """
+    product=None=全部产品(含通用);""/「通用」=原始货代表通用渠道;
+    具体产品=该产品 + 通用行(通用行不区分品类,不能丢)。
+    重量按区间映射到 20/50/100;无时效渠道保留,time 标「未知时效」。"""
     grouped: dict[tuple, dict] = {}
     qs = Quote.objects.filter(country=country.upper(), price__isnull=False,
                               country__in=EUROPE_CODES).select_related("carrier")
-    qs = qs.filter(product="") if product in ("", "通用") else qs.filter(product=product)
+    if product is None:
+        pass
+    elif product in ("", "通用"):
+        qs = qs.filter(product="")
+    else:
+        qs = qs.filter(Q(product__icontains=product) | Q(product=""))
     for q in qs:
         key = (q.carrier.name, q.channel, q.channel_original, q.mode)
         row = grouped.setdefault(key, {
