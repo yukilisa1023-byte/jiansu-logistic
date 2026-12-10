@@ -624,9 +624,17 @@ def sp_page(request):
             if not spec:
                 err = "先生成发货清单"
             else:
-                # 先拉最新库存再查,采购补货后不会拿两天前的快照误报缺货
-                sync_out = _run_cmd("sync_master", only="inventory")
-                stale = sync_out.startswith("[忙]")
+                # 先拉最新库存再查;5 分钟内刚刷过就用快照,避免每次点检查都等接口
+                from datetime import timedelta
+
+                from django.db.models import Max
+                from django.utils import timezone
+                from .models import InventoryStock
+                last = InventoryStock.objects.aggregate(m=Max("synced_at"))["m"]
+                stale = False
+                if not last or timezone.now() - last > timedelta(minutes=5):
+                    sync_out = _run_cmd("sync_master", only="inventory")
+                    stale = sync_out.startswith("[忙]")
                 lacks, notes = sp_ops.stock_audit(
                     spec.get("list") or [], wid=spec.get("sys_wid") or spec.get("wid"))
                 out = ("[库存同步被占用,以下基于上次快照]\n" if stale else "") + (
