@@ -157,12 +157,15 @@
       document.getElementById('chk-plan').textContent =
         plan + `(必须先处理 ${d.errors} 项)`;
       const tb = document.getElementById('chk-body');
+      const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
+        m => ({'&': '&amp;', '<': '&lt;', '>': '&gt;',
+               '"': '&quot;', "'": '&#39;'}[m]));
       tb.innerHTML = (d.checks || []).filter(c => !c.ok).map(c => {
         const level = c.level === 'err' ? '<span class="bad">❌ 必须先处理</span>'
                                         : '<span class="warn">⚠️ 注意</span>';
-        const go = c.href ? `<a href="${c.href}">去处理</a>` : '领星后台';
-        return `<tr><td>${c.name}</td><td>${level}</td>` +
-               `<td class="${c.level === 'err' ? 'bad' : ''}">${c.note || ''}</td>` +
+        const go = c.href ? `<a href="${esc(c.href)}">去处理</a>` : '领星后台';
+        return `<tr><td>${esc(c.name)}</td><td>${level}</td>` +
+               `<td class="${c.level === 'err' ? 'bad' : ''}">${esc(c.note)}</td>` +
                `<td>${go}</td></tr>`;
       }).join('');
       document.getElementById('chk-foot').textContent =

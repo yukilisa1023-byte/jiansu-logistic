@@ -161,7 +161,7 @@ def pipeline_advance(request):
     _audit(request, "pipeline.advance", plan, detail=out.strip()[-500:])
     # 推进报错 = 体检:不甩原始日志,直接给问题清单 + 去对应页面的入口
     blocked = any(k in out for k in (
-        "[CommandError]", "[Exception]", "库存不足", "异常", "失败",
+        "[CommandError]", "[Exception]", "库存不足",
         "未通过", "不一致", "拒绝", "没有箱子",
         "下一步:人工", "人工装箱", "人工分仓", "人工核对", "后下单"))
     if blocked:
@@ -562,7 +562,8 @@ HEAVY_CMDS = {"sync_master", "sync_shipments", "sp_create", "products_link",
               "products_detail", "customs_scan", "customs_attach",
               "customs_relabel", "data_audit", "pipeline_anomalies",
               "plan_batches", "feishu_send_labels", "pipeline_labels",
-              "pipeline_run", "track_auto", "pipeline_track", "sp_prepare"}
+              "pipeline_run", "track_auto", "pipeline_track", "sp_prepare",
+              "pipeline_sp_auto"}
 from .joblock import HEAVY as _HEAVY_LOCK
 
 
@@ -1080,6 +1081,9 @@ def _plan_checks(plan: str) -> list[dict]:
 def _check_href(plan: str, name: str) -> str:
     """体检问题 → 该去哪个页面处理。"""
     p = f"?plan={plan}"
+    # 库存类先去领星补货/补料,本工具没有库存操作页(必须排在「辅料」泛匹配前)
+    if any(k in name for k in ("商品库存", "辅料库存")):
+        return ""
     if any(k in name for k in ("装箱对齐", "物流费用", "实际费用", "辅料",
                                "建单待复查", "发货单")):
         return f"/lingxing/sp/{p}"
@@ -1091,14 +1095,14 @@ def _check_href(plan: str, name: str) -> str:
         return f"/lingxing/placement/{p}"
     if "货代下单" in name:
         return f"/lingxing/fw/{p}"
-    if any(k in name for k in ("报关行", "发票", "货单")):
+    if "报关行" in name:
+        return f"/lingxing/customs-missing/{p}"   # 补全货件信息页
+    if any(k in name for k in ("发票", "货单")):
         return f"/lingxing/invoice/{p}"
     if "追踪" in name:
         return f"/lingxing/track/{p}"
-    if any(k in name for k in ("商品库存", "辅料库存")):
-        return ""      # 去领星补货/补料,本工具内没有库存操作页
     if any(k in name for k in ("计划", "FBA", "数量", "SKU", "FNSKU",
-                               "国家", "渠道", "报关行")):
+                               "国家", "渠道")):
         return "/lingxing/pipeline/"
     return f"/lingxing/checkup/{p}"
 

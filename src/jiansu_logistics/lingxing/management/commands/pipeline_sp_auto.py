@@ -15,7 +15,7 @@ SPEC_DIR = Path(settings.BASE_DIR) / "data" / "sp_specs"
 
 
 class Command(BaseCommand):
-    help = "一键推进:发货计划 → 生成发货单(建单+补全辅料);不分配不发货"
+    help = "一键推进全流程:建单→辅料→分配→实际费→追踪/四项闸→发货"
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True)
@@ -79,7 +79,9 @@ class Command(BaseCommand):
                          stdout=self.stdout, stderr=self.stderr)
 
         # 实际费用(发货四项闸要求)
-        detail, _ = sp_ops.client.call(sp_ops.DETAIL, {"shipment_sn": sn})
+        detail, err = sp_ops.client.call(sp_ops.DETAIL, {"shipment_sn": sn})
+        if err:
+            raise CommandError(f"读 {sn} 失败: {err}")
         actual = (((detail or {}).get("head_logistics_list") or {})
                   .get("actual_expenses_list") or {})
         if not actual.get("logistics_fee"):
@@ -87,12 +89,20 @@ class Command(BaseCommand):
             call_command("sp_actual_fee", sn=sn, write=True, confirm=sn,
                          stdout=self.stdout, stderr=self.stderr)
 
-        # 四项闸 + 发货
+        # 四项闸 + 追踪硬闸(逐箱码不齐不发,同 ship_auto 口径)
         ready, skipped, rerr = sp_ops.ready_shipment_nos([sn])
         if rerr:
             raise CommandError(rerr)
         if not ready:
             raise CommandError(f"{sn} 四项未齐: " + "; ".join(skipped))
+        fbas = sorted({x.get("shipment_id") for b in (detail or {}).get("box_list") or []
+                       for x in b.get("box_skus") or [] if x.get("shipment_id")})
+        from jiansu_logistics.lingxing.management.commands.ship_auto import (
+            live_tracking_ok,
+        )
+        if not live_tracking_ok(plan, fbas):
+            raise CommandError(
+                f"{sn} 追踪未完成(货代运单/逐箱码不齐),先去追踪页回填再发货")
         if no_send:
             log(f"{sn} 四项齐全,停在发货闸(未发货)"
                 f"(总用时 {time.time() - t0:.1f}s)")
