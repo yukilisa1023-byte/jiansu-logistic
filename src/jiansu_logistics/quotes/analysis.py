@@ -23,14 +23,18 @@ def tax_of(channel: str) -> str:
 
 
 def quote_tax(q) -> str:
-    """报价行税制:渠道/原渠道名/来源 sheet 都参与识别。
+    """报价行税制:渠道/原渠道名 + 原始行所有文本(表头/备注/服务名)一起识别。
 
-    识别不出来按业务口径归「自税/递延」(一般比包税便宜),不再留空。
+    报价表一般会在表头或备注写「包税/自税/递延」,先按原文判定;
+    整行都没有线索才按业务口径兜底「自税/递延」(一般比包税便宜)。
     """
+    import json as _json
     raw = q.raw_json or {}
-    text = " ".join(str(x or "") for x in (
-        q.channel, q.channel_original,
-        raw.get("service"), raw.get("sheet"), raw.get("备注")))
+    try:
+        raw_text = _json.dumps(raw, ensure_ascii=False)
+    except (TypeError, ValueError):
+        raw_text = str(raw)
+    text = f"{q.channel or ''} {q.channel_original or ''} {raw_text}"
     return tax_of(text) or "自税/递延"
 
 
