@@ -214,6 +214,13 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
             f"物流费用 {sn}", fee not in (None, "", "0.00", 0),
             f"预估 {fee or '未填'} {estimate.get('logistics_fee_currency') or ''}"
             f" 计费重 {estimate.get('chargeable_weight') or '-'}")
+        actual_list = ((detail or {}).get("head_logistics_list") or {}) \
+            .get("actual_expenses_list") or {}
+        actual = actual_list.get("logistics_fee")
+        add("ok" if actual not in (None, "", "0.00", 0) else "warn",
+            f"实际费用 {sn}", actual not in (None, "", "0.00", 0),
+            f"实际 {actual or '未回填'} {actual_list.get('logistics_fee_currency') or ''}"
+            + ("" if actual else "(货代出账后跑 sp_actual_fee)"))
         auxs = (detail or {}).get("auxs") or []
         add("ok" if auxs else "warn", f"辅料 {sn}", bool(auxs),
             f"{len(auxs)} 项" if auxs else

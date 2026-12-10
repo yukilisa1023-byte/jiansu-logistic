@@ -1,3 +1,4 @@
+import io
 import json
 from datetime import date, datetime
 from unittest.mock import patch
@@ -88,6 +89,55 @@ class BoxEntriesTest(TestCase):
         self.assertEqual(total, 10)
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["box_num"], "2")
+
+
+class ActualFeeTest(TestCase):
+    DETAIL = {
+        "status": 1, "logistics_provider_name": "欧克国际",
+        "box_list": [{"box_num": "1", "box_skus": [
+            {"shipment_id": "FBA15N0TMKG1"}]}],
+        "box_total": {"total_box_volume": "0.30"},
+        "head_logistics_list": {
+            "track_list": [],
+            "estimate_expenses_list": {
+                "chargeable_weight": "53.10", "price": "38.50",
+                "price_currency": "CNY", "logistics_fee": "1925.00",
+                "logistics_fee_currency": "CNY"},
+            "actual_expenses_list": {},
+        },
+    }
+    WAY = {"运单号": "SO26001309", "最新轨迹": "", "运费": 2509.47,
+           "计费重": 56.0, "实重": 48.11}
+
+    def test_write_keeps_estimate_and_sets_actual(self) -> None:
+        from django.core.management import call_command
+        from unittest.mock import patch
+        from . import client
+
+        sent = {}
+
+        def fake_call(path, body):
+            if path.endswith("updateListLogistics"):
+                sent.update(body["data"][0])
+                return ({"success": True}, None)
+            detail = dict(self.DETAIL)
+            if sent:  # 回读:实际费用已写
+                detail["head_logistics_list"] = dict(
+                    self.DETAIL["head_logistics_list"],
+                    actual_expenses_list={"logistics_fee": "2509.47",
+                                          "logistics_fee_currency": "CNY"})
+            return (detail, None)
+
+        with patch.object(client, "call", side_effect=fake_call), \
+             patch("jiansu_logistics.lingxing.management.commands."
+                   "sp_actual_fee.portal.find_by_fba",
+                   return_value=[self.WAY]):
+            call_command("sp_actual_fee", sn="SP1", write=True,
+                         confirm="SP1", stdout=io.StringIO())
+        head = sent["head_logistics_list"]
+        self.assertEqual(head["actual_expenses_list"]["logistics_fee"], "2509.47")
+        self.assertEqual(head["estimate_expenses_list"]["logistics_fee"], "1925.00")
+        self.assertEqual(head["actual_expenses_list"]["weight"], "48.11")
 
 
 class PrepareSpecTest(TestCase):

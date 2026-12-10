@@ -113,6 +113,14 @@ def _qty(v):
     return int(m.group(1)) if m else ""
 
 
+def _num(v):
+    """重量/金额保留小数(不能复用 _qty,2509.47 会被截成 2509)。"""
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.match(r"-?\d+(?:\.\d+)?", re.sub(r"<[^>]*>", "", str(v or "")).strip())
+    return float(m.group(0)) if m else None
+
+
 def _tracking(carrier_html) -> str:
     ln = _lines(carrier_html)
     for x in ln[1:]:
@@ -153,6 +161,9 @@ def parse_shipments(data: dict) -> list[dict]:
             "承运商": (_lines(r.get("outer_carrier")) or [""])[0],
             "追踪码": _tracking(r.get("outer_carrier")),
             "最新轨迹": last[-1] if last else "",
+            "实重": _num(r.get("actual_weight")),
+            "计费重": _num(r.get("chargeable_weight")),
+            "运费": _num(r.get("sell_charge_amount")),
             "_id": r.get("id", ""),
         })
     return out
