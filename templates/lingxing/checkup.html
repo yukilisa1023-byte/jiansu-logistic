@@ -18,6 +18,7 @@
 {% if not plan %}<div class="empty-state"><strong>先选计划</strong>报错会逐项告诉你:卡在哪、为什么、去哪修。</div>{% endif %}
 
 {% if all_ok %}<div class="empty-state"><strong>未发现问题</strong>前置条件全部通过,可以继续下一步。</div>{% endif %}
+{% if advance_out and not checks %}<div class="empty-state"><strong>停在人工步骤</strong>按上方「自动推进返回」里的提示继续;装箱/分仓/货代/发票页都从导航进入。</div>{% endif %}
 
 {% if checks %}
 <table>
