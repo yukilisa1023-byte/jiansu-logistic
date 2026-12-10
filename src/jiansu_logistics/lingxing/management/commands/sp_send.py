@@ -14,20 +14,15 @@ class Command(BaseCommand):
         parser.add_argument("--confirm", default="", help="确认闸:原样列全发货单号")
 
     def handle(self, *args, sn: str, confirm: str, **opts):
-        from jiansu_logistics.lingxing import client
-        ready = []
-        for sno in [s.strip() for s in sn.split(",") if s.strip()]:
-            detail, err = client.call(DETAIL, {"shipment_sn": sno})
-            if err:
-                raise CommandError(f"{sno} 读发货单失败: {err}")
-            if detail.get("status") != 0:
-                self.stdout.write(self.style.WARNING(
-                    f"{sno} 状态={detail.get('status_name') or detail.get('status')},"
-                    "不是待发货,跳过"))
-                continue
-            ready.append(sno)
+        sns = [s.strip() for s in sn.replace("，", ",").split(",") if s.strip()]
+        # 发货前四项硬闸:商品/辅料/装箱/物流,任一没齐不发
+        ready, skipped, err = sp_ops.ready_shipment_nos(sns)
+        if err:
+            raise CommandError(err)
+        for note in skipped:
+            self.stdout.write(self.style.WARNING(note))
         if not ready:
-            self.stdout.write(self.style.WARNING("没有可发货的单"))
+            self.stdout.write(self.style.WARNING("没有四项齐全、可发货的单"))
             return
         err = sp_ops.require_confirm(confirm, set(ready))
         if err:
@@ -35,4 +30,8 @@ class Command(BaseCommand):
         data, err = sp_ops.send_goods(ready)
         if err:
             raise CommandError(err)
-        self.stdout.write(self.style.SUCCESS(f"已发货 {ready};返回 {data}"))
+        state, still = sp_ops.verify_shipped(ready)
+        if still:
+            raise CommandError(f"已提交发货,但回读仍未变成已发货: {still}")
+        self.stdout.write(self.style.SUCCESS(
+            f"已发货 {ready};状态回读 {state};返回 {data}"))
