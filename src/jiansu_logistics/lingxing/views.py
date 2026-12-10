@@ -130,12 +130,36 @@ NATION_CODE = {"德国": "DE", "法国": "FR", "英国": "GB", "意大利": "IT"
                "美国": "US", "加拿大": "CA", "日本": "JP"}
 
 
+def _set_advance_pending(request, plan: str) -> None:
+    """报错页给出去处理后,记住计划;保存完成自动接着推进。"""
+    request.session["adv_plan"] = plan
+
+
+def _take_advance_pending(request, plan: str) -> str:
+    """若当前计划有待续推进标记,返回自动续推 URL 并清标记。"""
+    if request.session.get("adv_plan") != plan:
+        return ""
+    request.session.pop("adv_plan", None)
+    return f"/lingxing/pipeline/continue/?plan={plan}"
+
+
+@staff_member_required
+def pipeline_continue(request):
+    """自动续推中转页:自动 POST 回 pipeline-advance。"""
+    plan = (request.GET.get("plan") or "").strip()
+    if not plan:
+        return redirect("/lingxing/pipeline/")
+    return render(request, "lingxing/pipeline_continue.html", {"plan": plan})
+
+
 @staff_member_required
 @require_POST
 def pipeline_advance(request):
     """一键自动推进:跑到下一个人工闸/问题为止。"""
     from django.http import HttpResponseRedirect
     plan = (request.POST.get("plan") or "").strip()
+    # 手动点按钮 = 新一次推进,清掉自动续推标记
+    request.session.pop("adv_plan", None)
     if not plan:
         return HttpResponseRedirect("/lingxing/pipeline/")
     if not _can_write(request.user):
@@ -165,6 +189,7 @@ def pipeline_advance(request):
         "未通过", "不一致", "拒绝", "没有箱子",
         "下一步:人工", "人工装箱", "人工分仓", "人工核对", "后下单"))
     if blocked:
+        _set_advance_pending(request, plan)
         problems = [c for c in _with_links(plan, _plan_checks(plan))
                     if not c["ok"]]
         return render(request, "lingxing/checkup.html", {
@@ -400,7 +425,8 @@ def packing_save_view(request):
         return JsonResponse({"ok": False, "error": err})
     _audit(request, "packing.save", plan, f"{len(boxes)} 箱",
            after={"archive": result["archive"], "boxes": len(boxes)})
-    return JsonResponse({"ok": True, "archive": result["archive"]})
+    return JsonResponse({"ok": True, "archive": result["archive"],
+                         "next": _take_advance_pending(request, plan)})
 
 
 @staff_write_required
@@ -494,7 +520,8 @@ def placement_confirm_view(request):
            detail=str(body.get("option_id") or ""),
            after={"shipment_ids": body.get("shipment_ids") or [],
                   "note": result.get("note") or ""})
-    return JsonResponse({"ok": True, "note": result.get("note") or ""})
+    return JsonResponse({"ok": True, "note": result.get("note") or "",
+                         "next": _take_advance_pending(request, plan)})
 
 
 @staff_write_required
@@ -791,6 +818,10 @@ def fw_page(request):
                 err = f"{e.__class__.__name__}: {e}"
             finally:
                 _FW_LOCK.release()
+        if not err and action == "import" and plan:
+            nxt = _take_advance_pending(request, plan)
+            if nxt:
+                return redirect(nxt)
 
     return render(request, "lingxing/fw.html", {
         "plans": _plan_choices(), "plan": plan, "fbas": fbas,
@@ -1475,6 +1506,10 @@ def invoice_page(request):
             verify_msg = _run_cmd("invoice_verify", file=str(
                 _P(settings.BASE_DIR) / "data" / "forms" / fname), by=who).strip()
             _audit(request, "invoice.verify", plan, f"file={fname} by={who}")
+            if "已核验" in verify_msg:
+                nxt = _take_advance_pending(request, plan)
+                if nxt:
+                    return redirect(nxt)
     forms_dir = _P(settings.BASE_DIR) / "data" / "forms"
     groups = {}
     if plan:

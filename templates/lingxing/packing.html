@@ -372,8 +372,9 @@ async function savePacking() {
     });
     const data = await resp.json();
     if (data.ok) {
-      status.textContent = '已写入: ' + (data.archive || '') + ' — 跳转分仓…';
-      setTimeout(() => { location.href = '{% url "lingxing:placement" %}?plan=' + encodeURIComponent(PLAN); }, 900);
+      status.textContent = '已写入: ' + (data.archive || '') + ' — 继续推进…';
+      const nxt = data.next || ('{% url "lingxing:placement" %}?plan=' + encodeURIComponent(PLAN));
+      setTimeout(() => { location.href = nxt; }, 900);
     }
     else { status.textContent = '失败: ' + data.error; }
   } catch (e) { status.textContent = '请求失败: ' + e; }

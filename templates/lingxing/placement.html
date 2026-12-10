@@ -133,8 +133,9 @@ async function confirmOption(optionId, shipmentIds) {
   }
   if (errText) { status.textContent = errText; return; }
   if (d && d.ok) {
-    status.textContent = (d.note || '已确认') + ' — 跳转头程物流配送设置…';
-    setTimeout(() => { location.href = '{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN); }, 1200);
+    status.textContent = (d.note || '已确认') + ' — 继续推进…';
+    const nxt = d.next || ('{% url "lingxing:delivery" %}?plan=' + encodeURIComponent(PLAN));
+    setTimeout(() => { location.href = nxt; }, 1200);
   } else {
     status.textContent = '失败: ' + ((d && d.error) || '无返回')
       + ' — 3 秒后刷新真实状态';

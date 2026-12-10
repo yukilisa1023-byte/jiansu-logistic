@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}继续推进 · 见素物流{% endblock %}
+{% block content %}
+<h1>继续推进 {{ plan }}</h1>
+<p class="muted">修改已保存,正在自动继续推进…</p>
+<form id="advForm" method="post" action="{% url 'lingxing:pipeline-advance' %}">
+  {% csrf_token %}
+  <input type="hidden" name="plan" value="{{ plan }}">
+  <button class="primary">继续推进</button>
+</form>
+<script>
+document.getElementById('advForm').requestSubmit();
+</script>
+{% endblock %}
