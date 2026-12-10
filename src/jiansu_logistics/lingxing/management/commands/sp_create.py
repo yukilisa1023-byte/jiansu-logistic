@@ -130,3 +130,21 @@ class Command(BaseCommand):
                 f"确认没建出来再删 {pending} 重试,别直接重跑")
         pending.unlink(missing_ok=True)
         self.stdout.write(self.style.SUCCESS(f"发货单已关联计划 {plan_name}: {', '.join(sns)}"))
+        # 建完立即核对单据明细:箱数、物流费用、辅料(细节错了当场提示)
+        expect_boxes = sum(int(b.get("box_num") or 1) for b in boxes)
+        d, derr = sp_ops._read_sn(sns[0])[1:]
+        if derr:
+            self.stdout.write(self.style.WARNING(f"明细回读失败: {derr}"))
+        else:
+            total = ((d or {}).get("box_total") or {}).get("total_box_num")
+            if total is not None and int(total) != expect_boxes:
+                self.stdout.write(self.style.ERROR(
+                    f"装箱不一致: 发货单 {total} 箱,实际 {expect_boxes} 箱"))
+            estimate = (((d or {}).get("head_logistics_list") or {})
+                        .get("estimate_expenses_list") or {})
+            if not estimate.get("logistics_fee"):
+                self.stdout.write(self.style.WARNING(
+                    "物流费用未回填(渠道分档价缺失?)"))
+            if not (d or {}).get("auxs"):
+                self.stdout.write(self.style.WARNING(
+                    "辅料未关联:领星「关联辅料→自动填写」或开启业务配置→发货单→自动填写辅料"))

@@ -157,6 +157,52 @@ def had_rebuild(plan_seq: str) -> bool:
     return (Path(settings.BASE_DIR) / "data" / "rebuild_logs" / f"{plan_seq}.json").exists()
 
 
+def _box_entries(boxes, by_msku, seller, fba):
+    """物理箱 → box_list 条目(按箱规+箱内内容合并)。
+
+    box_num 的口径是「同规格箱数」而不是箱序号:之前传 1,2,3,4 被领星当成
+    1+2+3+4=10 箱,装箱总数/计费重/物流费全跟着错。合并后箱数=物理箱数。
+    返回 (entries, 箱内商品总数, 错误串)。"""
+    groups, order, total = {}, [], 0
+    for b in boxes:
+        skus = []
+        for p in b.get("products") or []:
+            item = by_msku.get(p.get("msku"))
+            if not item or not item.fnsku:
+                return None, 0, (f"箱子 {b.get('box_id')} 的 MSKU {p.get('msku')} "
+                                 "对不上计划行")
+            q = int(p.get("quantity") or 0)
+            total += q
+            skus.append({
+                "seller_id": seller.seller_id,
+                "marketplace_id": seller.marketplace_id,
+                "shipment_id": fba,
+                "fulfillment_network_sku": item.fnsku,
+                "quantity_in_case": q,
+                "sku": item.sku,
+            })
+        dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
+        if not skus or any(v in (None, "") for v in dims):
+            return None, total, f"箱子 {b.get('box_id') or '?'} 缺 SKU 或尺寸/重量"
+        if str(b.get("weight_unit") or "KG").upper() != "KG":
+            return None, total, f"箱子 {b.get('box_id')} 重量单位不是 KG"
+        key = (tuple(float(v) for v in dims),
+               tuple(sorted((s["fulfillment_network_sku"], s["quantity_in_case"])
+                            for s in skus)))
+        g = groups.get(key)
+        if g is None:
+            g = {"box_num": 0,
+                 "cg_box_length": float(dims[0]), "cg_box_width": float(dims[1]),
+                 "cg_box_height": float(dims[2]), "cg_box_weight": float(dims[3]),
+                 "box_skus": skus}
+            groups[key] = g
+            order.append(g)
+        g["box_num"] += 1
+    for g in order:
+        g["box_num"] = str(g["box_num"])
+    return order, total, None
+
+
 def _fee_block(plan_seq: str, items, box_list: list[dict]):
     """新版本费用/轨迹:算计费重、取渠道分档价,填预估物流费。返回 (dict, err)。"""
     from .models import Channel, Seller
@@ -174,9 +220,11 @@ def _fee_block(plan_seq: str, items, box_list: list[dict]):
                       "先 sync_master --only channels")
     seller = Seller.objects.filter(sid=items[0].sid).first()
     country = COUNTRY_TOKENS.get((seller.country or "").strip(), "") if seller else ""
-    boxes = [{"weight": b["cg_box_weight"], "length": b["cg_box_length"],
-              "width": b["cg_box_width"], "height": b["cg_box_height"]}
-             for b in box_list]
+    boxes = []
+    for b in box_list:
+        n = max(1, int(b.get("box_num") or 1))  # box_num=同规格箱数
+        boxes.extend([{"weight": b["cg_box_weight"], "length": b["cg_box_length"],
+                       "width": b["cg_box_width"], "height": b["cg_box_height"]}] * n)
     kg = chargeable_kg(boxes, min_box_kg(chan.provider_name or "",
                                          chan.channel_name or "", country))
     rate = pick_rate((chan.raw_json or {}).get("freight") or [], country, kg)
@@ -216,7 +264,6 @@ def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
             bucket = sources.setdefault(fba, {})
             bucket[it.msku] = bucket.get(it.msku, 0) + qty
     rows, box_list = [], []
-    box_index = 0
     for fba in sorted(plan_fbas):
         need = sources.get(fba) or {}
         if not need:
@@ -238,35 +285,10 @@ def _external_spec(plan_seq: str, items, plan_fbas: set[str]):
             return None, f"读箱子失败 {fba}: {berr}"
         if not boxes:
             return None, f"{fba} 没有箱子,不能建发货单"
-        box_qty = 0
-        for b in boxes:
-            box_index += 1
-            skus = []
-            for p in b.get("products") or []:
-                item = by_msku.get(p.get("msku"))
-                if not item or not item.fnsku:
-                    return None, f"箱子 {b.get('box_id')} 的 MSKU {p.get('msku')} 对不上计划行"
-                q = int(p.get("quantity") or 0)
-                box_qty += q
-                skus.append({
-                    "seller_id": seller.seller_id,
-                    "marketplace_id": seller.marketplace_id,
-                    "shipment_id": fba,
-                    "fulfillment_network_sku": item.fnsku,
-                    "quantity_in_case": q,
-                    "sku": item.sku,
-                })
-            dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
-            if not skus or any(v in (None, "") for v in dims):
-                return None, f"箱子 {b.get('box_id') or box_index} 缺 SKU 或尺寸/重量"
-            if str(b.get("weight_unit") or "KG").upper() != "KG":
-                return None, f"箱子 {b.get('box_id')} 重量单位不是 KG"
-            box_list.append({
-                "box_num": str(box_index),
-                "cg_box_length": float(dims[0]), "cg_box_width": float(dims[1]),
-                "cg_box_height": float(dims[2]), "cg_box_weight": float(dims[3]),
-                "box_skus": skus,
-            })
+        entries, box_qty, berr2 = _box_entries(boxes, by_msku, seller, fba)
+        if berr2:
+            return None, berr2
+        box_list.extend(entries)
         if box_qty != sum(need.values()):
             return None, (f"{fba} 箱子合计 {box_qty} ≠ 计划关联 {sum(need.values())},"
                           "先核对")
@@ -342,7 +364,6 @@ def prepare_spec(plan_seq: str):
     by_msku = {it.msku: it for it in items}
     rows = []
     box_list = []
-    box_index = 0
     for s in accepted[0]["shipments"]:
         fba = fba_by_shid.get(s["shipment_id"])
         if not fba:
@@ -369,38 +390,10 @@ def prepare_spec(plan_seq: str):
             return None, f"读箱子失败 {fba}: {berr}"
         if not boxes:
             return None, f"{fba} 没有箱子(货件未装箱?),不能建发货单"
-        box_qty = 0
-        for b in boxes:
-            box_index += 1
-            idx = box_index
-            skus = []
-            for p in b.get("products") or []:
-                item = by_msku.get(p.get("msku"))
-                if not item or not item.fnsku:
-                    return None, f"箱子 {b.get('box_id')} 的 MSKU {p.get('msku')} 对不上计划行"
-                qty = int(p.get("quantity") or 0)
-                box_qty += qty
-                skus.append({
-                    "seller_id": seller.seller_id,
-                    "marketplace_id": seller.marketplace_id,
-                    "shipment_id": fba,
-                    "fulfillment_network_sku": item.fnsku,
-                    "quantity_in_case": qty,
-                    "sku": item.sku,
-                })
-            dims = [b.get("length"), b.get("width"), b.get("height"), b.get("weight")]
-            if not skus or any(v in (None, "") for v in dims):
-                return None, f"箱子 {b.get('box_id') or idx} 缺 SKU 或尺寸/重量,不能建发货单"
-            if str(b.get("weight_unit") or "KG").upper() != "KG":
-                return None, f"箱子 {b.get('box_id') or idx} 重量单位是 {b.get('weight_unit')},不是 KG"
-            box_list.append({
-                "box_num": str(idx),
-                "cg_box_length": float(dims[0]),
-                "cg_box_width": float(dims[1]),
-                "cg_box_height": float(dims[2]),
-                "cg_box_weight": float(dims[3]),
-                "box_skus": skus,
-            })
+        entries, box_qty, berr2 = _box_entries(boxes, by_msku, seller, fba)
+        if berr2:
+            return None, berr2
+        box_list.extend(entries)
         if box_qty != item_qty:
             return None, (f"{fba} 箱子合计 {box_qty} ≠ 货件明细 {item_qty},先核对装箱")
     if not rows:

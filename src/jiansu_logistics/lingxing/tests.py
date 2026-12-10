@@ -73,6 +73,23 @@ class PlacementTest(TestCase):
         self.assertIn("确认闸", resp.json()["error"])
 
 
+class BoxEntriesTest(TestCase):
+    def test_identical_boxes_grouped_as_count(self) -> None:
+        """box_num 是同规格箱数:两箱一样 → 一个条目 box_num=2,不能写序号 1,2。"""
+        from types import SimpleNamespace
+        item = SimpleNamespace(fnsku="X1", sku="S1")
+        seller = SimpleNamespace(seller_id="A1", marketplace_id="M1")
+        box = {"box_id": "FBA15XU000001", "length": "50", "width": "40",
+               "height": "30", "weight": "12.5",
+               "products": [{"msku": "M1", "quantity": 5}]}
+        entries, total, err = sp_ops._box_entries(
+            [box, dict(box, box_id="FBA15XU000002")], {"M1": item}, seller, "FBA15X")
+        self.assertIsNone(err)
+        self.assertEqual(total, 10)
+        self.assertEqual(len(entries), 1)
+        self.assertEqual(entries[0]["box_num"], "2")
+
+
 class PrepareSpecTest(TestCase):
     def test_builds_spec_from_placement_and_detail(self) -> None:
         from .models import Seller

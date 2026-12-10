@@ -149,11 +149,13 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
     from . import track_ops
     audit_sid = link["sid"] if link else next(
         (it.get("sid") for it in live_items if it.get("sid")), 0)
+    live_boxes = {}
     for fba in fba_list:
         boxes, berr = track_ops.fetch_boxes(audit_sid, fba)
         if berr:
             add("warn", f"装箱(实时) {fba[-6:]}", False, berr)
         else:
+            live_boxes[fba] = boxes or []
             add("ok", f"装箱(实时) {fba[-6:]}", True, f"{len(boxes or [])} 箱")
 
     if forwarder:
@@ -193,4 +195,27 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
         elif local.status != (detail or {}).get("status"):
             add("warn", f"发货单本地缓存 {sn}", False,
                 f"本地={local.status_name or local.status} 实时={state}")
+        # 单据明细三项:箱数对物理箱、物流费用已填、辅料已关联
+        sn_fbas = {x.get("shipment_id") for b in (detail or {}).get("box_list") or []
+                   for x in b.get("box_skus") or []}
+        sn_fbas.discard(None)
+        expected = sum(len(live_boxes.get(f) or []) for f in sn_fbas
+                       if f in live_boxes)
+        total = ((detail or {}).get("box_total") or {}).get("total_box_num")
+        if sn_fbas and sn_fbas <= set(live_boxes):
+            ok = int(total or 0) == expected
+            add("ok" if ok else "err", f"装箱对齐 {sn}", ok,
+                f"发货单 {total} 箱 / 实际装箱 {expected} 箱"
+                + ("" if ok else "(box_num 口径错或装箱未同步)"))
+        estimate = (((detail or {}).get("head_logistics_list") or {})
+                    .get("estimate_expenses_list") or {})
+        fee = estimate.get("logistics_fee")
+        add("ok" if fee not in (None, "", "0.00", 0) else "warn",
+            f"物流费用 {sn}", fee not in (None, "", "0.00", 0),
+            f"预估 {fee or '未填'} {estimate.get('logistics_fee_currency') or ''}"
+            f" 计费重 {estimate.get('chargeable_weight') or '-'}")
+        auxs = (detail or {}).get("auxs") or []
+        add("ok" if auxs else "warn", f"辅料 {sn}", bool(auxs),
+            f"{len(auxs)} 项" if auxs else
+            "未关联辅料(领星「关联辅料→自动填写」或开启业务配置)")
     return checks
