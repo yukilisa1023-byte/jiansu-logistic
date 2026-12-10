@@ -87,16 +87,27 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
         "一致" if not diff else "; ".join(f"{k} 实时{v[0]}/本地{v[1]}"
                                           for k, v in list(diff.items())[:4]))
 
-    # 辅料库存:填了辅料后同样会因缺料卡配货/发货
+    # 库存:商品缺货会卡建单/配货;辅料填进去后同样可能缺料
     from . import sp_ops
     need_items = [{"sku": it.get("sku") or "",
                    "num": int(it.get("shipment_plan_quantity") or 0)}
                   for it in live_items if it.get("sku")]
-    aux_gaps, aux_notes = sp_ops.aux_stock_audit(
-        need_items, wid=live_items[0].get("wid"))
-    add("warn" if aux_gaps else "ok", "辅料库存", not aux_gaps,
-        "; ".join(f"辅料 {g['sku']} 需{g['need']} 可用{g['available']}"
-                  f" 锁定{g['locked']} 缺{g['gap']}" for g in aux_gaps[:4])
+    wid = live_items[0].get("wid")
+    all_gaps, _notes = sp_ops.stock_audit(need_items, wid=wid)
+    goods_gaps = [g for g in all_gaps if g.get("kind") != "aux"]
+    aux_gaps = [g for g in all_gaps if g.get("kind") == "aux"]
+    add("err" if goods_gaps else "ok", "商品库存", not goods_gaps,
+        ("; ".join(f"{g['sku']} 需{g['need']} 可用{g['available']}"
+                   f" 锁定{g['locked']} 缺{g['gap']}" for g in goods_gaps[:4])
+         + "; 补货/调拨到发货仓后重试(领星 库存管理)")
+        if goods_gaps else "够用")
+    aux_notes = []
+    if need_items and not aux_gaps:
+        _, aux_notes = sp_ops.aux_stock_audit(need_items, wid=wid)
+    add("err" if aux_gaps else "ok", "辅料库存", not aux_gaps,
+        ("; ".join(f"辅料 {g['sku']} 需{g['need']} 可用{g['available']}"
+                   f" 锁定{g['locked']} 缺{g['gap']}" for g in aux_gaps[:4])
+         + "; 补辅料后重试(领星 商品管理→辅料/库存)")
         if aux_gaps else (aux_notes[0] if aux_notes else "够用"))
 
     link, lerr = packing_ops.sta_link(plan_seq)

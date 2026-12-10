@@ -636,6 +636,12 @@ def sp_page(request):
                         f"需{r.get('need')} 可用{r.get('available')}"
                         f" 锁定{r.get('locked', 0)} 缺{r.get('gap')}"
                         for r in lacks))
+                if lacks:
+                    if any(r.get("kind") != "aux" for r in lacks):
+                        out += "\n商品缺货 → 领星 库存管理补货/调拨到发货仓"
+                    if any(r.get("kind") == "aux" for r in lacks):
+                        out += "\n辅料缺货 → 领星 商品管理(辅料关联)/库存 补料"
+                    out += f"\n补完刷新体检: /lingxing/checkup/?plan={plan}"
                 if notes:
                     out += "\n" + "\n".join(notes)
         elif action == "create":

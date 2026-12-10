@@ -27,7 +27,17 @@ class Command(BaseCommand):
                 f"需 {g['need']}, 可用 {g['available']},"
                 f" 锁定 {g.get('locked', 0)}, 缺 {g['gap']}" for g in gaps
             )
-            raise CommandError(f"库存不足,停止:\n{lines}\n先补货,别绕道")
+            goods = any(g.get("kind") != "aux" for g in gaps)
+            aux = any(g.get("kind") == "aux" for g in gaps)
+            hint = []
+            if goods:
+                hint.append("商品缺货 → 领星 库存管理补货/调拨到发货仓")
+            if aux:
+                hint.append("辅料缺货 → 领星 商品管理(辅料关联)/库存 补料")
+            raise CommandError(
+                "库存不足,停止:\n" + lines + "\n先补货,别绕道\n"
+                + "\n".join(hint)
+                + "\n补完刷新页面: /lingxing/checkup/?plan=<批次号> 复检")
         for note in notes:
             self.stdout.write(self.style.WARNING(note))
         self.stdout.write(self.style.SUCCESS(
