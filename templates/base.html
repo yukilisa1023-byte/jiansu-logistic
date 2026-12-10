@@ -56,7 +56,7 @@
 
 <dialog id="checkupModal" style="max-width:720px;width:92%;border:1px solid var(--line);border-radius:8px;padding:0">
   <div style="display:flex;align-items:center;justify-content:space-between;padding:.6rem .9rem;border-bottom:1px solid var(--line);background:var(--surface)">
-    <strong>计划体检 <span class="muted" id="chk-plan"></span></strong>
+    <strong>报错 <span class="muted" id="chk-plan"></span></strong>
     <button type="button" onclick="document.getElementById('checkupModal').close()">关闭</button>
   </div>
   <div style="padding:.7rem .9rem;max-height:65vh;overflow:auto">
@@ -136,7 +136,7 @@
 })();
 </script>
 <script>
-/* 计划体检自动弹窗:当前 URL 带 plan 且体检有问题时弹出 */
+/* 报错自动弹窗:当前 URL 带 plan 且体检有问题时弹出 */
 (function () {
   const q = new URLSearchParams(location.search);
   const plan = (q.get('plan') || '').trim();

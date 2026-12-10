@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}计划体检 · 见素物流{% endblock %}
+{% block title %}报错 · 见素物流{% endblock %}
 {% block content %}
-<h1>计划体检</h1>
+<h1>报错</h1>
 <p class="muted">只列有问题的项;红=必须先处理,黄=可继续但后面会卡。每项后面的「去处理」直接跳到对应页面。</p>
 
 <form method="get" class="row">
@@ -15,7 +15,7 @@
 
 {% if advance_out %}<details class="msg warn" style="white-space:pre-wrap"><summary>自动推进返回</summary>{{ advance_out }}</details>{% endif %}
 
-{% if not plan %}<div class="empty-state"><strong>先选计划</strong>体检结果会逐项告诉你:卡在哪、为什么、去哪修。</div>{% endif %}
+{% if not plan %}<div class="empty-state"><strong>先选计划</strong>报错会逐项告诉你:卡在哪、为什么、去哪修。</div>{% endif %}
 
 {% if all_ok %}<div class="empty-state"><strong>未发现问题</strong>前置条件全部通过,可以继续下一步。</div>{% endif %}
 
