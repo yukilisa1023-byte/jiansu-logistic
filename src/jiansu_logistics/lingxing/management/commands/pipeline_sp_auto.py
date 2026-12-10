@@ -1,7 +1,7 @@
-"""一键推进:发货计划 → 生成发货单(建单 + 补全辅料)为止。
+"""一键推进全流程(发货段):建单 → 辅料 → 分配 → 实际费 → 四项闸 → 发货。
 
-不自动分配库存、不自动发货;分配/发货仍由后续人工或单独命令决定。
-任何一步失败立即抛出,由页面渲染报错页。已有发货单直接续跑不掉单。
+供页面「自动推进」调用;任一步失败即停,由页面渲染报错页。
+已有发货单直接续跑,不重复建单;--no-send 只演练到发货闸。
 """
 import json
 import time
@@ -19,8 +19,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True)
+        parser.add_argument("--no-send", action="store_true",
+                            help="四项齐后不发货,只演练到闸口")
 
-    def handle(self, *args, plan: str, **opts):
+    def handle(self, *args, plan: str, no_send: bool = False, **opts):
         t0 = time.time()
         from jiansu_logistics.lingxing import sp_ops
 
@@ -69,6 +71,33 @@ class Command(BaseCommand):
             raise CommandError(f"读 {sn} 失败: {err}")
         if not (detail or {}).get("auxs"):
             raise CommandError(f"{sn} 辅料仍为空,生成未完成")
-        status = (detail or {}).get("status_name") or (detail or {}).get("status")
-        log(f"完成:{sn} 发货单已生成({status}),后续分配/发货走各自闸口"
-            f"(总用时 {time.time() - t0:.1f}s)")
+
+        # 分配库存(待配货→待发货)
+        if (detail or {}).get("status") == -1:
+            log(f"{sn} 分配库存…")
+            call_command("sp_allocate", sn=sn, write=True, confirm=sn,
+                         stdout=self.stdout, stderr=self.stderr)
+
+        # 实际费用(发货四项闸要求)
+        detail, _ = sp_ops.client.call(sp_ops.DETAIL, {"shipment_sn": sn})
+        actual = (((detail or {}).get("head_logistics_list") or {})
+                  .get("actual_expenses_list") or {})
+        if not actual.get("logistics_fee"):
+            log(f"{sn} 回填实际费用…")
+            call_command("sp_actual_fee", sn=sn, write=True, confirm=sn,
+                         stdout=self.stdout, stderr=self.stderr)
+
+        # 四项闸 + 发货
+        ready, skipped, rerr = sp_ops.ready_shipment_nos([sn])
+        if rerr:
+            raise CommandError(rerr)
+        if not ready:
+            raise CommandError(f"{sn} 四项未齐: " + "; ".join(skipped))
+        if no_send:
+            log(f"{sn} 四项齐全,停在发货闸(未发货)"
+                f"(总用时 {time.time() - t0:.1f}s)")
+            return
+        log(f"{sn} 四项齐全,发货…")
+        call_command("sp_send", sn=sn, confirm=sn,
+                     stdout=self.stdout, stderr=self.stderr)
+        log(f"完成:{sn} 已发货(总用时 {time.time() - t0:.1f}s)")
