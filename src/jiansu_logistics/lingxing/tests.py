@@ -176,7 +176,7 @@ class ActualFeeTest(TestCase):
             if sent:  # 回读:实际费用已写
                 detail["head_logistics_list"] = dict(
                     self.DETAIL["head_logistics_list"],
-                    actual_expenses_list={"logistics_fee": "2509.47",
+                    actual_expenses_list={"logistics_fee": "2409.47",
                                           "tax_fee": "0.00",
                                           "logistics_fee_currency": "CNY"})
             return (detail, None)
@@ -188,13 +188,20 @@ class ActualFeeTest(TestCase):
              patch("jiansu_logistics.lingxing.management.commands."
                    "sp_actual_fee.portal.fee_lines",
                    return_value=[{"type": "运费 (51.00/KG)",
-                                  "amount": 2509.47, "currency": "CNY"}]):
+                                  "amount": 2409.47, "currency": "CNY"},
+                                 {"type": "码头操作费", "amount": 100.0,
+                                  "currency": "CNY"}]):
             call_command("sp_actual_fee", sn="SP1", write=True,
                          confirm="SP1", stdout=io.StringIO())
         head = sent["head_logistics_list"]
-        self.assertEqual(head["actual_expenses_list"]["logistics_fee"], "2509.47")
+        actual = head["actual_expenses_list"]
+        self.assertEqual(actual["logistics_fee"], "2409.47")
         self.assertEqual(head["estimate_expenses_list"]["logistics_fee"], "1925.00")
-        self.assertEqual(head["actual_expenses_list"]["weight"], "48.11")
+        self.assertEqual(actual["weight"], "48.11")
+        # 无对应类型 → 其他费用(id=0),原叫法写备注
+        self.assertEqual(actual["other_fee_arr"][0]["fee_type_id"], "0")
+        self.assertEqual(actual["other_fee_arr"][0]["other_amount"], "100.00")
+        self.assertIn("码头操作费", actual["remark"])
 
 
 class PrepareSpecTest(TestCase):

@@ -36,10 +36,29 @@ def _fee_type_ids() -> dict[str, str]:
     return out
 
 
+# 货代常见叫法 → 领星费用类型名(包含匹配仍优先,这里只补同义词)
+FEE_ALIASES = {
+    "报关费": "清关费用",
+    "清关费": "清关费用",
+    "ENS": "欧盟ICS2ENS费",
+    "ICS2": "欧盟ICS2ENS费",
+    "查验收货": "查验仓储费",
+    "仓储费": "查验仓储费",
+    "提货费": "货拉拉费用",
+    "柜费": "装柜费",
+    "附加": "附加费",
+    "买单": "买单费用",
+}
+
+
 def _classify(lines: list[dict], type_ids: dict[str, str]):
-    """按 charge_type 分三类:运费 / 税金 / 其他费(映射领星 fee_type_id)。"""
+    """按 charge_type 分三类:运费 / 税金 / 其他费(映射领星 fee_type_id)。
+
+    找不到对应类型的 → 落「其他费用(fee_type_id=0)」,原始叫法进 unmatched 备注。
+    """
     logistics = tax = 0.0
     others: dict[str, float] = {}
+    unmatched: list[tuple[str, float]] = []
     currency = "CNY"
     for ln in lines:
         currency = ln.get("currency") or currency
@@ -47,16 +66,25 @@ def _classify(lines: list[dict], type_ids: dict[str, str]):
         amount = float(ln["amount"])
         if "运费" in name or "运输费" in name:
             logistics += amount
-        elif "税" in name:
+            continue
+        if "税" in name:
             tax += amount
-        else:
-            fid = "0"
-            for type_name, tid in type_ids.items():
-                if type_name and (type_name in name or name in type_name):
-                    fid = tid
+            continue
+        fid = ""
+        for type_name, tid in type_ids.items():
+            if type_name and (type_name in name or name in type_name):
+                fid = tid
+                break
+        if not fid:
+            for alias, target in FEE_ALIASES.items():
+                if alias.lower() in name.lower():
+                    fid = type_ids.get(target, "")
                     break
-            others[fid] = others.get(fid, 0.0) + amount
-    return logistics, tax, others, currency
+        if not fid:
+            fid = "0"
+            unmatched.append((name, amount))
+        others[fid] = others.get(fid, 0.0) + amount
+    return logistics, tax, others, currency, unmatched
 
 
 class Command(BaseCommand):
@@ -171,8 +199,14 @@ class Command(BaseCommand):
                 f"{sn} 费用分行合计 {total_lines:.2f} ≠ 平台总运费 {fee:.2f}"
                 "(分行可能不全,拒绝乱分摊): " + "; ".join(
                     f"{x['type']}={x['amount']:.2f}" for x in lines))
-        logistics_fee, tax_fee, others, currency = _classify(lines, _fee_type_ids())
+        logistics_fee, tax_fee, others, currency, unmatched = _classify(
+            lines, _fee_type_ids())
         other_desc = [f"{k}={v:.2f}" for k, v in others.items()]
+        remark = "实际费用(货代分行:" + "; ".join(
+            f"{x['type']}={x['amount']:.2f}" for x in lines) + ")"
+        if unmatched:
+            remark += "; 未匹配领星类型→其他费用: " + "; ".join(
+                f"{n}={v:.2f}" for n, v in unmatched)
 
         head = (detail or {}).get("head_logistics_list") or {}
         est = head.get("estimate_expenses_list") or {}
@@ -208,8 +242,7 @@ class Command(BaseCommand):
                 "price": _money(price), "price_currency": currency,
                 "logistics_fee": _money(logistics_fee),
                 "logistics_fee_currency": currency,
-                "remark": "实际费用(货代平台分行:" + "; ".join(
-                    f"{x['type']}={x['amount']:.2f}" for x in lines) + ")",
+                "remark": remark,
                 "other_fee_arr": [
                     {"fee_type_id": fid, "other_amount": _money(amt),
                      "other_currency": currency}
