@@ -174,7 +174,12 @@ def pipeline_advance(request):
                   if r["plan"] == plan), "")
     from jiansu_logistics.products.invoice_ops import plan_provider as _prov
     if "嘀嗒" in (_prov(plan) or "") and stage in ("待货代下单", "待同步"):
-        # 嘀嗒嘀走模板导入,发票/货单先给人工看:推进直接到物流发票浏览页
+        # 嘀嗒嘀全自动:模板→下单→两种标签→飞书打包群
+        out = _run_cmd("pipeline_didadi", plan=plan)
+        _audit(request, "pipeline.didadi", plan, detail=out.strip()[-500:])
+        if any(k in out for k in ("[CommandError]", "[Exception]", "导入失败")):
+            return render(request, "lingxing/sync_result.html",
+                          {"out": out, "next": f"/lingxing/invoice/?plan={plan}"})
         from urllib.parse import quote as _quote
         return HttpResponseRedirect(f"/lingxing/invoice/?plan={_quote(plan)}")
     if stage in ("待下单/待同步", "待配货"):

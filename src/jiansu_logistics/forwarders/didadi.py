@@ -249,15 +249,18 @@ def routes(dest_id) -> list[dict]:
                     {"tableName": "bas_hub_in_dest", "str": f"{dest_id},"})
 
 
-def upload_order_template(path: str) -> str:
-    """上传专线单票导入模板;返回 batchNo。上传即触发导入,校验通过会直接建单。"""
+def upload_order_template(path: str, template_id: str = "") -> str:
+    """上传导入模板;返回 batchNo。上传即触发导入,校验通过会直接建单。"""
     u, p = _creds()
     st = _state() or _login(u, p)
     s = _session(st)
+    import os
+    tid = template_id or os.environ.get("DIDADI_TEMPLATE_ID", "226")  # 不带会被判「未匹配到模板」
     with open(path, "rb") as fh:
         r = s.post(API + "/dedicateline/order/upload/dedicatedInvocie",
                    files={"file": (Path(path).name, fh,
                                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                   data={"excelTemplateId": tid},
                    timeout=60)
     d = r.json()
     if d.get("result_code") not in (0, 200):

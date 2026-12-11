@@ -1,16 +1,16 @@
-"""按发货计划生成嘀嗒嘀「专线单票导入」模板,并可上传导入。
+"""按发货计划生成嘀嗒嘀「客户货物运输托运书」导入模板,并可上传下单。
 
-默认只生成本地 xlsx;--apply --confirm <计划号> 才上传(上传即导入,校验通过直接建单)。
-图片按 WPS 浮动图片插入(openpyxl 锚定到图片列)。
+模板=平台 id 226(标准模板,数据从第 2 行起);上传即导入,校验通过直接建单。
+图片按 WPS 浮动图片插入(图片列)。
 """
 from pathlib import Path
 
 import openpyxl
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
-from openpyxl.drawing.image import Image as XLImage
+from openpyxl.utils import get_column_letter
 
-from jiansu_logistics.forwarders import didadi
+from jiansu_logistics.forwarders import didadi, wps_fill
 from jiansu_logistics.lingxing import packing_ops, placement_ops, track_ops
 from jiansu_logistics.lingxing.models import PlanItem, Product
 from jiansu_logistics.lingxing.views import NATION_CODE
@@ -18,7 +18,8 @@ from jiansu_logistics.products.english import material_en, to_en
 from jiansu_logistics.products.invoice_ops import (en_from_raw, plan_provider,
                                                    product_pic, resolve_customs)
 
-TEMPLATE = settings.BASE_DIR / "data" / "templates" / "嘀嗒嘀_专线单票导入模板.xlsx"
+TEMPLATE = settings.BASE_DIR / "data" / "templates" / "嘀嗒嘀_托运书模板.xlsx"
+TEMPLATE_ID = "226"
 
 
 def _plan_fba(plan: str) -> str:
@@ -61,18 +62,19 @@ def _route(dest_id: int, channel: str, override: str) -> str:
     return best
 
 
+def _norm_header(h: str) -> str:
+    return "".join(str(h or "").replace("\n", "").split())
+
+
 class Command(BaseCommand):
-    help = "生成嘀嗒嘀专线单票导入模板(默认只落本地,加 --apply --confirm 上传)"
+    help = "生成嘀嗒嘀托运书导入模板(默认只落本地;--apply --confirm 上传,上传即导入)"
 
     def add_arguments(self, parser):
         parser.add_argument("--plan", required=True)
-        parser.add_argument("--route", default="", help="指定路线代码;空=按渠道名自动匹配")
-        parser.add_argument("--customer", default="SZADSM")
-        parser.add_argument("--customs-mode", default="代理报关", help="报关方式(平台维护值,历史单=代理报关)")
-        parser.add_argument("--clearance", default="包税", help="清关方式(平台维护值)")
+        parser.add_argument("--route", default="")
         parser.add_argument("--out", default="")
         parser.add_argument("--apply", action="store_true")
-        parser.add_argument("--confirm", default="", help="确认闸:原样输计划号")
+        parser.add_argument("--confirm", default="", help="原样输计划号")
 
     def handle(self, *args, **opts):
         plan = opts["plan"].strip()
@@ -89,24 +91,21 @@ class Command(BaseCommand):
             raise CommandError(f"取箱失败: {err}")
         if not boxes:
             raise CommandError("没有装箱数据")
-        view, err = placement_ops.placement_options(plan)
+        view, _e = placement_ops.placement_options(plan)
         acc = next((o for o in (view or {}).get("options") or []
                     if o["status"] == "ACCEPTED"), None)
         if not acc:
             raise CommandError("还没有 ACCEPTED 的分仓方案")
-        ship = acc["shipments"][0]
-        wh = ship["wh"]
-        country = NATION_CODE.get(
-            next((it.nation for it in PlanItem.objects.filter(plan__seq=plan) if it.nation), ""), "")
+        wh = acc["shipments"][0]["wh"]
+        first = PlanItem.objects.filter(plan__seq=plan).first()
+        country = NATION_CODE.get(getattr(first, "nation", "") or "", "")
         if not country:
             raise CommandError("计划国家识别失败")
         wh_row = next((w for w in didadi.fba_warehouses()
-                       if w.get("destCode") == country and wh in str(w.get("company") or "")
-                       or w.get("destCode") == country and wh in str(w.get("consinee") or "")), None)
+                       if w.get("destCode") == country and wh in str(w.get("company") or "")), None)
         if not wh_row:
             raise CommandError(f"嘀嗒嘀仓库表找不到 {wh}/{country}")
         provider = plan_provider(plan)
-        first = PlanItem.objects.filter(plan__seq=plan).first()
         channel = (getattr(first, "logistics_name", "") or "")
         wh_name = str(((first.raw_json or {}).get("wname") if first else "") or "")
         if "华南" not in channel and "华东" not in channel:
@@ -116,24 +115,28 @@ class Command(BaseCommand):
                 channel += " 华东"
         route = _route(wh_row.get("destId"), channel, opts["route"])
 
-        wb = openpyxl.load_workbook(TEMPLATE)
-        ws = wb.worksheets[0]
-
-        def put(addr, value):
-            ws[addr] = value
-
-        put("B1", opts["customer"]); put("D1", wh); put("H1", country); put("J1", route)
-        put("B3", wh_row.get("consinee") or "")
-        put("D3", opts["customs_mode"]); put("F3", wh_row.get("company") or "")
-        put("H3", opts["clearance"]); put("J3", wh_row.get("address") or "")
-        put("B5", len(boxes)); put("D5", "0000000000"); put("H5", wh_row.get("zip") or "")
-        put("B7", wh_row.get("state") or ""); put("F7", wh_row.get("city") or "")
-        put("B9", wh_row.get("address") or "")
-
-        hdr = [str(c.value or "").strip() for c in ws[14]]
-        col = {name: i + 1 for i, name in enumerate(hdr) if name}
-        images = []
-        r = 15
+        ws = openpyxl.load_workbook(TEMPLATE, read_only=True).worksheets[0]
+        hdr = [_norm_header(c.value) for c in next(ws.iter_rows(min_row=1, max_row=1))]
+        def cidx(key):
+            for i, h in enumerate(hdr):
+                if key in h:
+                    return i
+            raise CommandError(f"模板缺列: {key}")
+        col = {
+            "fba": cidx("FBA箱号"), "cn": cidx("中文品名"), "en": cidx("英文品名"),
+            "sku": cidx("SKU码"), "hs": cidx("海关编码"), "mat_cn": cidx("材质（中文）"),
+            "mat_en": cidx("材质（英文）"), "brand": cidx("品牌"), "brand_type": cidx("品牌类型"),
+            "model": cidx("型号"), "usage": cidx("用途"), "danger": cidx("带电"),
+            "ctns": cidx("总箱数"), "net": cidx("单箱净重"), "gross": cidx("单箱毛重"),
+            "per_box": cidx("单箱个数"), "total": cidx("产品总个数"),
+            "price": cidx("申报单价"), "total_price": cidx("申报总价"),
+            "cur": cidx("申报币种"), "buy": cidx("采购单价"), "buy_total": cidx("采购总价"),
+            "buy_cur": cidx("采购币种"), "l": cidx("长"), "w": cidx("宽"), "h": cidx("高"),
+            "ref": cidx("REFERENCE"), "wh": cidx("仓库代码"), "addr": cidx("FBA仓库地址"),
+            "img": cidx("图片"), "link": cidx("平台链接"),
+        }
+        cells, images = {}, []
+        r = 2
         for box in boxes:
             for p in box.get("products") or []:
                 sku, qty = p.get("sku"), int(p.get("quantity") or 0)
@@ -143,55 +146,53 @@ class Command(BaseCommand):
                 if not cus:
                     raise CommandError(f"{sku} 缺报关行({provider}/{country})")
                 prod = Product.objects.filter(sku=sku).first()
-                net_per = float(prod.net_g or 0) / 1000 if prod and prod.net_g else None
-                cg = float(prod.cg_price) if prod and prod.cg_price else None
-                row = {
-                    "子单号码": box.get("box_id") or "", "箱实重": box.get("weight"),
-                    "箱净重": round(net_per * qty, 3) if net_per else "",
-                    "长(箱.cm)": box.get("length"), "宽(箱.cm)": box.get("width"),
-                    "高(箱.cm)": box.get("height"), "件数": qty,
-                    "英文品名": (en_from_raw(cus.raw_json or {})
-                               or to_en(cus.name_cn)
-                               or (prod.product_name if prod else "") or ""),
-                    "中文品名": cus.name_cn,
-                    "申报单价": float(cus.price), "箱数量": qty, "SKU": sku,
-                    "采购单价": cg or "", "采购总价": round(cg * qty, 2) if cg else "",
-                    "海关编码": cus.hs_code, "单位": "PCS",
-                    "商品净重": round(net_per, 3) if net_per else "",
-                    "英文材质": material_en(cus.material), "中文材质": cus.material,
-                    "用途": cus.usage, "品牌": cus.brand,
-                    "品牌类型": "境内自主品牌" if cus.brand else "无品牌",
-                    "货物类型": "普货",
-                    "商品链接地址": p.get("url") or cus.link, "申报价值币别": "欧元",
+                net = float(prod.net_g or 0) / 1000 if prod and prod.net_g else ""
+                gross = box.get("weight") or ""
+                cg = float(prod.cg_price) if prod and prod.cg_price else ""
+                price = float(cus.price)
+                vals = {
+                    "fba": box.get("box_id") or "",
+                    "cn": cus.name_cn,
+                    "en": en_from_raw(cus.raw_json or {}) or to_en(cus.name_cn)
+                          or (prod.product_name if prod else "") or "",
+                    "sku": sku, "hs": cus.hs_code,
+                    "mat_cn": cus.material, "mat_en": material_en(cus.material),
+                    "brand": cus.brand or "无",
+                    "brand_type": "境内自主品牌" if cus.brand else "无品牌",
+                    "model": "无", "usage": cus.usage or "无", "danger": "普货",
+                    "ctns": 1, "net": net, "gross": gross,
+                    "per_box": qty, "total": qty, "price": price,
+                    "total_price": round(price * qty, 2), "cur": "欧元",
+                    "buy": cg, "buy_total": round(cg * qty, 2) if cg else "",
+                    "buy_cur": "RMB", "l": box.get("length"), "w": box.get("width"),
+                    "h": box.get("height"), "ref": "", "wh": wh,
+                    "addr": wh_row.get("address") or "",
+                    "wh": wh_row.get("warehouseNo") or wh,
+                    "link": p.get("url") or cus.link,
                 }
-                for k, v in row.items():
-                    if k in col:
-                        ws.cell(row=r, column=col[k], value=v)
+                for k, v in vals.items():
+                    cells[f"{get_column_letter(col[k] + 1)}{r}"] = v
                 url = product_pic(prod, p.get("url") or "")
-                images.append((r, url))
+                path = None
+                if url:
+                    from jiansu_logistics.products.invoice_ops import _download_pic
+                    path = _download_pic(url)
+                if path:
+                    images.append({"cell": f"{get_column_letter(col['img'] + 1)}{r}",
+                                   "path": str(path), "size": 54})
                 r += 1
-        # 图片列:下载后插入浮动图
-        from jiansu_logistics.products.invoice_ops import _download_pic
-        for row_no, url in images:
-            path = _download_pic(url)
-            if not path:
-                continue
-            img = XLImage(str(path))
-            img.width, img.height = 60, 60
-            anchor = f"{openpyxl.utils.get_column_letter(col['图片'])}{row_no}"
-            ws.add_image(img, anchor)
 
         out = Path(opts["out"]) if opts["out"] else (
             Path(settings.BASE_DIR) / "data" / "forms" / f"嘀嗒嘀_{plan}.xlsx")
         out.parent.mkdir(parents=True, exist_ok=True)
-        wb.save(out)
-        self.stdout.write(f"模板已生成: {out} 箱={len(boxes)} 行={r-15} 路线={route}")
+        wps_fill.fill(TEMPLATE, out, cells, images, clear_from=2, clear_to=500)
+        self.stdout.write(f"模板已生成: {out} 箱={len(boxes)} 行={r-2} 路线={route}")
         if not opts["apply"]:
-            self.stdout.write(self.style.WARNING("只落本地;上传加 --apply --confirm <计划号>(上传即导入)"))
+            self.stdout.write(self.style.WARNING("只落本地;上传加 --apply --confirm <计划号>"))
             return
         if opts["confirm"].strip() != plan:
             raise CommandError(f"确认闸不匹配:--confirm {plan}")
-        batch = didadi.upload_order_template(str(out))
+        batch = didadi.upload_order_template(str(out), template_id=TEMPLATE_ID)
         res = didadi.order_import_result(batch)
         status = str(res.get("status"))
         if status == "12":
