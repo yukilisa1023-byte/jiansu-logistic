@@ -80,10 +80,22 @@ async function post(url, payload) {
 
 async function generate() {
   const status = document.getElementById('status');
-  status.textContent = '生成中(异步,最多几分钟)…';
-  const d = await post('{% url "lingxing:placement-generate" %}', {plan: PLAN, confirm: PLAN});
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    status.textContent = `生成中(已等 ${Math.round((Date.now() - t0) / 1000)}s,异步任务通常几秒到 1 分钟)…`;
+  }, 500);
+  status.textContent = '生成中…';
+  let d = null;
+  try {
+    d = await post('{% url "lingxing:placement-generate" %}', {plan: PLAN, confirm: PLAN});
+  } catch (e) {
+    status.textContent = '请求失败: ' + e + ' — 刷新页面看是否已出方案';
+    return;
+  } finally {
+    clearInterval(tick);
+  }
   status.textContent = d.ok ? '已生成,刷新查看' : ('失败: ' + d.error);
-  if (d.ok) setTimeout(() => location.reload(), 1500);
+  if (d.ok) setTimeout(() => location.reload(), 1200);
 }
 
 function lockActions(on) {
