@@ -2,8 +2,8 @@ import time
 
 from django.core.management.base import BaseCommand, CommandError
 
-from jiansu_logistics.forwarders import portal
-from jiansu_logistics.forwarders.sites import DEFAULT_SITE, FORWARDERS
+from jiansu_logistics.forwarders import didadi, gateway, portal
+from jiansu_logistics.forwarders.sites import DEFAULT_SITE, DIDADI_SITE, FORWARDERS
 
 # 这些状态平台通常不允许取消,先拦住,别白打接口
 BLOCKED_STATES = ("已收货", "转运中", "已签收", "退件", "已取消", "已发货")
@@ -13,15 +13,18 @@ class Command(BaseCommand):
     help = "取消货代运单。必须 --confirm <运单号>(平台可能拒,如已收货)"
 
     def add_arguments(self, parser):
-        parser.add_argument("--site", default=DEFAULT_SITE, choices=list(FORWARDERS))
+        parser.add_argument("--site", default=DEFAULT_SITE,
+                            choices=list(FORWARDERS) + [DIDADI_SITE])
         parser.add_argument("--sn", required=True, help="货代运单号")
         parser.add_argument("--confirm", default="", help="确认闸:原样输运单号")
 
     def handle(self, *args, site: str, sn: str, confirm: str, **opts):
         try:
-            hit = portal.find_by_sn(site, sn)
+            hit = gateway.find_by_sn(site, sn)
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n先跑: fw_login --site {site}")
+        except RuntimeError as e:
+            raise CommandError(f"{site}: {e}")
         if not hit:
             raise CommandError(f"{site} 查不到运单 {sn}")
         state = hit.get("最新轨迹") or ""
@@ -35,7 +38,10 @@ class Command(BaseCommand):
         if confirm != hit["运单号"]:
             raise CommandError(f"确认闸不匹配:--confirm {hit['运单号']}")
         try:
-            ok, msg = portal.cancel_shipment(site, hit["_id"])
+            if site == DIDADI_SITE:
+                ok, msg = didadi.cancel([hit["_id"]])
+            else:
+                ok, msg = portal.cancel_shipment(site, hit["_id"])
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n先跑: fw_login --site {site}")
         if not ok:
@@ -44,7 +50,13 @@ class Command(BaseCommand):
         # 接口说成功 ≠ 真取消:回查「已取消」页签(有的平台只是受理,或根本不支持)
         for _ in range(3):
             try:
-                if portal.is_cancelled(site, hit["运单号"]):
+                if site == DIDADI_SITE:
+                    cur = didadi.find_by_sn(hit["运单号"]) or {}
+                    if "取消" in (cur.get("最新轨迹") or ""):
+                        self.stdout.write(self.style.SUCCESS(
+                            f"已取消 {hit['运单号']} {msg}".rstrip()))
+                        return
+                elif portal.is_cancelled(site, hit["运单号"]):
                     self.stdout.write(self.style.SUCCESS(
                         f"已取消 {hit['运单号']} {msg}".rstrip()))
                     return

@@ -216,6 +216,21 @@ def download_labels(ids: list, out_dir: Path, template: str = "",
     return dst
 
 
+def cancel(ids: list) -> tuple[bool, str]:
+    """取消(彻底删除)订单;仅草稿/已预报状态通常允许。"""
+    u, p = _creds()
+    st = _state() or _login(u, p)
+    s = _session(st)
+    r = s.post(API + "/oms/ordermanage/delete", data={
+        "ids": json.dumps([int(i) for i in ids]), "custIds": "[]"}, timeout=30)
+    try:
+        d = r.json()
+    except ValueError:
+        return False, f"返回非 JSON: {r.text[:120]}"
+    ok = d.get("result_code") in (0, 200)
+    return ok, str(d.get("message") or "")
+
+
 def invoice_rows(detail_body: dict) -> list[dict]:
     """订单详情 → 发票行(中文品名/HS/申报价/材质/用途/品牌/链接/FBA)。"""
     out = []
