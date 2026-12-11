@@ -116,6 +116,19 @@ def _early_labels(plan_seq: str, shipment_ids: list[str]) -> str:
     return f"FBA标签已缓存 {path}" if path else f"FBA标签没拉到(下单前重试): {err}"
 
 
+def _kick_labels(plan_seq: str, shipment_ids: list[str]) -> str:
+    """标签下载放进后台线程,确认请求不再为它干等;失败不阻塞分仓。"""
+    if not shipment_ids:
+        return ""
+    def _run():
+        try:
+            _early_labels(plan_seq, shipment_ids)
+        except Exception:  # noqa: BLE001
+            pass
+    threading.Thread(target=_run, name=f"labels-{plan_seq}", daemon=True).start()
+    return "FBA标签后台拉取中"
+
+
 def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
     """确认分仓方案(写操作,调用方带人工闸)。
     报错后回查:已有 ACCEPTED 方案 = 其实确认成功,只捎带原因。"""
@@ -127,7 +140,7 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
         return None, f"方案 {str(option_id)[:8]}… 不存在(列表可能已刷新,重新进入页面)"
     if is_accepted(option["status"]):
         _mark_accepted(plan_seq, option_id)
-        note = _early_labels(plan_seq, option.get("shipment_ids") or shipment_ids)
+        note = _kick_labels(plan_seq, option.get("shipment_ids") or shipment_ids)
         return {"already": True,
                 "note": ";".join(x for x in ("该方案已是 ACCEPTED,无需重复确认", note) if x)}, None
     if not shipment_ids:
@@ -148,14 +161,14 @@ def confirm_placement(plan_seq: str, option_id: str, shipment_ids: list[str]):
                     if is_accepted(o["status"]) and o["id"] == option_id]
         if accepted:
             _mark_accepted(plan_seq, option_id)
-            note = _early_labels(plan_seq, shipment_ids)
+            note = _kick_labels(plan_seq, shipment_ids)
             return {"already": False,
                     "note": ";".join(x for x in (
                         f"其实已确认生效(提交后等结果时报错: {err})", note) if x)}, None
         return None, err
     _mark_accepted(plan_seq, option_id)
     return {"inbound_plan_id": view["inbound_plan_id"],
-            "note": _early_labels(plan_seq, shipment_ids)}, None
+            "note": _kick_labels(plan_seq, shipment_ids)}, None
 
 
 def options_with_warehouse(options: list[dict], wh: str) -> list[dict]:

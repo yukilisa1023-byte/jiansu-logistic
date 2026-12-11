@@ -479,10 +479,14 @@ def placement_generate_view(request):
     err = sp_ops.require_confirm(str(body.get("confirm") or ""), {plan})
     if err:
         return JsonResponse({"ok": False, "error": err})
+    import time as _time
+    t0 = _time.time()
     _, err = placement_ops.generate_placement(plan)
+    print(f"[placement.generate] {plan} {_time.time()-t0:.1f}s err={err}", flush=True)
     if err:
         return JsonResponse({"ok": False, "error": err})
-    _audit(request, "placement.generate", plan)
+    _audit(request, "placement.generate", plan,
+           detail=f"{_time.time()-t0:.1f}s")
     return JsonResponse({"ok": True})
 
 
@@ -510,14 +514,16 @@ def placement_confirm_view(request):
             return JsonResponse({"ok": False,
                                  "error": f"目标仓 {target} 未覆盖方案全部货件"
                                           f"(实际 {','.join(sorted(whs))}),先刷仓库"})
+    import time as _time
+    t0 = _time.time()
     print(f"[confirm] plan={plan} option={body.get('option_id')} ships={body.get('shipment_ids')}", flush=True)
     result, err = placement_ops.confirm_placement(
         plan, str(body.get("option_id") or ""), body.get("shipment_ids") or [])
-    print(f"[confirm] done err={err}", flush=True)
+    print(f"[confirm] done {_time.time()-t0:.1f}s err={err}", flush=True)
     if err:
         return JsonResponse({"ok": False, "error": err})
     _audit(request, "placement.confirm", plan,
-           detail=str(body.get("option_id") or ""),
+           detail=f"{body.get('option_id') or ''} {_time.time()-t0:.1f}s",
            after={"shipment_ids": body.get("shipment_ids") or [],
                   "note": result.get("note") or ""})
     return JsonResponse({"ok": True, "note": result.get("note") or "",
