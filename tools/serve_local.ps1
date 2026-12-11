@@ -30,6 +30,23 @@ try {
     # Tunnel failure must not block the web UI; Lingxing calls will show errors.
 }
 
+# --- 1b) Reverse tunnel for the AstrBot quote bridge ---
+# Server's WeChat bot posts quote Excel to http://127.0.0.1:18010/quotes/bot/;
+# this forwards it back to the local Django on 8010. A duplicate start exits
+# harmlessly (ExitOnForwardFailure) while the existing tunnel keeps running.
+try {
+    $key = Join-Path $env:USERPROFILE '.ssh\aliyun_key'
+    $gitSsh = 'C:\Program Files\Git\usr\bin\ssh.exe'
+    $winSsh = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
+    $revSsh = if (Test-Path $gitSsh) { $gitSsh } else { $winSsh }
+    Start-Process -FilePath $revSsh -WindowStyle Hidden -ArgumentList @(
+        '-i', $key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+        '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes',
+        '-N', '-R', '127.0.0.1:18010:127.0.0.1:8010', 'root@120.24.36.83')
+} catch {
+    # Keep the web UI up even if the bot tunnel cannot start.
+}
+
 # --- 2) Django via waitress ---
 # threads=16:领星/货代单请求慢,线程太少时几个长请求就把页面全堵死
 $env:DJANGO_DEBUG = '0'

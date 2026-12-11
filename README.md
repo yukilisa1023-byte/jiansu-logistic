@@ -355,6 +355,8 @@ uv run python manage.py quotes_channel_match                    # 报价渠道�
 
 ### AstrBot 收报价 webhook
 
+服务器上的 AstrBot 插件把私聊收到的报价文本/xlsx 转发到 `http://127.0.0.1:18010/quotes/bot/`。18010 由本机反向 SSH 隧道映射到本地 8010(`tools/serve_local.ps1` 随服务启动,`ssh -R 127.0.0.1:18010:127.0.0.1:8010`);隧道断了 bot 上传会失败,重启本地服务即可恢复。发 xlsx 不用带关键词;文本消息需含「报价/价格/渠道/承运/截单」。
+
 ```http
 POST /quotes/bot/
 X-Bot-Token: <WECHAT_BOT_TOKEN>
