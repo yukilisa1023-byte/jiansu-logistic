@@ -35,14 +35,28 @@ def _route(dest_id: int, channel: str, override: str) -> str:
     rs = didadi.routes(dest_id)
     if override:
         return override
-    toks = [t for t in channel.replace("（", " ").replace("）", " ").split() if len(t) >= 2]
+    tax_self = any(k in channel for k in ("自税", "递延"))
+    tax_incl = "包税" in channel
+    mode = next((m for m in ("卡航", "海运", "铁路", "空运") if m in channel), "")
+    deliver = "快递派" if "快递派" in channel else ("卡派" if "卡派" in channel else "")
+    region = "华南" if "华南" in channel else ("华东" if "华东" in channel else "")
     best, score = None, 0
     for r in rs:
         text = f"{r.get('code')} {r.get('name')} {r.get('nameCn')}"
-        s = sum(1 for t in toks if t in text)
+        s = 0
+        if tax_self and ("递延" in text or "(ZS)" in text):
+            s += 3
+        elif tax_incl and ("包税" in text or "(BS)" in text):
+            s += 3
+        if mode and mode in text:
+            s += 2
+        if deliver and deliver in text:
+            s += 1
+        if region and region in text:
+            s += 1
         if s > score:
             best, score = r.get("code") or r.get("name"), s
-    if not best or score < 2:
+    if not best or score < 4:
         raise CommandError(f"匹配不到路线(score={score});用 --route 指定。渠道={channel}")
     return best
 
@@ -54,7 +68,7 @@ class Command(BaseCommand):
         parser.add_argument("--plan", required=True)
         parser.add_argument("--route", default="", help="指定路线代码;空=按渠道名自动匹配")
         parser.add_argument("--customer", default="SZADSM")
-        parser.add_argument("--customs-mode", default="D类", help="报关方式(平台维护值)")
+        parser.add_argument("--customs-mode", default="代理报关", help="报关方式(平台维护值,历史单=代理报关)")
         parser.add_argument("--clearance", default="包税", help="清关方式(平台维护值)")
         parser.add_argument("--out", default="")
         parser.add_argument("--apply", action="store_true")
@@ -92,8 +106,15 @@ class Command(BaseCommand):
         if not wh_row:
             raise CommandError(f"嘀嗒嘀仓库表找不到 {wh}/{country}")
         provider = plan_provider(plan)
-        route = _route(wh_row.get("destId"), next(
-            (it.logistics_name for it in PlanItem.objects.filter(plan__seq=plan) if it.logistics_name), ""), opts["route"])
+        first = PlanItem.objects.filter(plan__seq=plan).first()
+        channel = (getattr(first, "logistics_name", "") or "")
+        wh_name = str(((first.raw_json or {}).get("wname") if first else "") or "")
+        if "华南" not in channel and "华东" not in channel:
+            if "深圳" in wh_name or "广州" in wh_name:
+                channel += " 华南"
+            elif "上海" in wh_name or "宁波" in wh_name:
+                channel += " 华东"
+        route = _route(wh_row.get("destId"), channel, opts["route"])
 
         wb = openpyxl.load_workbook(TEMPLATE)
         ws = wb.worksheets[0]
