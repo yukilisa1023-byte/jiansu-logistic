@@ -6,7 +6,7 @@
 import re
 from pathlib import Path
 
-from .raw_common import parse_weight_header
+from .raw_common import WEIGHT_HINT, parse_weight_header
 from .raw_importer import (
     _countries, _load_sheets, _mode, _num, _text, _transit,
 )
@@ -23,7 +23,10 @@ def _weight(text: str):
 
 
 def _weights(row: list[str]):
-    items = [(i, *_weight(h)) for i, h in enumerate(row) if _weight(h)]
+    # 只认带 KG/公斤/内/+/≥ 提示的单元格为重量表头;
+    # 纯数字(13、12.4)是数据行价格,parse_weight_header 会把它当单值表头
+    items = [(i, *_weight(h)) for i, h in enumerate(row)
+             if WEIGHT_HINT.search(h) and _weight(h)]
     out = []
     for n, (col, lo, hi) in enumerate(items):
         if hi is None and n + 1 < len(items) and items[n + 1][1] > lo:

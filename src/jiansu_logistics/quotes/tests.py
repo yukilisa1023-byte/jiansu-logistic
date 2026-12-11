@@ -286,6 +286,15 @@ class RawParserTests(TestCase):
         self.assertEqual(raw_importer._countries("德国、法国"), ["DE", "FR"])
         self.assertEqual(raw_importer._transit("8-12 天"), (8, 12))
 
+    def test_price_cells_not_mistaken_for_weight_headers(self) -> None:
+        from jiansu_logistics.quotes import raw_providers
+        # 数据行价格(13/12.4)不能被 parse_weight_header 当单值表头
+        self.assertEqual(raw_providers._weights(["德国", "13", "13", "12.4", "12.2"]), [])
+        self.assertEqual(
+            [w[1] for w in raw_providers._weights(
+                ["国家/重量", "21-45KG", "46-100KG", "101KG", "1001KG+"])],
+            [21.0, 46.0, 101.0, 1001.0])
+
     def test_unknown_structure_returns_empty(self) -> None:
         import openpyxl
         wb = openpyxl.Workbook()

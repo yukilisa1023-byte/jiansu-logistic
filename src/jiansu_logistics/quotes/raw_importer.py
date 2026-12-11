@@ -232,7 +232,8 @@ def parse_raw_quote(path: Path, carrier: str = "") -> list[dict]:
     # 认出货代但版式未登记 → 通用块解析兜底;仍读不到就返回空让调用方存档
     known = {"顺丰": "顺丰", "纽酷": "纽酷国际", "乐天": "乐天集运",
              "新启天": "新启天", "胜云": "胜云国际", "欧克": "欧克",
-             "顺利速运": "欧克国际", "百易": "百易"}
+             "顺利速运": "欧克国际", "百易": "百易",
+             "英美跨境": "英美跨境"}
     for token, carrier_name in known.items():
         if token in name:
             return raw_nextsls.parse_generic_blocks(path, carrier_name)
