@@ -396,6 +396,8 @@ uv run python manage.py sync_master --only products   # 产品基础列表
 uv run python manage.py products_detail --all         # 领星详情:净重/箱规/描述/辅料
 uv run python manage.py products_link                 # 计划明细 → MSKU 映射
 uv run python manage.py customs_scan                  # 扫 Desktop\货件信息\<货代>\*.xls 首行 → 报关行
+uv run python manage.py customs_backfill_family       # 同系列继承品名/HS/申报价/材质等(默认 dry-run,--apply 写入,checked=suspect)
+uv run python manage.py customs_harvest_invoices --dir "C:\Users\admin\Desktop\货件信息"   # 从历史发票回收(只认带 SKU 列的行;--apply 写入)
 uv run python manage.py products_show --sku X         # 单 SKU 全貌
 uv run python manage.py products_gaps                 # 缺口
 uv run python manage.py products_verdict --file <文件> --sku X --verdict accept|reject   # 单行文件

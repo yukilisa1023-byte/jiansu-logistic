@@ -396,4 +396,42 @@ class DeclarationPrefillTest(TestCase):
         self.assertEqual(resolve_customs("S1", "欧克", "DE").name_cn, "y")
 
 
+class HarvestHelperTest(SimpleTestCase):
+    def test_material_keeps_one_main_ingredient(self) -> None:
+        from .management.commands.customs_harvest_invoices import main_material
+        self.assertEqual(main_material("15% 羊毛，15% 锦纶，70% 聚酯纤维"), "羊毛")
+        self.assertEqual(main_material("TPU+PC"), "TPU")
+        self.assertEqual(main_material("尼龙,SBR,聚酯纤维"), "尼龙")
+        self.assertEqual(main_material(""), "")
+
+    def test_name_related_filters_template_leftovers(self) -> None:
+        from .management.commands.customs_harvest_invoices import _name_related
+        self.assertTrue(_name_related("物流下单发票-滑雪运动袜.xlsx", "及膝针织滑雪运动袜"))
+        self.assertFalse(_name_related("物流下单发票-滑雪镜.xlsx", "及膝针织滑雪运动袜"))
+
+
+class FamilyBackfillTest(TestCase):
+    def test_inherits_uniform_family_and_skips_conflict(self) -> None:
+        from django.core.management import call_command
+        from jiansu_logistics.lingxing.models import Product
+        for i, sku in enumerate(("A-B-01", "A-B-02", "C-D-01", "C-D-02", "C-D-03")):
+            Product.objects.create(lingxing_id=i + 1, sku=sku)
+        Customs.objects.create(sku="A-B-01", provider="", country="DE",
+                               name_cn="耳塞", hs_code="4016100090",
+                               price=Decimal("1.5"), material="硅胶",
+                               brand="tekkapoi")
+        Customs.objects.create(sku="C-D-01", provider="", country="DE",
+                               name_cn="甲", hs_code="111", price=Decimal("1"))
+        Customs.objects.create(sku="C-D-02", provider="", country="DE",
+                               name_cn="乙", hs_code="222", price=Decimal("2"))
+        call_command("customs_backfill_family", apply=True, stdout=io.StringIO())
+        got = Customs.objects.filter(sku="A-B-02", country="DE").first()
+        self.assertIsNotNone(got)
+        self.assertEqual(got.hs_code, "4016100090")
+        self.assertEqual(got.material, "硅胶")
+        self.assertEqual(got.brand, "tekkapoi")
+        self.assertEqual(got.checked, "suspect")
+        self.assertFalse(Customs.objects.filter(sku="C-D-03", country="DE").exists())
+
+
 
