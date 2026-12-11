@@ -46,6 +46,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--site", default="", help="只跑某家;空=全部已接入")
         parser.add_argument("--limit", type=int, default=30, help="每家最多查多少运单")
+        parser.add_argument("--fba", default="", help="只查这些 FBA(逗号分隔)")
         parser.add_argument("--apply", action="store_true")
 
     def handle(self, *args, **opts):
@@ -75,7 +76,15 @@ class Command(BaseCommand):
                 continue
             provider = norm_provider(site)
             try:
-                rows = portal.all_shipments(site, size=50)[:opts["limit"]]
+                if opts["fba"]:
+                    rows, seen = [], set()
+                    for fba in [x.strip() for x in opts["fba"].split(",") if x.strip()]:
+                        for r in portal.find_by_fba(site, fba, include_cancelled=True):
+                            if r["运单号"] not in seen:
+                                seen.add(r["运单号"])
+                                rows.append(r)
+                else:
+                    rows = portal.all_shipments(site, size=50)[:opts["limit"]]
             except portal.SessionExpired:
                 stats.append(f"{site}: 会话失效,先 fw_login --site {site}")
                 continue
