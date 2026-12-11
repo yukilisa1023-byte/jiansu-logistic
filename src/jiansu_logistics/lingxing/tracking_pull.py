@@ -5,8 +5,9 @@
 """
 from concurrent.futures import ThreadPoolExecutor
 
-from jiansu_logistics.forwarders import portal, session
-from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
+from jiansu_logistics.forwarders import gateway, portal, session
+from jiansu_logistics.forwarders.sites import (DIDADI_SITE, site_for_provider,
+                                               unknown_site_hint)
 from jiansu_logistics.products.invoice_ops import plan_context, plan_provider
 
 
@@ -17,16 +18,22 @@ def pull_one(plan: str, fba: str) -> dict:
     if not site:
         return {"fba": fba, "error": unknown_site_hint(provider)}
     try:
-        rows = session.call(site, lambda: portal.find_by_fba(site, fba))
+        if site == DIDADI_SITE:
+            rows = gateway.find_by_fba(site, fba)
+        else:
+            rows = session.call(site, lambda: portal.find_by_fba(site, fba))
         if not rows:
             return {"fba": fba, "site": site,
                     "error": "货代平台查不到,可能还没下单"}
         sn = (rows[0].get("运单号") or "").strip()
         if not sn:
             return {"fba": fba, "site": site, "error": "货代返回的运单号为空"}
-        boxes = session.call(
-            site, lambda: portal.box_tracking_map(site, sn,
-                                                  row_id=rows[0].get("_id")))
+        if site == DIDADI_SITE:
+            boxes = gateway.box_tracking_map(site, sn, row_id=rows[0].get("_id"))
+        else:
+            boxes = session.call(
+                site, lambda: portal.box_tracking_map(site, sn,
+                                                      row_id=rows[0].get("_id")))
     except portal.SessionExpired as e:
         return {"fba": fba, "site": site,
                 "error": f"{e};自动重登失败,先到「货代」页登录 {site}"}

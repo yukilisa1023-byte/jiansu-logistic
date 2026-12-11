@@ -202,7 +202,10 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
     from . import sp_ops
     from .models import Shipment
     sp_sns = _sp_sns(live_items)
-    if not sp_sns:
+    # 发货单在追踪码回填后才该生成;还没追踪码时不提前报「未关联发货单」
+    has_tracking = bool(forwarder) and any(
+        (pulled.get(f) or {}).get("pairs") for f in fba_list)
+    if not sp_sns and has_tracking:
         add("warn", "发货单", False, "计划未关联发货单(未建/已删除)")
     for sn in sp_sns:
         detail, derr = client.call(sp_ops.DETAIL, {"shipment_sn": sn})
