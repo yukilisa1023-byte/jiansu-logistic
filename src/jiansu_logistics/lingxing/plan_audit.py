@@ -96,10 +96,17 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
     all_gaps, _notes = sp_ops.stock_audit(need_items, wid=wid)
     goods_gaps = [g for g in all_gaps if g.get("kind") != "aux"]
     aux_gaps = [g for g in all_gaps if g.get("kind") == "aux"]
-    add("err" if goods_gaps else "ok", "商品库存", not goods_gaps,
+    # 库存缺货只影响「发货单/发货」阶段;货代下单之前不报红
+    from .status import plan_stages as _ps
+    _stage = next((r.get("stage") for r in _ps(300, days=None)
+                   if r.get("plan") == plan_seq), "")
+    _early = _stage in ("待建STA", "待装箱", "待分仓", "待分仓确认",
+                        "待货代下单", "待同步", "待下单/待同步")
+    add("ok" if (not goods_gaps or _early) else "err", "商品库存",
+        (not goods_gaps) or _early,
         ("; ".join(f"{g['sku']} 需{g['need']} 可用{g['available']}"
                    f" 锁定{g['locked']} 缺{g['gap']}" for g in goods_gaps[:4])
-         + "; 补货/调拨到发货仓后重试(领星 库存管理)")
+         + ("(到发货单阶段再补货)" if _early else "; 补货/调拨到发货仓后重试(领星 库存管理)"))
         if goods_gaps else "够用")
     aux_notes = []
     if need_items and not aux_gaps:
@@ -154,7 +161,10 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
         accepted = [o for o in (view or {}).get("options") or []
                     if is_accepted(o.get("status"))] if not verr else []
         if verr:
-            add("warn", "分仓实时", False, f"读分仓方案失败: {verr}")
+            if any(k in str(verr) for k in ("3001008", "too frequently", "too frequent")):
+                add("ok", "分仓实时", True, "接口限流,稍后刷新再查")
+            else:
+                add("warn", "分仓实时", False, f"读分仓方案失败: {verr}")
         elif not accepted:
             add("err", "分仓实时", False, "实时没有已确认分仓方案")
         else:
@@ -187,6 +197,8 @@ def audit_plan_online(plan_seq: str, forwarder: bool = True) -> list[dict]:
         for fba in fba_list:
             info = pulled.get(fba) or {}
             if info.get("error"):
+                if _early and "查不到" in str(info["error"]):
+                    continue      # 还没下单,不是问题
                 add("warn", f"货代下单 {fba[-6:]}", False, info["error"])
                 continue
             sn = info.get("sn") or ""
