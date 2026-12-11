@@ -22,6 +22,10 @@ TK-Black_L、TK-White_M、earpk2
 入口:`/lingxing/customs-missing/?plan=RP…` 或商品库/后台;补完一次后同 SKU×国家 自动复用。
 回填/回收命令:`customs_backfill_family`、`customs_harvest_invoices`、`customs_harvest_forwarders`。
 
+## 嘀嗒嘀接入(未完成)
+
+嘀嗒嘀是独立 SaaS(`https://vip.mydidadi.com`,API 前缀 `/tms-saas-oms/`),不是 nextsls 系。登录可通,但 order/list 直接调用返回「提交数据不合法,协议参数」,需要按它自己的请求协议做适配(登录态、订单查询、详情/发票、标签)。账号由用户提供(不入库)。
+
 ## 其他未决
 
 - `/admin/` Django 后台是否统一「宣纸台账」皮肤：用户未答，不做。
