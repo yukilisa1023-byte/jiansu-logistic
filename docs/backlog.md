@@ -22,9 +22,14 @@ TK-Black_L、TK-White_M、earpk2
 入口:`/lingxing/customs-missing/?plan=RP…` 或商品库/后台;补完一次后同 SKU×国家 自动复用。
 回填/回收命令:`customs_backfill_family`、`customs_harvest_invoices`、`customs_harvest_forwarders`。
 
-## 嘀嗒嘀接入(未完成)
+## 嘀嗒嘀接入(适配器已完成,未接页面/查单)
 
-嘀嗒嘀是独立 SaaS(`https://vip.mydidadi.com`,API 前缀 `/tms-saas-oms/`),不是 nextsls 系。登录可通,但 order/list 直接调用返回「提交数据不合法,协议参数」,需要按它自己的请求协议做适配(登录态、订单查询、详情/发票、标签)。账号由用户提供(不入库)。
+独立 SaaS(`https://vip.mydidadi.com`,API `/tms-saas-oms/`)。已实现 `forwarders/didadi.py`:
+- 全局 Python Playwright 登录取 token(sessionStorage 内的 token 由页面请求带出),状态存 `.ydt_state.didadi.json`
+- 订单列表 `/dedicateline/order/manage/list`、详情 `/detail?orderId=`、发票行解析(中文品名/HS/申报价/材质/用途/品牌/规格/链接/FBA)
+- 回收命令 `customs_harvest_didadi`(账号读 `.env DIDADI_USERNAME/DIDADI_PASSWORD`)
+- 现有 26 单 FBA 均不在本地计划明细(历史已清),无法关联 SKU;新单会走 FBA→PlanItem 映射
+- 未接:framing 页面的查单/追踪/标签操作(需再接 pipeline 层)
 
 ## 其他未决
 

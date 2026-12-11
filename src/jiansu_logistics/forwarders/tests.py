@@ -434,3 +434,22 @@ class ParseFailClosedTest(TestCase):
             "dataSource": [{"shipment_number": "YDT1", "shipment_id": "<br>YDT1<br>XB-1",
                             "to_address_country": "", "last_tracking": ""}]}}}})
         self.assertEqual(rows[0]["FBA货件号"], "")  # 非 FBA 不当 FBA 兜底
+
+
+class DidadiParseTest(SimpleTestCase):
+    def test_invoice_rows_from_detail(self) -> None:
+        from . import didadi
+        body = {"orderPacklists": [{"fbaNo": "FBA15LY8HBF3", "invoiceList": [{
+            "descr_name": "自行车坐垫", "e_descr_namee": "Bicycle saddle",
+            "hs_code": "8714950000", "price": 5.0, "qty": 20,
+            "material": "PU，Plastic，Foam", "uses": "骑行/cycling",
+            "brand": "无", "specs": "无",
+            "transactionUrl": "https://www.amazon.de/dp/B0GL1WNCK9"}]}]}
+        rows = didadi.invoice_rows(body)
+        self.assertEqual(len(rows), 1)
+        r = rows[0]
+        self.assertEqual(r["fba"], "FBA15LY8HBF3")
+        self.assertEqual(r["name_zh"], "自行车坐垫")
+        self.assertEqual(r["hs_code"], "8714950000")
+        self.assertEqual(str(r["price"]), "5.0")
+        self.assertEqual(r["link"], "https://www.amazon.de/dp/B0GL1WNCK9")
