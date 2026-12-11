@@ -278,6 +278,10 @@ def _plan_fba_list(plan: str) -> list[str]:
 
 
 def _missing_rows(plan: str, fba: str) -> list[dict]:
+    from jiansu_logistics.products.declaration import declaration_from_product
+    from jiansu_logistics.products.invoice_ops import plan_provider
+
+    prov = plan_provider(plan) if plan else ""
     items = PlanItem.objects.filter(plan__seq=plan) if plan else PlanItem.objects.none()
     seen, rows = set(), []
     for it in items:
@@ -289,17 +293,34 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
         country = NATION_CODE.get(it.nation or "", "")
         cus = (Customs.objects.filter(sku=it.sku, country=country).first()
                if country else Customs.objects.filter(sku=it.sku).first())
+        product = Product.objects.filter(sku=it.sku).first()
+        dec = declaration_from_product(product)
+        # 只做预填:已有报关行 > 商品档案报关信息 > 商品名;表单仍要求精确报关行
+        name = ((cus and cus.name_cn) or dec["name_cn"] or "")
+        hs = ((cus and cus.hs_code) or dec["hs_code"] or "")
+        price = (cus.price if cus and cus.price is not None else dec["price"])
+        note = ""
+        if not name and it.product_name:
+            note = "中文品名按商品名预填,请核对"
+        elif dec["name_cn"] or dec["hs_code"] or dec["price"] is not None:
+            note = "品名/HS/单价来自商品档案,请核对"
         missing = []
-        if not cus or not cus.name_cn:
+        if not name:
             missing.append("中文品名")
-        if not cus or not cus.hs_code:
+        if not hs:
             missing.append("海关编码")
-        if not cus or cus.price is None:
+        if price is None:
             missing.append("申报单价")
+        if not cus and not missing:
+            missing.append("报关行(预填后保存)")   # 字段齐但还没有精确行
         if missing:
             rows.append({"sku": it.sku, "name": it.product_name,
                          "country": country, "nation": it.nation,
-                         "cus": cus, "missing": missing})
+                         "cus": cus, "missing": missing,
+                         "provider": (cus and cus.provider) or prov or "manual",
+                         "prefill": {"name_cn": name or it.product_name or "",
+                                     "hs_code": hs, "price": price},
+                         "prefill_note": note})
     return rows
 
 

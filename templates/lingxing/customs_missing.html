@@ -32,7 +32,7 @@
   {% for r in rows %}
     <tr>
       <td>{{ r.sku }}</td><td>{{ r.name }}</td><td>{{ r.nation }}({{ r.country }})</td>
-      <td>{% if r.cus %}{{ r.cus.name_cn|default:"-" }} / {{ r.cus.hs_code|default:"-" }} / {{ r.cus.price|default:"-" }}{% else %}<span class="muted">无</span>{% endif %}</td>
+      <td>{% if r.cus %}{{ r.cus.name_cn|default:"-" }} / {{ r.cus.hs_code|default:"-" }} / {{ r.cus.price|default:"-" }}{% elif r.prefill.name_cn or r.prefill.hs_code %}<span class="muted">预填(未落报关行)</span>{% else %}<span class="muted">无</span>{% endif %}</td>
       <td>{% for m in r.missing %}<span class="warn">{{ m }}</span>{% if not forloop.last %}、{% endif %}{% endfor %}</td>
       <td><a href="#fill-{{ forloop.counter }}">去补</a></td>
     </tr>
@@ -46,28 +46,29 @@
 {% for r in rows %}
 <details class="panel" id="fill-{{ forloop.counter }}">
   <summary><b>{{ r.sku }}</b> · {{ r.name }} · <span class="warn">缺 {{ r.missing|join:"、" }}</span></summary>
+  {% if r.prefill_note %}<p class="muted">{{ r.prefill_note }}</p>{% endif %}
   <form method="post" style="margin-top:.5rem">
     {% csrf_token %}
     <input type="hidden" name="plan" value="{{ plan }}">
     <input type="hidden" name="fba" value="{{ fba }}">
     <input type="hidden" name="sku" value="{{ r.sku }}">
     <input type="hidden" name="country" value="{{ r.country }}">
-    <input type="hidden" name="provider" value="{{ r.cus.provider|default:'manual' }}">
+    <input type="hidden" name="provider" value="{{ r.provider }}">
     <table class="kv">
       <tbody>
         <tr>
           <th>中文品名*{% if '中文品名' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
-          <td><input name="name_cn" required size="30" value="{{ r.cus.name_cn|default:'' }}"
+          <td><input name="name_cn" required size="30" value="{{ r.prefill.name_cn|default:'' }}"
                      {% if '中文品名' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
           <th>海关编码*{% if '海关编码' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
-          <td><input name="hs_code" required size="14" value="{{ r.cus.hs_code|default:'' }}"
+          <td><input name="hs_code" required size="14" value="{{ r.prefill.hs_code|default:'' }}"
                      {% if '海关编码' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
         </tr>
         <tr>
           <th>申报单价*{% if '申报单价' in r.missing %} <span class="warn">缺</span>{% endif %}</th>
-          <td><input name="price" required size="8" value="{{ r.cus.price|default_if_none:'' }}"
+          <td><input name="price" required size="8" value="{{ r.prefill.price|default_if_none:'' }}"
                      {% if '申报单价' in r.missing %}style="border-color:var(--warn)"{% endif %}></td>
-          <th>货代</th><td class="muted">{{ r.cus.provider|default:"manual" }}</td>
+          <th>货代</th><td class="muted">{{ r.provider }}</td>
         </tr>
       </tbody>
     </table>

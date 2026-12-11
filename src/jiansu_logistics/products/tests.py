@@ -368,4 +368,30 @@ class MatchFileTest(TestCase):
         self.assertEqual(len(bad), 1)
 
 
+class DeclarationPrefillTest(TestCase):
+    def test_parse_declaration_from_raw(self) -> None:
+        from types import SimpleNamespace
+        from .declaration import declaration_complete, declaration_from_product
+        p = SimpleNamespace(raw_json={"declaration": {
+            "customs_export_name": "滑雪镜",
+            "customs_declaration_hs_code": "9004100000",
+            "customs_import_price": "1.5",
+            "customs_import_price_currency": "USD"}})
+        dec = declaration_from_product(p)
+        self.assertEqual(dec["name_cn"], "滑雪镜")
+        self.assertEqual(dec["hs_code"], "9004100000")
+        self.assertEqual(dec["price"], Decimal("1.5"))
+        self.assertTrue(declaration_complete(dec))
+
+    def test_resolve_customs_still_requires_exact_provider_country(self) -> None:
+        from .invoice_ops import resolve_customs
+        # 全局默认行(provider 空)不能兜底,精确命中规则不变
+        Customs.objects.create(sku="S1", provider="", country="", src="lingxing",
+                               name_cn="x", hs_code="1", price=Decimal("1"))
+        self.assertIsNone(resolve_customs("S1", "欧克", "DE"))
+        Customs.objects.create(sku="S1", provider="欧克", country="DE",
+                               name_cn="x", hs_code="1", price=Decimal("1"))
+        self.assertIsNotNone(resolve_customs("S1", "欧克", "DE"))
+
+
 
