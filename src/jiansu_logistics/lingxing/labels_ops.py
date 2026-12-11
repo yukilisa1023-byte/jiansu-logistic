@@ -31,9 +31,25 @@ def fetch_labels(shipment_ids, page_type: str = PAGE_THERMAL_100, kind: str = "b
     return base64.b64decode(b64), None
 
 
+def _fba_ids(plan_seq: str, shipment_ids) -> list[str]:
+    """printFbaLabels 要 FBA 货件号(FBA…),内部 shipmentId(shb…)会报 data不能为空。"""
+    ids = [shipment_ids] if isinstance(shipment_ids, str) else list(shipment_ids)
+    if all(str(x).startswith("FBA") for x in ids):
+        return ids
+    from . import packing_ops, sta_ops
+    link, err = packing_ops.sta_link(plan_seq)
+    if err:
+        return ids
+    detail, _e = sta_ops.fetch_detail(link["sid"], link["inbound_plan_id"])
+    mp = {s.get("shipmentId"): s.get("shipmentConfirmationId")
+          for s in (detail or {}).get("shipmentList") or []}
+    return [mp.get(x) or x for x in ids]
+
+
 def save_labels(plan_seq: str, shipment_ids, out_dir: Path | None = None,
                 page_type: str = PAGE_THERMAL_100, kind: str = "box"):
     """落盘到 data/labels/<批次号>/。返回 (路径, 错误串)。"""
+    shipment_ids = _fba_ids(plan_seq, shipment_ids)
     pdf, err = fetch_labels(shipment_ids, page_type, kind)
     if err:
         return None, err
