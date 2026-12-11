@@ -29,7 +29,8 @@ TK-Black_L、TK-White_M、earpk2
 - 查单:`fw_query --site 嘀嗒嘀 --fba …`(订单 list 本地筛 FBA,详情取逐箱追踪码)
 - 追踪:`pipeline_track` 已接(gateway 派发);标签:`fw_label`/`pipeline_labels` 已接(打印接口 type=LABEL&id=304 专线面单-有fba,可用 `.env DIDADI_LABEL_TPL` 换模板)
 - 回收:`customs_harvest_didadi`
-- 未接:**下单(fw_import)/取消**;现有历史单 FBA 不在计划明细,旧单无法映射 SKU
+- 下单:官方「专线单票导入」模板已下载(`data/templates/嘀嗒嘀_专线单票导入模板.xlsx`);上传接口 `/dedicateline/order/upload/dedicatedInvocie` **上传即导入**,`get/invoice` 轮询 status 12=成功/11=逐行错误;`didadi_import --file --apply` 已实现。**自动生成模板还未做**:需要「指定路线」代码(模板示例 NTEST001;历史订单里字段叫 hubInCode,如 S-EU01S)与客户编码 SZADSM 的维护值,以及 FBA 仓库收件人/图片/链接必须与平台记录一致。
+- 取消已接 `fw_cancel --site 嘀嗒嘀`;现有历史单 FBA 不在计划明细,旧单无法映射 SKU
 
 ## 其他未决
 
