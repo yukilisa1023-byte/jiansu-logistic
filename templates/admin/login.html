@@ -8,20 +8,27 @@
 <link rel="stylesheet" href="{% static 'app.css' %}">
 </head>
 <body class="login-body">
-<main class="login-box">
-  <img class="login-logo" src="{% static 'img/logo.png' %}" alt="见素">
-  <h1>见素物流</h1>
-  <p class="muted">发货 · 追踪 · 报价</p>
-  {% if form.errors %}<div class="msg err">用户名或密码不正确,请重试。</div>{% endif %}
-  <form method="post" action="">
-    {% csrf_token %}
-    <label for="id_username">用户名</label>
-    {{ form.username }}
-    <label for="id_password">密码</label>
-    {{ form.password }}
-    <input type="hidden" name="next" value="{{ next }}">
-    <button class="primary">登录</button>
-  </form>
+<main class="login-panel">
+  <section class="login-brand">
+    <div class="logo-plate"><img src="{% static 'img/logo.png' %}" alt="见素"></div>
+    <h1>见素物流</h1>
+    <p>头程发货 · 追踪 · 报价</p>
+    <div class="foot">内部工具 · 仅限公司账号</div>
+  </section>
+  <section class="login-form">
+    <h2>登录</h2>
+    <p class="muted">使用公司分配的账号和密码</p>
+    {% if form.errors %}<div class="msg err">用户名或密码不正确,请重试。</div>{% endif %}
+    <form method="post" action="">
+      {% csrf_token %}
+      <label for="id_username">用户名</label>
+      {{ form.username }}
+      <label for="id_password">密码</label>
+      {{ form.password }}
+      <input type="hidden" name="next" value="{{ next }}">
+      <button class="primary">登录</button>
+    </form>
+  </section>
 </main>
 </body>
 </html>
