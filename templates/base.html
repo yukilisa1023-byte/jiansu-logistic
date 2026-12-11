@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}见素物流{% endblock %}</title>
+<link rel="icon" href="{% static 'img/favicon.ico' %}">
 <link rel="stylesheet" href="{% static 'app.css' %}">
 {% block head %}{% endblock %}
 </head>
 <body>
 <header class="topbar">
-  <span class="brand">见素物流</span>
+  <a class="brand" href="{% url 'lingxing:pipeline' %}"><img src="{% static 'img/logo.png' %}" alt="">见素物流</a>
   <nav>
     <a href="{% url 'quotes:preview' %}" class="{% if request.path == '/quotes/preview/' %}active{% endif %}">发货计划预览</a>
     <a href="{% url 'lingxing:pipeline' %}" class="{% if request.path == '/lingxing/pipeline/' %}active{% endif %}">统筹起始台</a>
-    <details class="nav-group">
+    <details class="nav-group{% if '/lingxing/packing/' in request.path or '/lingxing/placement/' in request.path or '/lingxing/delivery/' in request.path or '/lingxing/customs-missing/' in request.path or '/lingxing/labels/' in request.path or '/lingxing/invoice/' in request.path %} here{% endif %}">
       <summary>发货流程</summary>
       <div class="nav-menu">
         <a href="{% url 'lingxing:packing' %}" class="{% if request.path == '/lingxing/packing/' %}active{% endif %}">装箱</a>
@@ -24,7 +25,7 @@
         <a href="{% url 'lingxing:invoice' %}" class="{% if request.path == '/lingxing/invoice/' %}active{% endif %}">物流发票</a>
       </div>
     </details>
-    <details class="nav-group">
+    <details class="nav-group{% if '/lingxing/progress/' in request.path or '/lingxing/track/' in request.path or '/lingxing/sp/' in request.path or '/lingxing/fw/' in request.path %} here{% endif %}">
       <summary>追踪发货</summary>
       <div class="nav-menu">
         <a href="{% url 'lingxing:progress' %}" class="{% if request.path == '/lingxing/progress/' %}active{% endif %}">进度</a>
@@ -33,7 +34,7 @@
         <a href="{% url 'lingxing:fw' %}" class="{% if request.path == '/lingxing/fw/' %}active{% endif %}">货代</a>
       </div>
     </details>
-    <details class="nav-group">
+    <details class="nav-group{% if '/carriers/' in request.path or '/lingxing/assets/' in request.path or '/lingxing/anomalies/' in request.path or '/lingxing/audit/' in request.path %} here{% endif %}">
       <summary>数据</summary>
       <div class="nav-menu">
         <a href="{% url 'carriers:index' %}" class="{% if request.path == '/carriers/' %}active{% endif %}">物流商</a>
@@ -42,7 +43,7 @@
         {% if is_admin %}<a href="{% url 'lingxing:audit' %}" class="{% if request.path == '/lingxing/audit/' %}active{% endif %}">审计</a>{% endif %}
       </div>
     </details>
-    <details class="nav-group">
+    <details class="nav-group{% if request.path == '/quotes/' or '/quotes/index/' in request.path or '/quotes/compare/' in request.path or '/quotes/tiers/' in request.path %} here{% endif %}">
       <summary>报价</summary>
       <div class="nav-menu">
         <a href="{% url 'quotes:index' %}" class="{% if request.path == '/quotes/' %}active{% endif %}">报价表导入</a>
@@ -134,6 +135,12 @@
 
   window.addEventListener('pageshow', () => { pending = 0; mask.hidden = true; });
 })();
+/* 点空白处收起导航下拉 */
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('details.nav-group[open]').forEach((d) => {
+    if (!d.contains(e.target)) d.open = false;
+  });
+});
 </script>
 <script>
 /* 报错自动弹窗:当前 URL 带 plan 且体检有问题时弹出 */

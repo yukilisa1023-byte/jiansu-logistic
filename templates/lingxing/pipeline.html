@@ -2,24 +2,24 @@
 {% block title %}统筹起始台 · 见素物流{% endblock %}
 {% block content %}
 <h1>统筹起始台</h1>
-<div class="row">
+<div class="row links">
   <form method="post" action="{% url 'lingxing:sync' %}" style="display:inline">{% csrf_token %}
     <input type="hidden" name="what" value="plans"><input type="hidden" name="next" value="/lingxing/pipeline/">
     <button>同步计划</button>
-  </form> ·
-  <a href="{% url 'lingxing:checkup' %}">报错</a> ·
-  <a href="{% url 'lingxing:anomalies' %}">异常检查</a> ·
-  <a href="{% url 'lingxing:plan-preview' %}">分批提案</a> ·
-  <a href="{% url 'quotes:preview' %}">发货计划预览</a> ·
-  <a href="{% url 'lingxing:sp' %}">发货单</a> ·
-  <a href="{% url 'lingxing:labels' %}">FBA标签</a> ·
-  <a href="{% url 'lingxing:track' %}">追踪回填</a> ·
-  <a href="{% url 'lingxing:track-watch' %}">待追踪查码</a> ·
+  </form>
+  <a href="{% url 'lingxing:checkup' %}">报错</a>
+  <a href="{% url 'lingxing:anomalies' %}">异常检查</a>
+  <a href="{% url 'lingxing:plan-preview' %}">分批提案</a>
+  <a href="{% url 'quotes:preview' %}">发货计划预览</a>
+  <a href="{% url 'lingxing:sp' %}">发货单</a>
+  <a href="{% url 'lingxing:labels' %}">FBA标签</a>
+  <a href="{% url 'lingxing:track' %}">追踪回填</a>
+  <a href="{% url 'lingxing:track-watch' %}">待追踪查码</a>
   {% if online %}
   <a href="{% url 'lingxing:pipeline' %}?days={{ days }}">回到本地判定</a>
   {% else %}
   <a href="{% url 'lingxing:pipeline' %}?online=1&days={{ days }}">在线校准(慢)</a>
-  {% endif %} ·
+  {% endif %}
   {% if days %}
   <a href="{% url 'lingxing:pipeline' %}?days=0{% if online %}&online=1{% endif %}">显示全部计划</a>
   {% else %}
@@ -39,14 +39,14 @@
       <td><a href="{% url 'lingxing:packing' %}?plan={{ r.plan }}">{{ r.plan }}</a></td>
       <td>{{ r.nation|default:"-" }}</td>
       <td>{{ r.channel|default:"-" }}</td>
-      <td title="{{ r.stage }}">{{ r.label }}</td>
+      <td class="nowrap" title="{{ r.stage }}">{{ r.label }}</td>
       <td class="{% if r.issues %}warn{% endif %}">{{ r.issues|default:"-" }}</td>
       <td class="muted">
         {% if r.next|slice:":1" == "/" %}<a href="{{ r.next }}">打开页面</a>
         {% else %}<code>{{ r.next }}</code>{% endif %}
         {% if r.stage == "待追踪/待发货" %} · <a href="{% url 'lingxing:sp' %}?plan={{ r.plan }}">去发货</a>{% endif %}
       </td>
-      <td>{{ r.fba|default:"-" }}</td>
+      <td class="fba">{{ r.fba|default:"-" }}</td>
       <td>
         {% if can_write %}
         <form method="post" action="{% url 'lingxing:pipeline-advance' %}" style="display:inline">
