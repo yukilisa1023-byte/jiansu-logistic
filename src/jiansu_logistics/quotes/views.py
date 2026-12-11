@@ -13,6 +13,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
 from .analysis import econ_sections, tier_clusters
+from .freshness import stale_countries
 from .importers import import_workbook
 from .models import Quote, QuoteSource
 
@@ -81,6 +82,7 @@ def index(request):
         "sources": QuoteSource.objects.order_by("-captured_at")[:20],
         "n_quote": Quote.objects.count(),
         "n_source": QuoteSource.objects.count(),
+        "stale_quotes": stale_countries(),
     })
 
 
@@ -128,7 +130,8 @@ def compare(request):
     sections = econ_sections(country, product) if country and (product or generic) else []
     return render(request, "quotes/compare.html", {
         "country": country, "product": product, "countries": countries,
-        "products": products, "generic": generic, "sections": sections})
+        "products": products, "generic": generic, "sections": sections,
+        "stale_quotes": stale_countries()})
 
 
 @staff_member_required
@@ -144,7 +147,8 @@ def tiers(request):
     return render(request, "quotes/tiers.html", {
         "country": country, "product": product, "countries": countries,
         "products": products, "generic": generic,
-        "clusters": clusters, "cross": cross})
+        "clusters": clusters, "cross": cross,
+        "stale_quotes": stale_countries()})
 
 
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -280,7 +284,8 @@ def preview(request):
            "top": (request.GET.get("top") or "5").strip(),
            "wh_map": wh_map, "country_choices": country_choices,
            "out": "", "error": (f"只支持德/法/英/西/意,不支持 {bad_country}"
-                                if bad_country else "")}
+                                if bad_country else ""),
+           "stale_quotes": stale_countries()}
     if ctx["country"] and ctx["weight"]:
         buf = _io.StringIO()
         try:

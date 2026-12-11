@@ -19,8 +19,19 @@ D:\物流报价表\欧洲\11月11号报价\
 
 ## 更新后操作
 
-1. 先看排名表是否比库新（文件修改时间 > `QuoteSource.captured_at`）。
-2. 重导四国排名表（同 ref 会整体替换旧行）：
+1. 一条命令检测+重导（2026-12-11 新增，推荐）：
+
+```bash
+# 默认 dry-run：按 sha256 对比库，只报告哪些国家变了
+uv run python manage.py quotes_sync
+# 目录默认读 .env QUOTE_RANKING_DIR；也可 --dir 传
+uv run python manage.py quotes_sync --dir "D:\物流报价表\…\新增报价经济性"
+
+# 真正重导（同 ref 整体替换旧行）
+uv run python manage.py quotes_sync --apply
+```
+
+2. 手工重导也一样（同 ref 会整体替换旧行）：
 
 ```bash
 uv run python manage.py quotes_import \
@@ -30,10 +41,12 @@ uv run python manage.py quotes_import \
   --file "…\西班牙物流渠道产品经济性排名-20261113.xlsx"
 ```
 
-3. 输出里必须看两项：
+3. 页面提醒：报价导入 / 经济性对比 / 时效对比 / 发货计划预览顶部会自动出现「排名表已更新但未重导」黄条（读 `.env QUOTE_RANKING_DIR`，sha256 比对）。见到就 `quotes_sync --apply`。
+
+4. 输出里必须看两项：
    - `跳过=N`：非 0 会打印「跳过样例」；确认是无价格的占位行（如宁致卡车专线仓库递延），不是解析漏列。
    - `解析行 < 源行`：检查是否表头/渠道列缺失。
-4. 验证渠道数（页面行数 = 报价库去重渠道数）：
+5. 验证渠道数（页面行数 = 报价库去重渠道数；`quotes_sync` 每次结束会自动打印）：
 
 ```python
 from jiansu_logistics.quotes.analysis import tier_rows

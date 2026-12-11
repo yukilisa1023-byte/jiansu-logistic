@@ -669,3 +669,44 @@ class LogisticsPreviewInteractiveTest(TestCase):
         with patch("sys.stdin", _io.StringIO()):  # 强制非 TTY,避免交互挂起
             with self.assertRaises(CommandError):
                 call_command("logistics_preview")
+
+
+class QuotesSyncCommandTest(TestCase):
+    """排名表变化检测:dry-run 不写,--apply 后幂等。"""
+
+    def _book(self, path: Path, price: float = 19) -> None:
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "01测试 — 德国 经济性排名"
+        ws.append(["空运（含新增报价）"])
+        ws.append(["物流商", "渠道", "渠道路径（领星命名）", "时效", "20KG元/KG"])
+        ws.append(["百易", "BY16-中欧卡航包税-快卡",
+                   "德国 卡航 带电 包税 快递派（普卡）", "20-25天", price])
+        wb.save(path)
+
+    def test_dry_run_then_apply_is_idempotent(self) -> None:
+        from django.core.management import call_command
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "德国物流渠道产品经济性排名-20261211.xlsx"
+            self._book(path)
+            call_command("quotes_sync", dir=tmp, stdout=io.StringIO())
+            self.assertEqual(Quote.objects.count(), 0)      # dry-run 不写
+            call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
+            self.assertEqual(Quote.objects.count(), 1)
+            src = QuoteSource.objects.get()
+            self.assertEqual(len(src.sha256), 64)
+            call_command("quotes_sync", dir=tmp, stdout=io.StringIO())
+            self.assertEqual(Quote.objects.count(), 1)      # 未变化不重导
+
+    def test_stale_banner_detects_changed_file(self) -> None:
+        from django.core.management import call_command
+        from .freshness import stale_countries
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "德国物流渠道产品经济性排名-20261211.xlsx"
+            self._book(path)
+            call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
+            with patch.dict(os.environ, {"QUOTE_RANKING_DIR": tmp}):
+                self.assertEqual(stale_countries(), [])
+                self._book(path, price=20)                  # 内容变了
+                self.assertEqual(stale_countries(), ["DE"])

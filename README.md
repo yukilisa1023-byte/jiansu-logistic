@@ -334,11 +334,15 @@ uv run python manage.py logistics_preview --country GB --weight 20 --days 15 --m
 导入「物流渠道产品经济性排名」工作簿(每产品一个 sheet,每重量档一条 Quote):
 
 ```bash
+uv run python manage.py quotes_sync                             # 按 sha256 检测四国排名表变化(默认 dry-run)
+uv run python manage.py quotes_sync --apply                     # 只重导变了的国家
 uv run python manage.py quotes_import --file "…德国物流渠道产品经济性排名-20261113.xlsx"
 uv run python manage.py quotes_compare --country DE --weight 50 --mode air --product 耳塞
 uv run python manage.py quotes_import_tiers --dir "D:\物流报价表\欧洲	月11号报价\输出\新增报价时效分层" --provider 欧克国际 --replace-provider   # 时效分层表更新后刷新该货代报价库
 uv run python manage.py quotes_channel_match                    # 报价渠道名 ↔ 领星渠道名对齐检查(只读)
 ```
+
+**排名表变化提醒**:`.env` 配 `QUOTE_RANKING_DIR` 指向四国排名表目录后,报价导入/经济性对比/时效对比/发货计划预览页会自动检测文件 sha256,不一致时顶部显示「排名表已更新但未重导」。`quotes_sync` 结束时自动打印五国渠道行数对照 2026-12-10 基准。
 
 - 页面 `http://127.0.0.1:8010/quotes/` 上传:同事转发货代文件后在这里上传;xlsx 经济性表自动解析,xls 先存档
 - **上传/Bot 文件同步源表**:配置 `.env` 的 `QUOTE_SOURCE_DIR`(当前指向货代源表目录),网页/Bot 收到的 Excel 会复制进去;同内容不重复写,同名不同内容加时间戳不覆盖历史;同步失败只告警,不影响入库。路径记在 `QuoteSource.synced_path`

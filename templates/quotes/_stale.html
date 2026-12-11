@@ -1,0 +1,6 @@
+{% if stale_quotes %}
+<div class="msg warn">
+  排名表已更新但未重导:{{ stale_quotes|join:"、" }}。页面渠道可能缺或只剩一家。
+  运行 <code>uv run python manage.py quotes_sync --apply</code> 重导(先不加 --apply 可预览)。
+</div>
+{% endif %}
