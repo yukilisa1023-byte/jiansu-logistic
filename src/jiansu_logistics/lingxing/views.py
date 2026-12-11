@@ -258,6 +258,10 @@ def customs_missing(request):
         _audit(request, "customs.manual", f"{sku}/{country}",
                detail=f"fba={fba} plan={plan} price={price}",
                after={"name_cn": name_cn, "hs_code": hs_code})
+        if plan and not _missing_rows(plan, fba):
+            # 补全完成 → 直接去物流发票人工审核
+            from urllib.parse import quote as _quote
+            return redirect(f"/lingxing/invoice/?plan={_quote(plan)}")
         return redirect(f"{request.path}?plan={plan}&fba={fba}&saved=1")
     return render(request, "lingxing/customs_missing.html", {
         "plan": plan, "fba": fba, "plans": plans, "fbas": fbas,
@@ -557,8 +561,16 @@ def placement_confirm_view(request):
            detail=f"{body.get('option_id') or ''} {_time.time()-t0:.1f}s",
            after={"shipment_ids": body.get("shipment_ids") or [],
                   "note": result.get("note") or ""})
+    from urllib.parse import quote as _quote
+    nxt = _take_advance_pending(request, plan)
+    if not nxt:
+        # 分仓确认后:有报关缺口先去补全,没有就直接进物流发票人工审核
+        if _missing_rows(plan, ""):
+            nxt = f"/lingxing/customs-missing/?plan={_quote(plan)}"
+        else:
+            nxt = f"/lingxing/invoice/?plan={_quote(plan)}"
     return JsonResponse({"ok": True, "note": result.get("note") or "",
-                         "next": _take_advance_pending(request, plan)})
+                         "next": nxt})
 
 
 @staff_write_required
