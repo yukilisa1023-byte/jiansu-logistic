@@ -14,6 +14,7 @@ from jiansu_logistics.forwarders import didadi
 from jiansu_logistics.lingxing import packing_ops, placement_ops, track_ops
 from jiansu_logistics.lingxing.models import PlanItem, Product
 from jiansu_logistics.lingxing.views import NATION_CODE
+from jiansu_logistics.products.english import material_en, to_en
 from jiansu_logistics.products.invoice_ops import (en_from_raw, plan_provider,
                                                    product_pic, resolve_customs)
 
@@ -128,13 +129,15 @@ class Command(BaseCommand):
                     "箱净重": round(net_per * qty, 3) if net_per else "",
                     "长(箱.cm)": box.get("length"), "宽(箱.cm)": box.get("width"),
                     "高(箱.cm)": box.get("height"), "件数": qty,
-                    "英文品名": en_from_raw(cus.raw_json or {}) or (prod.product_name if prod else "") or "",
+                    "英文品名": (en_from_raw(cus.raw_json or {})
+                               or to_en(cus.name_cn)
+                               or (prod.product_name if prod else "") or ""),
                     "中文品名": cus.name_cn,
                     "申报单价": float(cus.price), "箱数量": qty, "SKU": sku,
                     "采购单价": cg or "", "采购总价": round(cg * qty, 2) if cg else "",
                     "海关编码": cus.hs_code, "单位": "PCS",
                     "商品净重": round(net_per, 3) if net_per else "",
-                    "英文材质": cus.material, "中文材质": cus.material,
+                    "英文材质": material_en(cus.material), "中文材质": cus.material,
                     "用途": cus.usage, "品牌": cus.brand,
                     "品牌类型": "境内自主品牌" if cus.brand else "无品牌",
                     "货物类型": "普货",
