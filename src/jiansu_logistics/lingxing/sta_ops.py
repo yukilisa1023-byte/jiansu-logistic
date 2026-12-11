@@ -251,6 +251,14 @@ def clear_pending(sid: int, plan_name: str) -> None:
         _pending_file(int(sid), plan_name).unlink(missing_ok=True)
 
 
+def pick_prep_owner(options: list[str]) -> str:
+    """领星报错给的 prepOwner 候选中挑一个:卖家自理优先,其次 NONE/AMAZON。"""
+    for want in ("SELLER", "NONE", "AMAZON"):
+        if want in options:
+            return want
+    return ""
+
+
 def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | None = None,
                adopt_existing: bool = True):
     """建 STA。payload = batch_to_payload() 的结果;返回 (inboundPlanId, 错误串)。
@@ -332,10 +340,12 @@ def create_sta(payload: dict, address: dict | None = None, sandbox_body: dict | 
                     return True
             return False
 
-        for m in re.finditer(r"商品([^\s:：。]+):prepOwner应选择下述选项之一\[([^\]]+)\]", message):
-            opts = [x.strip() for x in m.group(2).split("、") if x.strip()]
-            if len(opts) == 1:  # 多候选取第一个 = 猜测,停下面板人工选
-                _set(m.group(1), "prepOwner", opts[0])
+        for m in re.finditer(r"商品([^\s:：。]+)[:：]prepOwner应选择下述选项之一\[([^\]]+)\]", message):
+            # 选项可能用顿号或英文逗号分隔;多候选按业务偏好选卖家自理,不拼成非法值
+            opts = [x.strip() for x in re.split(r"[,、]", m.group(2)) if x.strip()]
+            pick = pick_prep_owner(opts)
+            if pick:
+                _set(m.group(1), "prepOwner", pick)
         for m in re.finditer(r"商品([^\s:：。]+)[:：]prepTypes改为\[([^\]]+)\]", message):
             opts = [x.strip() for x in re.split(r"[,、]", m.group(2)) if x.strip()]
             if opts:

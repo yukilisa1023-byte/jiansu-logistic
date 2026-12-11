@@ -834,3 +834,13 @@ class ShipmentUpsertTest(TestCase):
         self.assertEqual(prune_shipments(7), 1)
         self.assertEqual(sorted(Shipment.objects.values_list("shipment_sn", flat=True)),
                          ["NEW", "OLD-PENDING"])
+
+
+class PrepOwnerPickTests(TestCase):
+    def test_prefers_seller_not_joined_value(self) -> None:
+        from jiansu_logistics.lingxing import sta_ops
+        # 2026-12-11 事故:逗号分隔的候选被拼成 "AMAZON, SELLER" 遭领星 400
+        self.assertEqual(sta_ops.pick_prep_owner(["AMAZON", "SELLER", "NONE"]), "SELLER")
+        self.assertEqual(sta_ops.pick_prep_owner(["NONE"]), "NONE")
+        self.assertEqual(sta_ops.pick_prep_owner(["AMAZON"]), "AMAZON")
+        self.assertEqual(sta_ops.pick_prep_owner(["OTHER"]), "")
