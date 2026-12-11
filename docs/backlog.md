@@ -22,7 +22,15 @@ TK-Black_L、TK-White_M、earpk2
 入口:`/lingxing/customs-missing/?plan=RP…` 或商品库/后台;补完一次后同 SKU×国家 自动复用。
 回填/回收命令:`customs_backfill_family`、`customs_harvest_invoices`、`customs_harvest_forwarders`。
 
-## 嘀嗒嘀接入(查单/追踪/标签已完成;下单未接)
+## 嘀嗒嘀接入(2026-12-11 收工状态)
+
+- 已完成:登录/查单/逐箱追踪/标签下载/取消/发票回收
+- 下单:改用平台模板 **id 226「客户货物运输托运书」**(`startRow=2`;id 222 只是参考模板)。生成器 `didadi_order_build` 用 WPS COM 填值+浮动图片,上传带 `excelTemplateId=226`
+- **卡点**:接口上传回 status 12,但平台订单列表/导入日志查不到订单;已生成 `data/forms/嘀嗒嘀_RP261211001.xlsx`,待人工在「专线单票导入」页上传验证
+- FBA 箱唛已拉到 `data/labels/RP261211001/FBA15N2HZ7LG.pdf`;货唛等订单出现后下载;飞书因此未发
+- 注意:别再自动重传下单,避免空批次/重复单
+
+## 嘀嗒嘀接入(旧记录)
 
 独立 SaaS(`https://vip.mydidadi.com`,API `/tms-saas-oms/`)。`forwarders/didadi.py` + `gateway.py`:
 - 登录:全局 Python Playwright 取 token,状态 `.ydt_state.didadi.json`;`fw_login --site 嘀嗒嘀` 可重登
