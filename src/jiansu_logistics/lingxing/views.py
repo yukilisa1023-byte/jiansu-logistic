@@ -291,16 +291,26 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
             continue
         seen.add(it.sku)
         country = NATION_CODE.get(it.nation or "", "")
-        cus = (Customs.objects.filter(sku=it.sku, country=country).first()
-               if country else Customs.objects.filter(sku=it.sku).first())
+        from jiansu_logistics.products.invoice_ops import norm_provider
+        from jiansu_logistics.products.invoice_ops import SRC_RANK
+
+        same = [c for c in Customs.objects.filter(sku=it.sku, country=country)
+                if c.checked != "rejected"] if country else []
+        exact = [c for c in same
+                 if norm_provider(c.provider) == norm_provider(prov)]
+        same.sort(key=lambda c: (SRC_RANK.get(c.src, 9), -c.updated_at.timestamp()))
+        cus = exact[0] if exact else (same[0] if same else None)
+        borrowed = bool(cus and not exact)
         product = Product.objects.filter(sku=it.sku).first()
         dec = declaration_from_product(product)
-        # 只做预填:已有报关行 > 商品档案报关信息 > 商品名;表单仍要求精确报关行
+        # 只做预填:已有报关行(含同国其他货代) > 商品档案 > 商品名
         name = ((cus and cus.name_cn) or dec["name_cn"] or "")
         hs = ((cus and cus.hs_code) or dec["hs_code"] or "")
         price = (cus.price if cus and cus.price is not None else dec["price"])
         note = ""
-        if not name and it.product_name:
+        if borrowed:
+            note = f"沿用同国其他货代备案({cus.provider or '-'}),保存可建本货代行"
+        elif not name and it.product_name:
             note = "中文品名按商品名预填,请核对"
         elif dec["name_cn"] or dec["hs_code"] or dec["price"] is not None:
             note = "品名/HS/单价来自商品档案,请核对"
@@ -312,12 +322,12 @@ def _missing_rows(plan: str, fba: str) -> list[dict]:
         if price is None:
             missing.append("申报单价")
         if not cus and not missing:
-            missing.append("报关行(预填后保存)")   # 字段齐但还没有精确行
+            missing.append("报关行(预填后保存)")   # 字段齐但还没有备案
         if missing:
             rows.append({"sku": it.sku, "name": it.product_name,
                          "country": country, "nation": it.nation,
                          "cus": cus, "missing": missing,
-                         "provider": (cus and cus.provider) or prov or "manual",
+                         "provider": prov or (cus and cus.provider) or "manual",
                          "prefill": {"name_cn": name or it.product_name or "",
                                      "hs_code": hs, "price": price},
                          "prefill_note": note})

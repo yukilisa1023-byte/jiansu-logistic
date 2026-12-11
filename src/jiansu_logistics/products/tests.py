@@ -383,15 +383,17 @@ class DeclarationPrefillTest(TestCase):
         self.assertEqual(dec["price"], Decimal("1.5"))
         self.assertTrue(declaration_complete(dec))
 
-    def test_resolve_customs_still_requires_exact_provider_country(self) -> None:
+    def test_resolve_customs_falls_back_same_country_only(self) -> None:
         from .invoice_ops import resolve_customs
-        # 全局默认行(provider 空)不能兜底,精确命中规则不变
-        Customs.objects.create(sku="S1", provider="", country="", src="lingxing",
-                               name_cn="x", hs_code="1", price=Decimal("1"))
-        self.assertIsNone(resolve_customs("S1", "欧克", "DE"))
-        Customs.objects.create(sku="S1", provider="欧克", country="DE",
+        # 报关值按 SKU×国家 固定:同国其他货代可沿用,但不借别国
+        Customs.objects.create(sku="S1", provider="百易", country="DE",
                                name_cn="x", hs_code="1", price=Decimal("1"))
         self.assertIsNotNone(resolve_customs("S1", "欧克", "DE"))
+        self.assertIsNone(resolve_customs("S1", "欧克", "FR"))
+        # 精确行优先
+        Customs.objects.create(sku="S1", provider="欧克", country="DE",
+                               name_cn="y", hs_code="2", price=Decimal("2"))
+        self.assertEqual(resolve_customs("S1", "欧克", "DE").name_cn, "y")
 
 
 

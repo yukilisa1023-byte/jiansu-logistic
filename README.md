@@ -429,7 +429,7 @@ uv run python manage.py invoice_build --fba FBA… --plan RP… --tax 自税递�
 uv run python manage.py invoice_verify --file "data/forms/…xlsx" --by 张三
 ```
 
-- **缺任何必填字段 → 整单失败不落盘**:报关行必须精确命中 (SKU×规范货代×国家),查不到不再放宽串用别家/别国;混装箱/空箱/缺图片/币种不符全部报错列出
+- **缺任何必填字段 → 整单失败不落盘**:报关行精确优先 (SKU×规范货代×国家);没有精确行时沿用**同 SKU 同国家**其他货代的备案(品名/HS/申报价按 SKU 固定,2026-12-11 定),同国多份互相矛盾则不猜、报错;仍不跨国家串用。混装箱/空箱/缺图片/币种不符全部报错列出
 - 收件人地址按 FBA 从已确认分仓方案精确取,取不到失败,绝不落模板样例地址
 - 申报币种按国家映射(欧 EUR、GB GBP、CH CHF、NO NOK、DK DKK、SE SEK、PL PLN、CZ CZK、HU HUF、RO RON、BG BGN);没映射直接报错,不默认 EUR
 - 头部报关方式/交税方式必须明确;自税递延必须 `--vat/--eori`;模板样例(包税/12000rmb 保险/样例地址)一律清空覆盖
@@ -476,7 +476,7 @@ uv run python manage.py fw_cancel --site 欧克 --sn <运单号> --confirm <运�
 
 **新货代接入**:`template_scan --file 模板.xlsx` 生成 layout JSON 后,必须人工核对 `sheet / detail_start / head / cols / template` 五项(扫描只是结构猜测);核对通过再用 `form_build --layout-file 该.json --template 模板.xlsx`。未核对的 layout 不当可信模板。
 
-**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延 VAT/EORI 按发货店铺×国家从 `ShopTax` 自动取,取不到才报错(`--vat/--eori` 可覆盖);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行必须精确命中(SKU×规范货代×国家),没有就报错人工补,不借同国别家;模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
+**表单口径(2026-12-03 自检收紧)**:`form_build` 生成后同样写 `.UNVERIFIED`,必须 `invoice_verify --file … --by …` 才能 `fw_import`;税制按渠道名推导并清掉模板样例税制/备注;自税递延 VAT/EORI 按发货店铺×国家从 `ShopTax` 自动取,取不到才报错(`--vat/--eori` 可覆盖);币种按国家填——英国英镑、其余欧元(欧克/第一卡航用「英镑/欧元」,百易用 `GBP/EUR` 代码);清关方式跟税制——自税递延=一般贸易清关、包税=买单报关;报关行精确优先,缺精确行时沿用同 SKU 同国家其他货代备案(矛盾则报错,不跨国家);模板首行样例产品字段不再兜底,缺报关字段留空交给人工核验。
 ⚠️ `--warehouse`(地址库编码)当前默认用分仓目标仓码(如 BER8),老流程教训:最终收货仓以箱唛标签为准(BER8→POZ1 案例),换仓后人工核对。
 
 **地址库编码**:必须与货代平台地址库一致。运达通格式 = 仓码-邮编(`CDG7-60300`),只给 `CDG7` 平台会报「找不到地址库」,`--warehouse` 传平台那串。

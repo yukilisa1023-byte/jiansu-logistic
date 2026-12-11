@@ -121,15 +121,22 @@ def en_from_raw(raw: dict) -> str:
 
 
 def resolve_customs(sku: str, provider: str, country: str):
-    """报关行必须精确命中 (SKU × 规范货代名 × 国家);查不到返回 None,绝不放宽串用别家/别国。"""
+    """报关行查找:先精确命中 (SKU × 规范货代 × 国家);没有就用同 SKU 同国家
+    其他货代的备案(品名/HS/单价按 SKU 固定),仍不借别国。"""
     p, c = norm_provider(provider), (country or "").upper()
     if not (sku and p and c):
         return None
     rows = [r for r in Customs.objects.filter(sku=sku, country=c)
             if norm_provider(r.provider) == p and r.checked != "rejected"]
+    if not rows:   # 同国其他货代备案:报关值按 SKU 固定,国家维度保留
+        rows = [r for r in Customs.objects.filter(sku=sku, country=c)
+                if r.checked != "rejected"
+                and r.name_cn and r.hs_code and r.price is not None]
+        if len({(r.name_cn, r.hs_code, str(r.price)) for r in rows}) > 1:
+            return None      # 同国备案互相矛盾,不猜
     if not rows:
         return None
-    rows.sort(key=lambda r: SRC_RANK.get(r.src, 9))
+    rows.sort(key=lambda r: (SRC_RANK.get(r.src, 9), -r.updated_at.timestamp()))
     return rows[0]
 
 
