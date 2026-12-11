@@ -1,6 +1,7 @@
 /* 见素物流 · 内部工具样式。token 见 DESIGN.md */
 :root {
-  --paper: #f5f2e9;        /* 宣纸底 */
+  --paper: #fbfaf6;        /* 页面底:近白 */
+  --wash: #f3f2ec;         /* 表头/登录品牌区浅灰 */
   --surface: #fffdf7;      /* 表单/面板 */
   --text: #29352e;         /* 墨色正文 */
   --muted: #66716a;
@@ -109,7 +110,7 @@ th, td {
   padding: .45rem .6rem; text-align: left; vertical-align: top;
 }
 th {
-  background: var(--paper); font-size: 12px; font-weight: 700;
+  background: var(--wash); font-size: 12px; font-weight: 700;
   color: var(--brand-ink); letter-spacing: .03em; white-space: nowrap;
   border-top: 1px solid var(--line-strong);
   border-bottom: 1px solid var(--line-strong);
@@ -177,7 +178,7 @@ input.short { width: 90px; }
 /* 全局等待遮罩 */
 #loading-mask {
   position: fixed; inset: 0; z-index: 9999;
-  background: rgba(245, 242, 233, .72);
+  background: rgba(251, 250, 246, .78);
   display: flex; align-items: center; justify-content: center;
 }
 #loading-mask[hidden] { display: none; }
@@ -208,7 +209,7 @@ input.short { width: 90px; }
   padding: 3rem 2.4rem; display: flex; flex-direction: column;
   align-items: center; justify-content: center; text-align: center;
   border-right: 1px solid var(--line-strong);
-  background: var(--paper);
+  background: var(--wash);
 }
 .login-brand img.logo { height: 150px; width: auto; }
 .login-brand h1 {
