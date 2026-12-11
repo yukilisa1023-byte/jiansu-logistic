@@ -10,8 +10,9 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
-from jiansu_logistics.forwarders import portal, session
-from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
+from jiansu_logistics.forwarders import gateway, portal, session
+from jiansu_logistics.forwarders.sites import (DIDADI_SITE, site_for_provider,
+                                               unknown_site_hint)
 from jiansu_logistics.lingxing import labels_ops, packing_ops, sta_ops, track_ops
 from jiansu_logistics.lingxing.labels_summary import goods_by_box
 from jiansu_logistics.lingxing.models import Product
@@ -92,9 +93,14 @@ class Command(BaseCommand):
         if not site:
             return {"warning": f"{code}: {unknown_site_hint(provider)}"}
         try:
-            rows = session.call(site, lambda: portal.find_by_fba(site, code))
+            if site == DIDADI_SITE:
+                rows = gateway.find_by_fba(site, code)
+            else:
+                rows = session.call(site, lambda: portal.find_by_fba(site, code))
         except portal.SessionExpired as e:
             raise CommandError(f"{e}\n自动重登失败,先跑: fw_login --site {site}")
+        except RuntimeError as e:
+            raise CommandError(f"{code} @ {site}: {e}")
         if not rows:
             return {"warning": f"{code} @ {site}: 还没下单"}
         ids = [r["_id"] for r in rows]
@@ -107,10 +113,15 @@ class Command(BaseCommand):
         sn = rows[0]["运单号"]
         out_dir = Path(settings.BASE_DIR) / "data" / "fw_labels" / site / plan
         try:
-            path, err = session.call(
-                site, lambda: portal.download_labels(site, ids, out_dir))
+            if site == DIDADI_SITE:
+                path, err = gateway.download_labels(site, ids, out_dir)
+            else:
+                path, err = session.call(
+                    site, lambda: portal.download_labels(site, ids, out_dir))
         except portal.SessionExpired as e:
             raise CommandError(f"{code} 下载标签时会话失效: {e}")
+        except RuntimeError as e:
+            raise CommandError(f"{code} 下载标签失败: {e}")
         if err:
             raise CommandError(f"{code} 下载标签失败: {err}")
         return {

@@ -22,14 +22,14 @@ TK-Black_L、TK-White_M、earpk2
 入口:`/lingxing/customs-missing/?plan=RP…` 或商品库/后台;补完一次后同 SKU×国家 自动复用。
 回填/回收命令:`customs_backfill_family`、`customs_harvest_invoices`、`customs_harvest_forwarders`。
 
-## 嘀嗒嘀接入(适配器已完成,未接页面/查单)
+## 嘀嗒嘀接入(查单/追踪/标签已完成;下单未接)
 
-独立 SaaS(`https://vip.mydidadi.com`,API `/tms-saas-oms/`)。已实现 `forwarders/didadi.py`:
-- 全局 Python Playwright 登录取 token(sessionStorage 内的 token 由页面请求带出),状态存 `.ydt_state.didadi.json`
-- 订单列表 `/dedicateline/order/manage/list`、详情 `/detail?orderId=`、发票行解析(中文品名/HS/申报价/材质/用途/品牌/规格/链接/FBA)
-- 回收命令 `customs_harvest_didadi`(账号读 `.env DIDADI_USERNAME/DIDADI_PASSWORD`)
-- 现有 26 单 FBA 均不在本地计划明细(历史已清),无法关联 SKU;新单会走 FBA→PlanItem 映射
-- 未接:framing 页面的查单/追踪/标签操作(需再接 pipeline 层)
+独立 SaaS(`https://vip.mydidadi.com`,API `/tms-saas-oms/`)。`forwarders/didadi.py` + `gateway.py`:
+- 登录:全局 Python Playwright 取 token,状态 `.ydt_state.didadi.json`;`fw_login --site 嘀嗒嘀` 可重登
+- 查单:`fw_query --site 嘀嗒嘀 --fba …`(订单 list 本地筛 FBA,详情取逐箱追踪码)
+- 追踪:`pipeline_track` 已接(gateway 派发);标签:`fw_label`/`pipeline_labels` 已接(打印接口 type=LABEL&id=304 专线面单-有fba,可用 `.env DIDADI_LABEL_TPL` 换模板)
+- 回收:`customs_harvest_didadi`
+- 未接:**下单(fw_import)/取消**;现有历史单 FBA 不在计划明细,旧单无法映射 SKU
 
 ## 其他未决
 

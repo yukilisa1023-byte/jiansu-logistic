@@ -21,7 +21,9 @@ PROVIDER_TO_SITE = {
     "百易卡航": "百易",
     "第一卡航": "第一卡航",
     "开源通达": "开源通达",
+    "嘀嗒嘀": "嘀嗒嘀",       # 独立 SaaS,见 forwarders/didadi.py
 }
+DIDADI_SITE = "嘀嗒嘀"
 
 # 会话/账密沿用 meayll-kol(那一份已验证; 本仓库不复制密钥)
 YDT_HOME = Path(os.environ.get("YDT_HOME") or r"D:\Claude\meayll-kol")
@@ -41,4 +43,4 @@ def site_for_provider(provider_name: str) -> str | None:
 
 def unknown_site_hint(provider_name: str) -> str:
     return (f"货代「{provider_name or '-'}」没有接入平台(已接入: "
-            f"{'/'.join(FORWARDERS)});新货代先在 sites.py 登记,表单先 template_scan")
+            f"{'/'.join(FORWARDERS)}/嘀嗒嘀);新货代先在 sites.py 登记,表单先 template_scan")

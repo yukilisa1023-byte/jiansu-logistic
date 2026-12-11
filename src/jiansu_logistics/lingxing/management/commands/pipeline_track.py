@@ -6,8 +6,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 from django.core.management.base import BaseCommand, CommandError
 
-from jiansu_logistics.forwarders import portal, session
-from jiansu_logistics.forwarders.sites import site_for_provider, unknown_site_hint
+from jiansu_logistics.forwarders import gateway, portal, session
+from jiansu_logistics.forwarders.sites import (DIDADI_SITE, site_for_provider,
+                                               unknown_site_hint)
 from jiansu_logistics.lingxing import packing_ops, sp_ops, sta_ops, track_ops
 from jiansu_logistics.products.invoice_ops import plan_context, plan_provider
 
@@ -92,18 +93,29 @@ class Command(BaseCommand):
         site = site_for_provider(provider)
         if not site:
             raise CommandError(f"{fba}: {unknown_site_hint(provider)}")
-        try:
-            rows = session.call(site, lambda: portal.find_by_fba(site, fba))
-        except portal.SessionExpired as e:
-            raise CommandError(f"{e}\n自动重登失败,先跑: fw_login --site {site}")
-        if not rows:
-            return {**ship, "site": site, "not_found": True}
-        sn = rows[0]["运单号"]
-        try:
-            boxes = session.call(
-                site, lambda: portal.box_tracking_map(site, sn, row_id=rows[0].get("_id")))
-        except portal.SessionExpired as e:
-            raise CommandError(f"{fba}: {e}\n自动重登失败,先跑: fw_login --site {site}")
+        if site == DIDADI_SITE:
+            try:
+                rows = gateway.find_by_fba(site, fba)
+                if not rows:
+                    return {**ship, "site": site, "not_found": True}
+                sn = rows[0]["运单号"]
+                boxes = gateway.box_tracking_map(
+                    site, sn, row_id=rows[0].get("_id"))
+            except RuntimeError as e:
+                raise CommandError(f"{fba}: 嘀嗒嘀查询失败 {e}")
+        else:
+            try:
+                rows = session.call(site, lambda: portal.find_by_fba(site, fba))
+            except portal.SessionExpired as e:
+                raise CommandError(f"{e}\n自动重登失败,先跑: fw_login --site {site}")
+            if not rows:
+                return {**ship, "site": site, "not_found": True}
+            sn = rows[0]["运单号"]
+            try:
+                boxes = session.call(
+                    site, lambda: portal.box_tracking_map(site, sn, row_id=rows[0].get("_id")))
+            except portal.SessionExpired as e:
+                raise CommandError(f"{fba}: {e}\n自动重登失败,先跑: fw_login --site {site}")
         # 同一货代运单可能混多个 FBA 的箱:只回填本票 FBA 的箱,别串货
         boxes = {b: c for b, c in (boxes or {}).items() if b.startswith(fba)}
         return {**ship, "site": site, "sn": sn,

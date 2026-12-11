@@ -89,11 +89,14 @@ def _get(username: str, password: str, path: str, params=None, method="GET", for
             raise DidadiError(f"{path} 返回非 JSON: {r.text[:120]}")
         if d.get("result_code") in (0, 200) or "body" in d:
             return d
-        if attempt == 0:      # token 过期 → 重登再试一次
+        msg = str(d.get("message") or "")
+        token_issue = d.get("result_code") == 10001 or "token" in msg.lower() \
+            or "登录" in msg or "未授权" in msg
+        if attempt == 0 and token_issue:      # token 过期 → 重登再试一次
             st = _login(username, password)
             s = _session(st)
             continue
-        raise DidadiError(f"{path}: {d.get('message') or d}")
+        raise DidadiError(f"{path}: {msg or d}")
     return {}
 
 
@@ -115,6 +118,102 @@ def detail(username: str, password: str, order_id) -> dict:
     d = _get(username, password, "/dedicateline/order/manage/detail",
              params={"orderId": str(order_id)})
     return d.get("body") or {}
+
+
+def _creds() -> tuple[str, str]:
+    import os
+    u, p = os.environ.get("DIDADI_USERNAME", ""), os.environ.get("DIDADI_PASSWORD", "")
+    if not (u and p):
+        raise DidadiError("缺 .env DIDADI_USERNAME / DIDADI_PASSWORD")
+    return u, p
+
+
+def relogin() -> None:
+    u, p = _creds()
+    _login(u, p)
+
+
+def shipment_rows(fba: str) -> list[dict]:
+    """转成 nextsls 查单用的行结构。"""
+    u, p = _creds()
+    out = []
+    for r in find_by_fba(u, p, fba):
+        fbas = [r.get("fbaNo")] if r.get("fbaNo") else []
+        out.append({
+            "运单号": r.get("refno") or "",
+            "FBA货件号": r.get("fbaNo") or "",
+            "FBA货件号列表": fbas,
+            "服务": r.get("descrName") or "",
+            "仓码": r.get("reWarehouseCode") or "",
+            "收件人": r.get("reCompany") or "",
+            "国家": r.get("destCode") or "",
+            "邮编": r.get("reZip") or "",
+            "箱数": r.get("pcs") or 0,
+            "承运商": "",
+            "追踪码": r.get("refno") or "",
+            "最新轨迹": r.get("orderStateName") or "",
+            "实重": r.get("actual"),
+            "计费重": r.get("chargeableWeig"),
+            "运费": r.get("orderCharge"),
+            "_id": r.get("id"),
+        })
+    return out
+
+
+def find_by_sn(sn: str) -> dict | None:
+    u, p = _creds()
+    for r in orders(u, p):
+        if str(r.get("refno") or "") == sn:
+            fba = r.get("fbaNo") or ""
+            return {
+                "运单号": sn, "FBA货件号": fba,
+                "FBA货件号列表": [fba] if fba else [],
+                "服务": r.get("descrName") or "",
+                "仓码": r.get("reWarehouseCode") or "",
+                "收件人": r.get("reCompany") or "",
+                "国家": r.get("destCode") or "",
+                "邮编": r.get("reZip") or "",
+                "箱数": r.get("pcs") or 0, "承运商": "",
+                "追踪码": sn, "最新轨迹": r.get("orderStateName") or "",
+                "实重": r.get("actual"), "计费重": r.get("chargeableWeig"),
+                "运费": r.get("orderCharge"), "_id": r.get("id"),
+            }
+    return None
+
+
+def box_tracking(order_id) -> dict[str, str] | None:
+    """订单详情 → {完整箱号(FBA…U000001): 逐箱追踪码}。"""
+    u, p = _creds()
+    det = detail(u, p, order_id)
+    out = {}
+    for pcs in det.get("manifestPcsList") or []:
+        box = str(pcs.get("childJobno") or "").strip()
+        code = str(pcs.get("refnoChild") or "").strip()
+        if box:
+            out[box] = code
+    return out or None
+
+
+def download_labels(ids: list, out_dir: Path, template: str = "",
+                    label_type: str = "LABEL", page_size: int = 1000) -> Path:
+    """下载货代系统标签 PDF(默认模板「专线面单-有fba」=304;可用 .env DIDADI_LABEL_TPL 改)。"""
+    import os
+    template = template or os.environ.get("DIDADI_LABEL_TPL", "304")
+    u, p = _creds()
+    st = _state() or _login(u, p)
+    s = _session(st)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    dst = out_dir / f"didadi_labels_{time.strftime('%Y%m%d_%H%M%S')}.pdf"
+    r = s.post(API + "/dedicateline/order/manage/print", data={
+        "currentPage": "0", "pageSize": str(page_size),
+        "idLists": json.dumps([int(i) for i in ids]), "filename": dst.stem,
+        "type": label_type, "id": template,
+    }, timeout=60)
+    ctype = r.headers.get("content-type") or ""
+    if "pdf" not in ctype and not r.content[:5].startswith(b"%PDF"):
+        raise DidadiError(f"标签下载失败: {r.text[:120]}")
+    dst.write_bytes(r.content)
+    return dst
 
 
 def invoice_rows(detail_body: dict) -> list[dict]:

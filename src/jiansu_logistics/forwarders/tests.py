@@ -436,6 +436,20 @@ class ParseFailClosedTest(TestCase):
         self.assertEqual(rows[0]["FBA货件号"], "")  # 非 FBA 不当 FBA 兜底
 
 
+class GatewayDispatchTest(SimpleTestCase):
+    def test_didadi_routes_to_adapter(self) -> None:
+        from . import gateway
+        with patch.object(gateway.didadi, "shipment_rows", return_value=["x"]) as m:
+            self.assertEqual(gateway.find_by_fba("嘀嗒嘀", "FBA1"), ["x"])
+            m.assert_called_once_with("FBA1")
+        with patch.object(gateway.portal, "find_by_fba", return_value=["y"]) as m:
+            self.assertEqual(gateway.find_by_fba("欧克", "FBA1"), ["y"])
+            m.assert_called_once()
+
+    def test_site_mapping_includes_didadi(self) -> None:
+        self.assertEqual(site_for_provider("嘀嗒嘀"), "嘀嗒嘀")
+
+
 class DidadiParseTest(SimpleTestCase):
     def test_invoice_rows_from_detail(self) -> None:
         from . import didadi
