@@ -556,14 +556,14 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 - 领星 SOCKS 隧道 `1080` 只绑 127.0.0.1,用完即关。
 
 **服务器 120.24.36.83**
-- UFW 默认拒绝入站,放行 `22/80/443/6199`;6199 当前无监听(空规则,未清)。
+- UFW 默认拒绝入站,放行 `22/80/443/6199`;6199 无监听(空规则)。**移除规则需手动**(2026-12-11 自动改防火墙被安全策略拦截):`ufw delete allow 6199/tcp`。
 - 外网实测可达:`22` SSH、`80/443` nginx(`www.meayll.com`,80→443 跳转)。
-- `18088` Trilium **已改绑 127.0.0.1**(2026-12-07),Docker 不再公网;外网实测已关闭。本机访问/同步走 SSH 本地转发:
+- `18088` Trilium:2026-12-11 起宿主机只发布 `127.0.0.1:18088`(`/opt/trilium/run.sh` 的 `-p`),容器内仍 8080;备份 `run.sh.bak-20261211`。本机访问/同步走 SSH 本地转发:
   ```bash
   ssh -N -L 18088:127.0.0.1:18088 root@120.24.36.83
   ```
-  `.env` 已改 `TRILIUM_BASE=http://127.0.0.1:18088`。重建前备份:`/opt/trilium/data-backup-20261207.tgz`(17M)。
-- `8000` SillyTavern、`6185` AstrBot 监听 0.0.0.0,但 UFW 拦截,外网实测不可达。
+  `.env` 已改 `TRILIUM_BASE=http://127.0.0.1:18088`。
+- `8000` SillyTavern:2026-12-11 改 `config.yaml` 的 `listenAddress.ipv4=127.0.0.1`/`ipv6=[::1]`,pm2 已重启。`6185` AstrBot:配置 profile 会覆盖 `cmd_config.json` 的 host,改用 pm2 环境变量 `DASHBOARD_HOST=127.0.0.1` 后 `pm2 save` 固化。两者外网实测均不可达。
 - SSH **已加固**(2026-12-07):`PasswordAuthentication no`、`PermitRootLogin prohibit-password`、fail2ban 已装并启用 sshd jail;配置备份 `/root/sshd_config.bak-20261207`。当前仅密钥可登录。
 
 **项目外接**
@@ -575,8 +575,8 @@ uv run python manage.py data_audit --notify        # 清单推飞书
 **风险清单**
 1. ~~HIGH:Trilium 18088 公网 HTTP~~ — **已修**(绑 127.0.0.1 + SSH 转发;外网实测关闭)。
 2. ~~HIGH:SSH 密码登录 + root 密码 + 无 fail2ban~~ — **已修**(仅密钥登录 + fail2ban;当前连接与密钥登录已验证正常)。
-3. MED:UFW 6199 空规则未清;SillyTavern 8000 / AstrBot 6185 仍绑 0.0.0.0(UFW 拦截),如非 nginx 反代需要建议绑 127.0.0.1。
-4. LOW:本机 kolhub `8000` 绑 `0.0.0.0`,建议改 127.0.0.1。
+3. ~~MED:中继服务绑 0.0.0.0~~ — **2026-12-11 已修**:Trilium 18088 / SillyTavern 8000 / AstrBot 6185 全部只绑 127.0.0.1,外网实测不可达。**UFW 6199 空规则仍在**,删规则需人工执行(见上)。
+4. LOW:本机 kolhub `8000` 仍绑 `0.0.0.0`;**Windows 防火墙有 2 条重复的 Python313 `python.exe` 入站放行(Public、任意端口)**,同进程开的 8000/8010 对局域网可达。改规则需要管理员,当前账号被锁(见 windows-admin-restricted);先在应用侧决定 8000 是否要保留局域网访问。
 5. 云端安全组本机无法查看,来源 IP 白名单需在阿里云控制台配。
 
 ## 2026-12-09 追踪发货自动化与发货单实战
