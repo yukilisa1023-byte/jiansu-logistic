@@ -35,13 +35,18 @@ class Command(BaseCommand):
             raise CommandError(
                 "缺排名表目录:--dir 传路径,或在 .env 配 QUOTE_RANKING_DIR")
 
-        latest = ranking_files(Path(opts["dir"])) if opts["dir"] else ranking_files()
+        latest = ranking_files(root)
         if not latest:
             raise CommandError(f"目录里没找到德/法/英/西排名表: {root}")
 
-        changed = 0
+        changed, failures = 0, []
         for code, path in sorted(latest.items()):
-            sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            try:
+                sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            except OSError as e:         # 文件被占用/共享断开,别抛裸 traceback
+                failures.append(f"{code} {path.name}: 文件读不了({e})")
+                self.stderr.write(self.style.ERROR(f"{code} {path.name}: 文件读不了({e})"))
+                continue
             src = QuoteSource.objects.filter(ref=str(path.resolve())).first()
             if src and src.sha256 == sha:
                 self.stdout.write(f"{code} {path.name}: 未变化")
@@ -51,7 +56,12 @@ class Command(BaseCommand):
             if not opts["apply"]:
                 self.stdout.write(f"{code} {path.name}: {state}(待重导)")
                 continue
-            rep = import_workbook(path)
+            try:
+                rep = import_workbook(path)
+            except Exception as e:       # 单个国家失败不影响其余国家
+                failures.append(f"{code} {path.name}: {e}")
+                self.stderr.write(self.style.ERROR(f"{code} {path.name}: 重导失败 {e}"))
+                continue
             self.stdout.write(
                 f"{code} {path.name}: {state} -> 解析={rep['parser']} "
                 f"渠道={rep['channels']} Quote行={rep['written']} "
@@ -71,4 +81,10 @@ class Command(BaseCommand):
             selfn = sum(1 for r in rows if r["tax"] == "自税/递延")
             base = BASELINE.get(c)
             note = f" (2026-12-10 基准 {base})" if base else ""
+            if c == "IT":
+                note += " [IT 无独立排名表,仅核对]"
             self.stdout.write(f"{c}: {len(rows)} 行 / {distinct} 渠道, 自税 {selfn}{note}")
+
+        if failures:
+            raise CommandError(
+                f"{len(failures)} 个国家没处理成功:\n" + "\n".join(failures))

@@ -294,6 +294,29 @@ class RawParserTests(TestCase):
             [w[1] for w in raw_providers._weights(
                 ["国家/重量", "21-45KG", "46-100KG", "101KG", "1001KG+"])],
             [21.0, 46.0, 101.0, 1001.0])
+        # 无单位的区间表头仍要认(21-50 / 0-1)
+        self.assertEqual(
+            [w[1] for w in raw_providers._weights(["国家", "21-50", "0-1"])],
+            [21.0, 0.0])
+
+    def test_first_card_bare_price_rows_parse(self) -> None:
+        import openpyxl
+        from jiansu_logistics.quotes import raw_providers
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "欧洲KK-BS K01"
+        ws.append(["深圳市第一卡航国际物流有限公司"])
+        ws.append(["欧洲卡航包税 ：渠道代码欧洲KK-BS K01"])
+        ws.append(["国家/重量", "21-45KG", "46-100KG", "101KG", "1001KG+"])
+        ws.append(["德国", "13", "13", "12.4", "12.2"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "第一卡航.xlsx"
+            wb.save(path)
+            rows = raw_providers.parse_first_card(path)
+        self.assertGreaterEqual(len(rows), 4)
+        self.assertEqual({r["country"] for r in rows}, {"DE"})
+        self.assertEqual(min(r["weight_min"] for r in rows), 21.0)
+        self.assertEqual(rows[0]["price"], 13)
 
     def test_unknown_structure_returns_empty(self) -> None:
         import openpyxl
@@ -701,6 +724,7 @@ class QuotesSyncCommandTest(TestCase):
             self._book(path)
             call_command("quotes_sync", dir=tmp, stdout=io.StringIO())
             self.assertEqual(Quote.objects.count(), 0)      # dry-run 不写
+            self.assertEqual(QuoteSource.objects.count(), 0)
             call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
             self.assertEqual(Quote.objects.count(), 1)
             src = QuoteSource.objects.get()
@@ -708,14 +732,43 @@ class QuotesSyncCommandTest(TestCase):
             call_command("quotes_sync", dir=tmp, stdout=io.StringIO())
             self.assertEqual(Quote.objects.count(), 1)      # 未变化不重导
 
+    def test_picks_newest_by_filename_date_not_mtime(self) -> None:
+        from .freshness import ranking_files
+        with tempfile.TemporaryDirectory() as tmp:
+            old_date = Path(tmp) / "德国物流渠道产品经济性排名-20261101.xlsx"
+            new_date = Path(tmp) / "德国物流渠道产品经济性排名-20261201.xlsx"
+            old_date.write_bytes(b"old")
+            new_date.write_bytes(b"new")
+            os.utime(old_date, None)                     # 旧日期反而是最后修改
+            picked = ranking_files(Path(tmp))
+            self.assertEqual(picked["DE"].name, new_date.name)
+
+    def test_apply_continues_when_one_country_fails(self) -> None:
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with tempfile.TemporaryDirectory() as tmp:
+            self._book(Path(tmp) / "德国物流渠道产品经济性排名-20261211.xlsx")
+            import openpyxl
+            wb = openpyxl.Workbook()
+            wb.active.title = "说明"
+            wb.active.append(["某货代报价,无欧洲价格行"])
+            wb.save(Path(tmp) / "法国物流渠道产品经济性排名-20261211.xlsx")
+            with self.assertRaises(CommandError):
+                call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
+            self.assertEqual(Quote.objects.count(), 1)   # 德国照常入库
+
     def test_stale_banner_detects_changed_file(self) -> None:
         from django.core.management import call_command
         from .freshness import stale_countries
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "德国物流渠道产品经济性排名-20261211.xlsx"
             self._book(path)
-            call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
             with patch.dict(os.environ, {"QUOTE_RANKING_DIR": tmp}):
+                self.assertEqual(stale_countries(), ["DE"])  # 从未导入
+                call_command("quotes_sync", dir=tmp, apply=True, stdout=io.StringIO())
                 self.assertEqual(stale_countries(), [])
                 self._book(path, price=20)                  # 内容变了
                 self.assertEqual(stale_countries(), ["DE"])
+                # 文件被占用/读不了:提示重导,不能抛异常
+                with patch("pathlib.Path.read_bytes", side_effect=OSError("locked")):
+                    self.assertEqual(stale_countries(), ["DE"])

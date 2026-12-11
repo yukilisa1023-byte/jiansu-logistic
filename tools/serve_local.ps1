@@ -18,7 +18,7 @@ try {
         $winSsh = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
         $ssh = if (Test-Path $gitSsh) { $gitSsh } else { $winSsh }
         Start-Process -FilePath $ssh -WindowStyle Hidden -ArgumentList @(
-            '-i', $key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+            '-i', ('"' + $key + '"'), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
             '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes',
             '-N', '-D', '127.0.0.1:1080', 'root@120.24.36.83')
         for ($i = 0; $i -lt 20; $i++) {
@@ -40,7 +40,7 @@ try {
     $winSsh = Join-Path $env:WINDIR 'System32\OpenSSH\ssh.exe'
     $revSsh = if (Test-Path $gitSsh) { $gitSsh } else { $winSsh }
     Start-Process -FilePath $revSsh -WindowStyle Hidden -ArgumentList @(
-        '-i', $key, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
+        '-i', ('"' + $key + '"'), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no',
         '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes',
         '-N', '-R', '127.0.0.1:18010:127.0.0.1:8010', 'root@120.24.36.83')
 } catch {
