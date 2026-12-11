@@ -172,6 +172,11 @@ def pipeline_advance(request):
     from .status import plan_stages
     stage = next((r["stage"] for r in plan_stages(50, days=None)
                   if r["plan"] == plan), "")
+    from jiansu_logistics.products.invoice_ops import plan_provider as _prov
+    if "嘀嗒" in (_prov(plan) or "") and stage in ("待货代下单", "待同步"):
+        # 嘀嗒嘀走模板导入,发票/货单先给人工看:推进直接到物流发票浏览页
+        from urllib.parse import quote as _quote
+        return HttpResponseRedirect(f"/lingxing/invoice/?plan={_quote(plan)}")
     if stage in ("待下单/待同步", "待配货"):
         # 全流程:建单→辅料→分配→实际费→四项闸→发货
         out = _run_cmd("pipeline_sp_auto", plan=plan)
@@ -195,6 +200,11 @@ def pipeline_advance(request):
         return render(request, "lingxing/checkup.html", {
             "plans": _plan_choices(), "plan": plan, "checks": problems,
             "all_ok": False, "advance_out": out})
+    # 嘀嗒嘀这类需要看发票/货单的计划:推进成功直接跳到物流发票浏览页
+    from jiansu_logistics.products.invoice_ops import plan_provider
+    if "嘀嗒" in (plan_provider(plan) or ""):
+        from urllib.parse import quote as _quote
+        return HttpResponseRedirect(f"/lingxing/invoice/?plan={_quote(plan)}")
     return render(request, "lingxing/sync_result.html",
                   {"out": out, "next": "/lingxing/pipeline/"})
 
@@ -1571,8 +1581,9 @@ def invoice_page(request):
                 if not f.is_file():
                     continue
                 hit = next((fb for fb in fbas if fb in f.name), None)
-                if hit:
-                    files.append({"fba": hit, "name": f.name, "size": f.stat().st_size,
+                if hit or plan in f.name:   # 计划级产物(如 嘀嗒嘀_<计划>.xlsx)也列出
+                    files.append({"fba": hit or "计划文件", "name": f.name,
+                                  "size": f.stat().st_size,
                                   "mtime": f.stat().st_mtime,
                                   "ext": f.suffix.lower(),
                                   "unverified": f.with_suffix(f.suffix + ".UNVERIFIED").exists()})
