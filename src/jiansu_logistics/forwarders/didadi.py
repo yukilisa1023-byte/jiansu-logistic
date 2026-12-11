@@ -231,6 +231,47 @@ def cancel(ids: list) -> tuple[bool, str]:
     return ok, str(d.get("message") or "")
 
 
+def upload_order_template(path: str) -> str:
+    """上传专线单票导入模板;返回 batchNo。上传即触发导入,校验通过会直接建单。"""
+    u, p = _creds()
+    st = _state() or _login(u, p)
+    s = _session(st)
+    with open(path, "rb") as fh:
+        r = s.post(API + "/dedicateline/order/upload/dedicatedInvocie",
+                   files={"file": (Path(path).name, fh,
+                                   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")},
+                   timeout=60)
+    d = r.json()
+    if d.get("result_code") not in (0, 200):
+        raise DidadiError(f"上传失败: {d.get('message') or d}")
+    batch = (d.get("body") or {}).get("batchNo")
+    if not batch:
+        raise DidadiError("上传成功但没返回批次号")
+    return batch
+
+
+def order_import_result(batch_no: str) -> dict:
+    """轮询导入结果。status=12 导入成功;11=校验失败(逐行 errorMsg)。"""
+    u, p = _creds()
+    st = _state() or _login(u, p)
+    s = _session(st)
+    for _ in range(20):
+        r = s.get(API + "/dedicateline/order/get/invoice",
+                  params={"str": batch_no}, timeout=30)
+        d = r.json()
+        body = (d.get("body") or "")
+        if isinstance(body, str):
+            try:
+                body = json.loads(body)
+            except ValueError:
+                body = {}
+        status = str((body or {}).get("status") or "")
+        if status in ("11", "12"):
+            return body
+        time.sleep(2)
+    return {"status": "timeout", "value": []}
+
+
 def invoice_rows(detail_body: dict) -> list[dict]:
     """订单详情 → 发票行(中文品名/HS/申报价/材质/用途/品牌/链接/FBA)。"""
     out = []
