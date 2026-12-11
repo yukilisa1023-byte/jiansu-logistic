@@ -8,6 +8,20 @@
 2. **海外仓报关专项**：无 FBA 的报关文件（海外仓单）解析、挂 SKU、表单生成；当前暂缓，未挂行全为海外仓单。
    - 参考内存：报关行键 = (SKU × 货代 × 国家)；SKU 空串进待认领，人工 `products_verdict` 认款。
 
+## 报关信息补录(2026-12-11)
+
+自动补录已做:同系列继承、历史发票、货代平台运单发票(五家)。最近半年发货 86 个 SKU 中 79 个已有完整报关信息,全部 `checked=suspect` 待核。
+
+**运营补 7 个**(多为新品,系统/货代/发票均无历史数据):
+
+```
+CP-WIN-SUP-6P、CP-WIN-SUP-BK16P、HUXIwin、MEA-SHG-03BKM、
+TK-Black_L、TK-White_M、earpk2
+```
+
+入口:`/lingxing/customs-missing/?plan=RP…` 或商品库/后台;补完一次后同 SKU×国家 自动复用。
+回填/回收命令:`customs_backfill_family`、`customs_harvest_invoices`、`customs_harvest_forwarders`。
+
 ## 其他未决
 
 - `/admin/` Django 后台是否统一「宣纸台账」皮肤：用户未答，不做。
