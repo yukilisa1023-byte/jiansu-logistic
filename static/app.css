@@ -78,9 +78,9 @@ a:hover { text-decoration: underline; }
   box-shadow: 0 12px 32px rgba(20, 32, 25, .18); padding: .3rem;
   display: flex; flex-direction: column; min-width: 180px;
 }
-.nav-menu a { color: var(--text); padding: .42rem .55rem; border-radius: 5px; white-space: nowrap; }
-.nav-menu a:hover { background: var(--surface-2); text-decoration: none; }
-.nav-menu a.active { background: var(--surface-2); font-weight: 600; color: var(--accent); }
+.topbar nav .nav-menu a { color: var(--text); padding: .42rem .55rem; border-radius: 5px; white-space: nowrap; }
+.topbar nav .nav-menu a:hover { background: var(--surface-2); color: var(--text); text-decoration: none; }
+.topbar nav .nav-menu a.active { background: var(--surface-2); font-weight: 600; color: var(--accent); }
 
 main.page { max-width: 1320px; margin: 0 auto; padding: 1.4rem 1.4rem 4rem; }
 h1 {
