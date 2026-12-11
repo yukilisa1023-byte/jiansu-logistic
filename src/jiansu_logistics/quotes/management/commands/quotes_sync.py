@@ -18,7 +18,8 @@ from ...freshness import RANKING_COUNTRIES, ranking_files
 from ...importers import import_workbook
 from ...models import Quote, QuoteSource
 
-BASELINE = {"DE": 374, "FR": 184, "GB": 153, "ES": 148, "IT": 87}
+# IT 没有独立排名表,暂不纳入核对(之后启用再说)
+BASELINE = {"DE": 374, "FR": 184, "GB": 153, "ES": 148}
 
 
 class Command(BaseCommand):
@@ -74,15 +75,13 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(
                 f"{changed} 个国家排名表有变化;加 --apply 重导。"))
 
-        for c in (*RANKING_COUNTRIES, "IT"):
+        for c in RANKING_COUNTRIES:
             rows = tier_rows(c, None)
             distinct = Quote.objects.filter(country=c).values(
                 "carrier_id", "channel", "channel_original", "mode").distinct().count()
             selfn = sum(1 for r in rows if r["tax"] == "自税/递延")
             base = BASELINE.get(c)
             note = f" (2026-12-10 基准 {base})" if base else ""
-            if c == "IT":
-                note += " [IT 无独立排名表,仅核对]"
             self.stdout.write(f"{c}: {len(rows)} 行 / {distinct} 渠道, 自税 {selfn}{note}")
 
         if failures:
