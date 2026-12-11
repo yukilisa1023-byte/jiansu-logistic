@@ -231,6 +231,24 @@ def cancel(ids: list) -> tuple[bool, str]:
     return ok, str(d.get("message") or "")
 
 
+def _api_get(path: str, params: dict):
+    u, p = _creds()
+    s = _session(_state() or _login(u, p))
+    r = s.get(API + path, params=params, timeout=30)
+    return (r.json().get("body") or [])
+
+
+def fba_warehouses() -> list[dict]:
+    """FBA 仓库表:code/收件人/地址/城市/邮编/国家/destId。"""
+    return _api_get("/bas/fbaWarehouse/all", {"tableName": "bas_fba"})
+
+
+def routes(dest_id) -> list[dict]:
+    """目的国可走路线:code/name/nameCn。"""
+    return _api_get("/bas/hubin/by/destid/list",
+                    {"tableName": "bas_hub_in_dest", "str": f"{dest_id},"})
+
+
 def upload_order_template(path: str) -> str:
     """上传专线单票导入模板;返回 batchNo。上传即触发导入,校验通过会直接建单。"""
     u, p = _creds()
